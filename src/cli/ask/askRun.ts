@@ -254,9 +254,9 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       const { value, problem, result: end } = await askForShape({ folder, agentId, ai, question, shape, route: address, maxTokens: Number(maxTokens),
         flags: { ...flags, ...limits }, ...(images.length === 0 ? {} : { images }) });
       result = end;
-      if (opts.json) host.write(askJson(ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
+      if (opts.json) host.write(askJson(typedIn, ai, end, problem ?? undefined)); else if (value !== null) host.write(`${JSON.stringify(value)}\n`);
       if (problem !== null) host.error(problem);
-      if (!opts.quiet && !opts.json && end.record !== null) host.error(recordLines(ai, end.record));
+      if (!opts.quiet && !opts.json && end.record !== null) host.error(recordLines(ai, end.record, typedIn));
       await told?.(end, opts.quiet);
       host.exit(end.exitCode);
       return;
@@ -268,9 +268,9 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       ...(earlier === null ? [] : ["--fork-from", earlier.id]), ...images.flatMap(file => ["--image", file])],
       question, opts, host, answer, agentId);
     result = answer.result(exitCode);
-    if (opts.json) host.write(askJson(ai, result, undefined, answer.notes(exitCode).join(" ") || null));
+    if (opts.json) host.write(askJson(typedIn, ai, result, undefined, answer.notes(exitCode).join(" ") || null));
     answer.finish(result);
-    if (!opts.quiet && !opts.json && !opts.events && result.record !== null) host.error(recordLines(ai, result.record));
+    if (!opts.quiet && !opts.json && !opts.events && result.record !== null) host.error(recordLines(ai, result.record, typedIn));
     await told?.(result, opts.quiet);
     host.exit(exitCode);
   } catch (error) {
@@ -279,7 +279,7 @@ export async function runAsk(typed: readonly string[], given: AskOptions, host: 
       : copies && error instanceof SessionResumeRefused && error.code === "UNSUPPORTED_FORMAT" ? NO_COPY : FAULT;
     // The question may have gone out, so whoever went away meanwhile hears that it ended.
     if (answer.started && result === null) await told?.(answer.result(RUN_EXIT_CODES.failed), opts.quiet);
-    if (opts.json && result === null) host.write(askJson(ai, null, refusal));
+    if (opts.json && result === null) host.write(askJson(typedIn, ai, null, refusal));
     else if (opts.events && answer.refused === "") host.write(`${JSON.stringify({ type: "error", message: refusal, exitCode: 1, sessionId: null })}\n`);
     host.exit(1);
     if (refusal === FAULT) throw error;

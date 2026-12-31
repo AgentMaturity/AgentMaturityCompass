@@ -303,8 +303,8 @@ describe("amc ask in a new folder", () => {
   }, 60_000);
 
   /** A home folder with one folder of the person in it, and the person is there. */
-  const atHome = (): string => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), "amc-ask-home-")));
+  const atHome = (prefix = "amc-ask-home-"): string => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
     homes.push(home); mkdirSync(join(home, "Documents"));
     vi.stubEnv("HOME", home); vi.stubEnv("AMC_HOME", undefined); vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
     process.chdir(home); here.person(true);
@@ -312,8 +312,12 @@ describe("amc ask in a new folder", () => {
   };
 
   it("goes from the home folder to AMC's own folder there", async () => {
-    const home = atHome();
-    expect((await here.ask("Hello")).code).toBe(0);
+    const home = atHome("a person's home-");
+    const answer = await here.ask("Hello");
+    expect(answer.code, answer.errors).toBe(0);
+    const path = join(home, "AMC");
+    const cd = process.platform === "win32" ? `cd /d "${path}"` : `cd '${path.replace("person's", "person'\\''s")}'`;
+    expect(answer.errors).toContain(`Check it: ${cd} && amc session check `);
     expect(realpathSync(process.cwd())).toBe(join(home, "AMC"));
     expect(existsSync(join(home, ".amc", "amc.config.yaml"))).toBe(false);
   }, 60_000);

@@ -2,8 +2,10 @@
  * What `amc ask` shows of a run. It reads the lines of `agent-loop run --output-format stream-json` and keeps the text
  * after the last step: words that an AI writes before it uses a tool are not the answer.
  */
+import { relative, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { escapeTerminalControls } from "../../utils/terminalEscape.js";
+import { startLine } from "../../workspaces/knownFolders.js";
 import { LOADS_AFTER_MS, programAwayWords, programHere, unknownAiWords } from "../../llm/programAway.js";
 import { STUB_PROVIDER_ID } from "../../agent/stubProvider.js";
 import { aiAsTyped, aiInWords, type AskAi } from "./askAi.js";
@@ -23,21 +25,30 @@ export interface AskOutput {
 export interface AskResult { readonly exitCode: number; readonly record: string | null; readonly ended: string | null; readonly answer: string | Readonly<Record<string, unknown>>; readonly usage: unknown }
 
 /** `--json`: one object, also when AMC refuses. `check` is the command that checks the record, `note` what a person has to know. */
-export function askJson(ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
+export function askJson(typedIn: string, ai: AskAi | null, result: AskResult | null, refusal?: string, note: string | null = null): string {
   const record = result?.record ?? null;
   return `${JSON.stringify({
     answer: refusal === undefined ? result?.answer ?? null : null, ended: result?.ended ?? null, exitCode: result?.exitCode ?? 1, record,
-    check: record === null ? null : `amc session check ${record}`, ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
+    check: record === null ? null : checkCommand(typedIn, record), ai: ai === null ? null : aiAsTyped(ai), usage: result?.usage ?? null, note,
     ...(refusal === undefined ? {} : { refusal })
   })}\n`;
 }
 
-/** For a person: the check of one record in plain words. A program takes `check` of `--json`. */
-export const checkInWords = (record: string): string => `amc session check ${record.slice(0, 8)}`;
+/** A command typed in the original folder. If its name has hidden signs, the move is only up or into AMC or AMC-workspace. */
+function checkCommand(typedIn: string, record: string): string | null {
+  const folder = process.cwd();
+  const start = folder === typedIn ? "amc" : startLine(folder) ?? startLine(`.${sep}${relative(typedIn, folder)}`);
+  return start === null ? null : `${start} session check ${record}`;
+}
+
+export function checkInWords(typedIn: string, record: string): string {
+  const short = record.slice(0, 8);
+  return checkCommand(typedIn, short) ?? `In the folder of the record, type amc session check ${short}`;
+}
 
 /** The line below an answer: where it is recorded, who wrote it, and how to check it. */
-export function recordLines(ai: AskAi, record: string): string {
-  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkInWords(record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
+export function recordLines(ai: AskAi, record: string, typedIn = process.cwd()): string {
+  return `Record ${record.slice(0, 8)}, ${aiInWords(ai)}. Check it: ${checkInWords(typedIn, record)}${ai.provider === STUB_PROVIDER_ID ? `\n${NO_ANSWER_BY_AI}` : ""}`;
 }
 
 interface RunLine {

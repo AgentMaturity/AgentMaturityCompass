@@ -18,6 +18,7 @@ vi.mock("inquirer", async original => {
 });
 
 const here = askFolder();
+const check = (): string => process.platform === "win32" ? `cd /d "${here.folder}" && amc session check` : `cd '${here.folder}' && amc session check`;
 beforeEach(() => {
   here.person(true);
   vi.spyOn(proxy, "proxyEnvironment").mockReturnValue(process.env);
@@ -57,6 +58,7 @@ test("ask takes named files and quoted mentions from the folder where the questi
   const question = 'Read @"my notes.txt:2" and @items/ for @someone';
   const answer = await run("ask", "--file", "notes.txt", question);
   expect(answer.code, answer.errors).toBe(0);
+  expect(answer.errors).toContain(`Check it: ${check()} `);
   expect(process.cwd()).toBe(here.folder);
   const message = here.ai.sent[0]!.messages.find(one => one.content.startsWith(question))!.content;
   expect(message).toContain("part level");
@@ -75,9 +77,17 @@ test("ask takes a picture and a shape beside the person", async () => {
   here.ai.replies = ["{}"];
   const answer = await run("ask", "--image", "view.png", "--shape", "shape.json", "Describe");
   expect(answer.code, answer.errors).toBe(0);
+  expect(answer.errors).toContain(`Check it: ${check()} `);
   expect(answer.out).toBe("{}\n");
   expect(answer.errors).toContain("Attached the picture part two/view.png.");
   expect(JSON.stringify(here.ai.sent[0])).toContain(IMAGE_PNG_BASE64);
+});
+
+test("the check in JSON names the folder of the record and the whole number", async () => {
+  const answer = await run("ask", "--json", "Hello");
+  expect(answer.code, answer.errors).toBe(0);
+  const record = JSON.parse(answer.out) as { record: string; check: string };
+  expect(record.check).toBe(`${check()} ${record.record}`);
 });
 
 test("ask names the folder of a PDF when it takes the words along", async () => {
@@ -134,6 +144,7 @@ test("review reads a diff beside the person", async () => {
   here.ai.replies = [sent => `VERDICT ${/VERDICT ([0-9a-f]{32}) CLEAN/.exec(sent.messages[0]!.content)![1]} CLEAN`];
   const answer = await run("review", "--diff", "draft.diff");
   expect(answer.code, answer.errors).toBe(0);
+  expect(answer.errors).toContain(`Check it: ${check()} `);
   expect(here.ai.sent[0]!.messages.at(-1)!.content).toContain("+two");
 });
 

@@ -13,7 +13,7 @@ export interface FolderState {
 }
 
 /** One line that opens a folder and starts AMC there. The name is one word for the shell, whatever stands in it. */
-function startLine(folder: string, windows = process.platform === "win32"): string | null {
+export function startLine(folder: string, windows = process.platform === "win32"): string | null {
   if (/[\p{Cc}\p{Cf}]/u.test(folder)) return null; // a line break or a hidden sign could show another command than it runs
   if (windows) return /["%$`!]/.test(folder) ? null : `cd /d "${folder}" && amc`; // for the Command Prompt
   return `cd '${folder.replaceAll("'", `'\\''`)}' && amc`;
