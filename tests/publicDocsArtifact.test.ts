@@ -191,6 +191,7 @@ describe("public Docs Pages artifact", () => {
     const inventory = readFileSync(resolve(first, "docs/read/CLI_COMMAND_INVENTORY.html"), "utf8");
     expect(inventory).toContain("</code><br><code>");
     expect(inventory).not.toContain("&lt;br&gt;");
+    expect(inventory).toContain(" AMC_<wbr>PACK_<wbr>PUBLISH_<wbr>TOKEN ");
     // A link to a page of this site stays on this site, and a long name in a table may break after its underscores.
     const surfaces = readFileSync(resolve(first, "docs/read/API_SURFACES.html"), "utf8");
     expect(surfaces).toContain('<a href="../../openapi.yaml">downloadable contract</a>');

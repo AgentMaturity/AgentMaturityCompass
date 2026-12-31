@@ -80,10 +80,11 @@ export function writeGuides(output, publicDocs, headings) {
     const parser = new Marked({renderer: {
       html({text}) { return text.startsWith("<!--") ? "" : text === "<br>" ? text : escape(text); },
       image({text}) { return escape(text); },
-      // In a table a chain such as a/b/c may break after a slash, and a name of code after _ . and : too. Its column stays in view.
+      // In a table a chain such as a/b/c, A_LONG_NAME or a long file.name may break after its sign, and a name of code after : too.
+      // Its column stays in view.
       tablecell(cell) {
         return Renderer.prototype.tablecell.call(this, cell).replace(/(?<=[a-z0-9][_.:])(?=[a-z0-9_][^<>]*<\/code>)/gi, "<wbr>")
-          .replace(/(?<=[a-z]\/)(?=[a-z][^<>]*<)/gi, "<wbr>");
+          .replace(/(?<=[a-z]\/)(?=[a-z][^<>]*<)|(?<=[a-z]{2}_|[a-z]{3}\.)(?=[a-z]{3}[^<>]*<)/gi, "<wbr>");
       },
       link({href, tokens}) {
         const label = this.parser.parseInline(tokens);
