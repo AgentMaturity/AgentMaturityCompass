@@ -66,12 +66,16 @@ function noteRetainedAccountHome(workspace: string, detail: { workspacePathSha25
   if (accountHomeNotices.has(key)) return;
   accountHomeNotices.add(key);
   const auditType = "CONTROL_CHECKPOINT_LEGACY_HOME_RETAINED";
-  process.stderr.write(`${auditType}: Using this workspace's existing account-home checkpoint store. ${JSON.stringify(detail)}\n`);
+  const end = process.argv.indexOf("--");
+  const json = process.argv.slice(2, end < 0 ? undefined : end).includes("--json");
+  process.stderr.write(json ? `${auditType}: Using this workspace's existing account-home checkpoint store. ${JSON.stringify(detail)}\n`
+    : "AMC still uses the saved checkpoints in your home folder for this workspace.\n");
   try {
     appendOpsAuditEvent({ workspace, auditType, severity: "LOW", payload: detail });
   } catch (error) {
     // Keep verified checkpoints available even if the workspace ledger cannot accept this notice.
-    process.stderr.write(`${auditType}_AUDIT_FAILED ${JSON.stringify({ ...detail, error: String(error) })}\n`);
+    process.stderr.write(json ? `${auditType}_AUDIT_FAILED ${JSON.stringify({ ...detail, error: String(error) })}\n`
+      : "AMC could not record where it found the checkpoints. Check that AMC can write to this folder.\n");
   }
 }
 
