@@ -394,7 +394,12 @@ test("both generations of an Ollama copy reconstruct their first request with th
     child.startTurn({ trigger: "user" });
     child.recordUserMessage("Next");
     child.startStep();
-    const prepared = prepareRequest(child, { ...ollama, systemPromptEventId: system.eventId, tools: null });
+    const tools = generation === 1 ? null : [{ name: "fs.read", modelAlias: "read_again", description: "Read", parameters: { type: "object" } }];
+    const prepared = prepareRequest(child, { ...ollama, systemPromptEventId: system.eventId, tools });
+    const body = JSON.parse(prepared.toBytes().toString());
+    expect(body.messages).toContainEqual(expect.objectContaining({ tool_calls: [{ function: { name: wireName, arguments: {} } }] }));
+    expect(body.messages).toContainEqual(expect.objectContaining({ role: "tool", tool_name: wireName }));
+    if (tools) expect(body.tools).toMatchObject([{ function: { name: "read_again" } }]);
     child.endStep({ stopReason: "end_turn", usage: null });
     child.endTurn({ reason: "complete" });
     child.sealTurn();

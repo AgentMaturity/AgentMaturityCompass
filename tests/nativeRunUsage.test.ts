@@ -81,6 +81,12 @@ describe("recorded native usage visibility", () => {
     expect(result.requests).toBe(1);
     expect(result.totals.cacheReadTokens.observedTokens).toBe(60);
   });
+  it("counts search costs only for the selected session", () => {
+    const search = { auditType: "NATIVE_WEB_EGRESS", token: "t", request: 1, usd: 0.01 };
+    const rows = [event("search", "audit", search), event("foreign", "audit", { ...search, usd: 0.04 }, "other")];
+    expect(projectNativeRunUsage(rows, sessionId).searchesUsd).toBe(0.01);
+    expect(projectNativeRunUsage(rows, "empty")).not.toHaveProperty("searchesUsd");
+  });
   it.each([
     [header("a"), outcome("a", reported()), outcome("a", reported())],
     [header("a"), header("a"), outcome("a", reported())],
