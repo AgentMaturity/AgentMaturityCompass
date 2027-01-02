@@ -36,15 +36,21 @@ test.each([
   const options = fixture([header, ...entries]);
   const code = `import {parsePiSession,piSessionTraces} from ${JSON.stringify(join(process.cwd(), "dist/importers/piSessionImport.js"))};
     import {validateNeutralImport,runNeutralImport} from ${JSON.stringify(join(process.cwd(), "dist/importers/neutralImporter.js"))};
+    const started = performance.now();
+    let parseError, importError;
     try { const p=parsePiSession(${JSON.stringify([header, ...entries].map((row) => JSON.stringify(row)).join("\n"))});
-      piSessionTraces(p.rows,p.format,{agentId:'default',source:'fixture'}); console.log('accepted');
-    } catch (error) { console.log(error.message); }
-    console.log(JSON.stringify(validateNeutralImport(${JSON.stringify(options)})));
-    try {runNeutralImport({...${JSON.stringify(options)},mode:'import'}); console.log('accepted');} catch(error) {console.log(error.message);}`;
-  const output = execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 1800 });
-  expect(output).toMatch(/cyclic|cycle/i);
-  expect(output).toContain('"status":"unsupported"');
-  expect(output).not.toContain("accepted");
+      piSessionTraces(p.rows,p.format,{agentId:'default',source:'fixture'});
+    } catch (error) { parseError = error.message; }
+    const {status} = validateNeutralImport(${JSON.stringify(options)});
+    try {runNeutralImport({...${JSON.stringify(options)},mode:'import'});} catch(error) {importError = error.message;}
+    process.stdout.write(JSON.stringify({parseError, status, importError, elapsed: performance.now() - started}));`;
+  // Time the three checks after Node loads the importers. Bound the whole child too, including startup.
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 6000 });
+  const result = JSON.parse(output) as { parseError?: string; status: string; importError?: string; elapsed: number };
+  expect(result.parseError).toMatch(/cyclic|cycle/i);
+  expect(result.status).toBe("unsupported");
+  expect(result.importError).toMatch(/Unsupported import/);
+  expect(result.elapsed).toBeLessThan(1800);
 });
 
 test("duplicate entry IDs are explicitly unsupported with no generic fallback", () => {
