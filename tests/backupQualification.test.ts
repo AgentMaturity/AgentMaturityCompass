@@ -7,6 +7,7 @@ import YAML from "yaml";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { createBackup, restoreBackup, verifyBackup } from "../src/ops/backup/backupEngine.js";
+import { backupVerifyCli } from "../src/ops/backup/backupCli.js";
 import { runtimeFirewallStatus, writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { runKillSwitchDrill, signDrillReceipt, verifyDrillReceipt } from "../src/runtime/killSwitchDrill.js";
 import { lockVault, unlockVault } from "../src/vault/vault.js";
@@ -36,6 +37,20 @@ afterEach(() => {
   lockVault(join(root, "target"));
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+test("verification explains a damaged or incomplete copy before checking its contents", () => {
+  const trust = workspaceKeyTrust(workspace);
+  const { outFile } = createBackup({ workspace, outFile: join(root, "whole.amcbackup") });
+  const changed = readFileSync(outFile);
+  changed[changed.length - 8]! ^= 1; // First byte of the gzip checksum.
+  const backupFile = join(root, "changed.amcbackup");
+  for (const bytes of [changed, changed.subarray(0, 32)]) {
+    writeFileSync(backupFile, bytes);
+    const checked = backupVerifyCli({ backupFile, passphrase, trust, checkpointWorkspace: workspace });
+    expect(checked.ok).toBe(false);
+    expect(checked.report.integrity.errors).toEqual(["The copy is damaged or incomplete. Try another copy."]);
+  }
 });
 
 test("offline backup verify refuses signed control history missing external checkpoints", async () => {

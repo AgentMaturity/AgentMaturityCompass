@@ -40,6 +40,10 @@ describe("reference deployment operator", () => {
     expect(refusalReason(failed("backup verify failed: backup passphrase required for full verification"))).toBe("passphrase-required");
     expect(refusalReason(failed("backup verify failed: backup bundle extract failed: Error: failed to list backup bundle:\n./manifest.json\ngzip: stdin: invalid compressed data--crc error"))).toBe("corrupt-archive");
     expect(refusalReason(failed("backup verify failed: payload sha mismatch"))).toBe("corrupt-archive");
+    const damaged = "backup verify failed: The copy is damaged or incomplete. Try another copy.";
+    expect(refusalReason(failed(damaged))).toBe("corrupt-archive");
+    expect(refusalReason(failed(damaged + " More information required."))).toBeNull();
+    expect(refusalReason({ ...failed(damaged), unavailable: true })).toBeNull();
     expect(refusalReason({ ...failed("backup verify failed: payload sha mismatch"), unavailable: true })).toBeNull();
     expect(refusalReason(failed("restore target /data/amc holds another workspace: its key set is not the backup's"))).toBe("different-workspace");
   });

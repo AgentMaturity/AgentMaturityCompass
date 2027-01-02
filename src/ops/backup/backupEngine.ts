@@ -90,11 +90,7 @@ function operatorWorkspace(workspace: string, beforeUpdate = false): string {
 
 /** Use the same file list for the manifest and the payload, including any rows committed during selection. */
 function selectedSnapshot(
-  workspace: string,
-  files: string[],
-  snapshots: ReturnType<typeof snapshotSqliteFiles>,
-  include: string[],
-  exclude: string[], live = true
+  workspace: string, files: string[], snapshots: ReturnType<typeof snapshotSqliteFiles>, include: string[], exclude: string[], live = true
 ) {
   const refs = snapshots.get(".amc/evidence.sqlite")?.references ?? (files.some(holdsRecords) ? [] : undefined);
   const chat = refs && captureChatFiles(workspace, files, include, exclude, refs, live);
@@ -300,7 +296,11 @@ type BackupAttemptProgress = {
 class BackupArchivePublicationError extends Error {
   readonly code = "BACKUP_ARCHIVE_PUBLICATION_INCOMPLETE";
   constructor(readonly plannedPublication: ReturnType<typeof createBackup>, readonly archiveSha256: string, readonly writeReturned: boolean, cause: unknown) {
-    super(writeReturned ? "Backup archive write returned; exact publication acknowledgement failed" : "Backup archive write threw; inspect the attempted output for an uncertain effect", { cause });
+    const code = (cause as NodeJS.ErrnoException | null)?.code;
+    super(writeReturned ? "AMC wrote the copy but could not check it. Try a new file."
+      : code === "ENOSPC" ? "There is not enough space for this copy. Try a folder on another disk."
+      : code === "EROFS" || code === "EACCES" || code === "EPERM" ? "AMC cannot write the copy here. Choose a folder where you can save files."
+      : "AMC could not finish saving the copy. Check the file and try a new name.", { cause });
     this.name = "BackupArchivePublicationError";
   }
 }
@@ -597,8 +597,7 @@ export function plannedCopyLacks(workspace: string, folder: string, file: string
 
 function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replacement" | "plan", bytes: Buffer) {
   const errors: string[] = [], signatures: IssuerAdmission[] = [], sha256 = sha256Hex(bytes);
-  let files: ReturnType<typeof readTarGzipFiles> | null = null;
-  let manifest: BackupManifest | null = null;
+  let files: ReturnType<typeof readTarGzipFiles> | null = null, manifest: BackupManifest | null = null;
   const finish = () => {
     const report = buildVerifierReport({ artifact: { kind: "backup", path: resolve(params.backupFile), sha256 },
       context: params.trust, integrityErrors: errors, signatures, anchoring: { status: "not-applicable", detail: null } });
@@ -607,7 +606,8 @@ function inspectBundle(params: VerifyBackupInput, purpose: "recovery" | "replace
   let read: ReturnType<typeof loadBundle>;
   try { read = loadBundle(bytes); } catch (error) {
     if (purpose !== "recovery" && couldNotLook(error)) throw error;
-    errors.push(`backup bundle extract failed: ${String(error)}`);
+    const damaged = error instanceof Error && /^failed to unpack backup bundle: Z_(?:DATA|BUF)_ERROR$/.test(error.message);
+    errors.push(damaged ? "The copy is damaged or incomplete. Try another copy." : `backup bundle extract failed: ${String(error)}`);
     return finish();
   }
     const manifestBytes = read("manifest.json"), sigBytes = read("manifest.sig");

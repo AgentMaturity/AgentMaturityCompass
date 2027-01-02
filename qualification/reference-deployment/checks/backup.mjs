@@ -250,6 +250,7 @@ export function refusalReason(run) {
   if (/^backup verify failed: backup passphrase required for full verification$/m.test(message)) return "passphrase-required";
   if (/^restore target \/data\/amc holds another workspace: its key set is not the backup's/m.test(message)) return "different-workspace";
   if (/^backup verify failed: (?:payload sha mismatch|manifest digest mismatch)(?:;|$)/m.test(message)
+    || /^backup verify failed: The copy is damaged or incomplete\. Try another copy\.$/m.test(message)
     || (/^backup verify failed: backup bundle extract failed:/m.test(message)
       && /(?:gzip: [^\n]*(?:invalid compressed data|unexpected end of file)|invalid (?:distance|block|code)|incorrect data check)/i.test(message))) return "corrupt-archive";
   return null;
