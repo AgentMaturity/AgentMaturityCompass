@@ -1,4 +1,4 @@
-import { registerWorkspaceTraceSearch } from "./workspaceTraceSearch.js";
+import { registerWorkspaceTraceSearch, traceTimeRange } from "./workspaceTraceSearch.js";
 import { registerResearchSchedules } from "./projectResearchScheduleCommands.js";
 import { registerWorkspaceMetricDashboard } from "./workspaceMetricDashboard.js";
 import { registerProjectTraceIncidentCommands } from "./projectTraceIncidentCommands.js";
@@ -27,7 +27,7 @@ export function registerProjectTraceMetricCommands(trace: Command) {
           if (opts.expectedKinds || opts.onlineJob) throw new Error("Cost research accepts billing window options only.");
           const { researchProjectCosts } = await import("./projectCostResearch.js");
           const query = {
-            ...scope(opts), fromMs: Number(opts.from), untilMs: Number(opts.until),
+            ...scope(opts), ...traceTimeRange(opts),
             maxReceipts: Number(opts.maxReceipts), traffic: opts.traffic,
             increasePercent: opts.increasePercent === undefined ? undefined : Number(opts.increasePercent),
           };
@@ -36,7 +36,7 @@ export function registerProjectTraceMetricCommands(trace: Command) {
         }
         if (opts.increasePercent !== undefined) throw new Error("--increase-percent applies to cost-anomaly only.");
         const { runProjectTraceResearch } = await import("./projectTraceResearch.js");
-        send(await runProjectTraceResearch(process.cwd(), { ...scope(opts), job, fromMs:Number(opts.from), untilMs:Number(opts.until),
+        send(await runProjectTraceResearch(process.cwd(), { ...scope(opts), job, ...traceTimeRange(opts),
           maxReceipts:Number(opts.maxReceipts), traffic:opts.traffic, expectedKinds:opts.expectedKinds?.split(","),
           onlineJobId:opts.onlineJob }, {signal:cancel.signal, sessionTokenFile:opts.sessionTokenFile}));
       } finally { process.removeListener("SIGINT", stop); }
