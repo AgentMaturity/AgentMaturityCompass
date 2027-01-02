@@ -15,6 +15,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { initWorkspace } from "../src/workspace.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { otlpConnectEnvLines, otlpRuntimeRefusal } from "../src/watch/otlpConnect.js";
+import { refusedTelemetry } from "../src/watch/otlpFirstReceipt.js";
 import { handleOtlpHttp, isOtlpPath, OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 
 let workspace = "";
@@ -196,12 +197,19 @@ describe("OTLP receiver", () => {
   });
 
   test("a lease over its requests per minute is answered 429 with Retry-After", async () => {
-    const token = lease("hook:observe", "/hooks/otlp", 1);
+    const agent = "agent-rate-limit";
+    const token = lease("hook:observe", "/hooks/otlp", 1, agent);
     const body = JSON.stringify({ resourceSpans: [] });
     expect((await post("/v1/traces", body, { "x-amc-lease": token, "content-type": "application/json" })).status).toBe(200);
     const response = await fetch(`${base}/v1/traces`, { method: "POST", headers: { "x-amc-lease": token, "content-type": "application/json" }, body });
     expect(response.status).toBe(429);
     expect(Number(response.headers.get("retry-after"))).toBeGreaterThan(0);
+    const answer = await response.json() as { message: string };
+    expect(answer.message).toContain("Too many OTLP requests");
+    expect(refusedTelemetry({ workspace, agent, since: 0 })).toEqual([
+      { at: expect.any(String), status: 429, records: null, reason: answer.message }
+    ]);
+    expect(refusedTelemetry({ workspace, agent, since: Date.now() + 1 })).toEqual([]);
   });
 });
 
