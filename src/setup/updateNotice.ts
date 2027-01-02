@@ -200,6 +200,7 @@ export async function beforeCommandUpdate(path: string, command: Command): Promi
     (!opts.apply && !opts.signConfig && !opts.relabelLegacy && !opts.approve && !opts.liveProbes &&
     (/(^| )(status|show|list|verify|health|healthcheck|ping|doctor|inspect|describe|diff|print|help|search|history|view|read|explain|check|info|get|tail|logs|version|providers|models|compare|guide|preview|validate|verify-[a-z-]+)$/.test(path)
       || /^(verify all|down|look|me|agent-loop mcp-catalog|session (latest|spill-read)|connect hooks forward|policy (controls|simulate|test)|firewall events|inventory scan|passport card|rules (folders|propose|try|update)|vault (history review|unlock))$/.test(path) // rules update looks first and signs later (updateBeforeSigning)
+      || /^(assurance runs|connect hooks lifecycle|corrections-verify-closure|diagnostic render|forecast latest|governor report|lifecycle reassessments|lineage-policy-intents|maintenance stats|memory-advisories|memory-report|trace stats)$/.test(path)
       || (path === "models address" && command.args.length < 2 && !opts.remove && !opts.reset && !opts.test)))) {
     const scope = commands.getStore();
     if (scope) scope.reading = true;

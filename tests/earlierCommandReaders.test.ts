@@ -72,14 +72,21 @@ function earlier(version = 17, fixture?: "hook" | "role keys") {
 test.each([
   ["a4 list", "A4 projects: 0"],
   ["assurance history", "No assurance runs found."],
+  ["assurance runs", "No assurance runs"],
   ["blobs verify", "Blob verification PASSED"],
+  ["corrections-verify-closure --agent default", "No corrections database."],
+  ["diagnostic render --agent default --format md", "# AMC Contextualized Diagnostic (default)"],
   ["eval status", "overall mapped coverage:"],
   ["evolve trust list", "Nothing pinned:"],
+  ["forecast latest --scope agent", "Forecast status:"],
+  ["governor report", "ActionClass"],
   ["history", "No diagnostic runs yet"],
   ["incident list", "No incidents found for agent"],
   ["inventory list", "AI Asset Inventory"],
   ["inventory scan", "AI Asset Inventory"],
+  ["lifecycle reassessments", '"agentId": "default"'],
   ["look", "How good is it?"],
+  ["maintenance stats", '"dbSizeBytes"'],
   ["retention status", '"totalEvents": 2'],
   ["models address", "Every question goes to the usual address of its AI company."],
   ["models address anthropic", "go to the usual address"],
@@ -91,6 +98,7 @@ test.each([
   ["rules update --json", '"signed": false'],
   ["trace inspect", "stdout"],
   ["trace list", "sample"],
+  ["trace stats --json", '"totalEvents": 2'],
   ["vault unlock", "Passphrase accepted"],
   ["incident show example", "Incident not found: example"],
   ["trace view list --agent default --project demo", "[]"],
@@ -102,6 +110,24 @@ test.each([
   expect(result.status, result.stderr).toBe(command === "incident show example" ? 1 : 0);
   expect(result.stdout).toContain(answer);
   expect(result.stderr).not.toContain(updateMessage);
+  expect(files()).toEqual(before);
+}, 30_000);
+
+test("hook history reports an unrecorded action without updating earlier records", () => {
+  const { files, run } = earlier();
+  const before = files(), result = run("connect hooks lifecycle --agent default --action sample --json");
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({ actionId: "sample", status: "fail_closed", failClosed: true });
+  expect(result.stderr).not.toContain(updateMessage);
+  expect(files()).toEqual(before);
+}, 30_000);
+
+test.each(["lineage-policy-intents", "memory-advisories", "memory-report"])("%s explains how to add its tables to earlier records", command => {
+  const { files, run } = earlier();
+  const before = files(), result = run(command);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("amc backup create");
+  expect(result.stderr).toContain("amc up");
   expect(files()).toEqual(before);
 }, 30_000);
 
