@@ -361,7 +361,7 @@ function holdFolder(workspace: string): () => void {
   } catch (cause) {
     lock.close();
     if ((cause as { code?: string }).code !== "SQLITE_BUSY") throw cause;
-    throw new Error("Studio is already using this folder. Stop it before starting another server.", { cause });
+    throw new Error("Studio is already using this folder. To open it, type: amc up");
   }
   heldFolders.add(lock);
   return () => { heldFolders.delete(lock); lock.close(); };
