@@ -14,6 +14,7 @@ import { OBSERVATION_LIMITS, TELEMETRY_LIMITS } from "../src/bridge/hookIntake.j
 import { handleSessionHookHttp, recordSessionEvent, SESSION_HOOK_PATH } from "../src/bridge/sessionObservations.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { openLedger, verifyEvidenceEventIntegrity } from "../src/ledger/ledger.js";
+import { listenWithTimeouts } from "../src/studio/serverTimeouts.js";
 import { refusedTelemetry } from "../src/watch/otlpFirstReceipt.js";
 import { handleOtlpHttp, isOtlpPath, OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
@@ -32,7 +33,7 @@ beforeAll(async () => {
     else if (url.pathname === CODEX_OBSERVE_PATH) void handleCodexObserveHttp({ workspace, req, res, url });
     else { res.writeHead(404); res.end(); }
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  await listenWithTimeouts(server, 0, "127.0.0.1", { requestTimeout: 120_000 });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(async () => { await new Promise((done) => server.close(done)); });
