@@ -48,7 +48,8 @@ export interface PackRegistryStorage {
 /* ── File system storage implementation ──────────────────────── */
 
 export class FileSystemPackRegistryStorage implements PackRegistryStorage {
-  constructor(private readonly registryDir: string) {
+  constructor(private readonly registryDir: string, mode: "create" | "existing" = "create") {
+    if (mode === "existing") return;
     ensureDir(registryDir);
     ensureContainedDir(registryDir, "packages");
     ensureContainedDir(registryDir, "tarballs");

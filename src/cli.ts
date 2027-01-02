@@ -6,7 +6,7 @@ import { beforeCommandUpdate, withCommandUpdates, readsEarlierWorkspace } from "
 import { questionHasCome } from "./setup/nativeChatNextRun.js";
 import { signaturesFor } from "./ledger/signaturesAhead.js";
 import { registerEvalOnlineCommands } from "./cli-eval-online-commands.js";
-import { withWorkspaceScope } from "./enforce/evidenceEmitter.js";
+import { terminalCheck, withWorkspaceScope } from "./enforce/evidenceEmitter.js";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -2171,9 +2171,9 @@ program.hook("preAction", async (_thisCommand, actionCommand) => {
   }
   const path = commandPath(actionCommand);
   if (/^(?:session search$|vault dsar (?!submit$|status$|list$|complete$))/.test(path) && !interactiveOperator({ workspace: process.cwd() }).ok) return;
-  // Commands that read a workspace and would otherwise report its missing files as failures, or ask for a passphrase.
-  // CLI-16: verify read a missing ledger as "FAILED", user init and lite-score as "Vault locked", connect threw a raw "Gateway config not found".
-  if (/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect|lite-score|badge)$/.test(path) && !isWorkspaceInitialized(process.cwd())) {
+  if ((/^(evidence verify|verify all|verify|vault unlock|user init|user add|connect|lite-score|badge)$/.test(path)
+    || /^(a4 list|assurance (runs|show)|compliance regulatory-gap|firewall (check|status)|fleet (health|overview|slo status|status)|guardrails list|integrations source status)$/.test(path)
+    || /^(memory-report|monitor check|passport (policy print|verify-policy)|watch profiler-(status|anomalies))$/.test(path)) && !isWorkspaceInitialized(process.cwd())) {
     console.error(chalk.red(workspaceInitHint(process.cwd(), "No AMC workspace here (no .amc directory).")));
     process.exit(1);
   }
@@ -4504,12 +4504,12 @@ const connect = program
         return;
       }
 
-      // A person in a terminal is first offered the Claude Code or Codex they are signed in to (an observe hook, on a yes).
       if (process.stdin.isTTY && !opts.adapter && !opts.mode && !opts.printEnv && !opts.printCmd) {
         const { offerWatchSignedIn } = await import("./studio/connectWatch.js");
         const { connectWatchDeps } = await import("./studio/connectWatchIo.js");
         if (await offerWatchSignedIn(resolveAgentId(process.cwd(), opts.agent ?? namedAgent(program)), connectWatchDeps(process.cwd())) === "watched") return;
       }
+      if (process.stdin.isTTY && !opts.mode) await unlockBeforeQuestions(process.cwd(), "connect", "Nothing connected.");
       const output = await buildConnectInstructions({
         workspace: process.cwd(),
         agentId: opts.agent ?? namedAgent(program),
@@ -7256,8 +7256,8 @@ lifecycle
 
     console.log(chalk.bold(`Lifecycle status (self-reported) — ${status.agentId}`));
     console.log(`  Current stage: ${status.currentStage}`);
-    console.log(`  Stage entered: ${new Date(status.stageEnteredTs[status.currentStage] ?? Date.now()).toISOString()}`);
-
+    const entered = status.stageEnteredTs[status.currentStage];
+    console.log(`  Stage entered: ${entered === null ? "not recorded" : new Date(entered).toISOString()}`);
     const currentAssignment = status.responsibilityMatrix[status.currentStage];
     console.log(`  Accountable role: ${currentAssignment.accountable}`);
     console.log(`  Supporting roles: ${currentAssignment.supports.join(", ")}`);
@@ -19151,19 +19151,6 @@ program
     console.log(`  Questions: ${result.lesson.affectedQuestions.join(", ")}`);
   });
 
-program
-  .command("corrections-verify-closure")
-  .description("Show open feedback loops that need closure")
-  .requiredOption("--agent <id>", "Agent ID")
-  .action(async (opts: { agent: string }) => {
-    const { generateFeedbackClosureReport, renderFeedbackClosureReport } = await import("./corrections/feedbackClosure.js");
-    const ledger = openLedger(process.cwd());
-    const db = ledger.db;
-    const report = generateFeedbackClosureReport(db, opts.agent);
-    ledger.close();
-    console.log(renderFeedbackClosureReport(report));
-  });
-
 // ── Policy Canary Mode CLI ──────────────────────────────────────────────
 program
   .command("policy-canary-start")
@@ -19663,7 +19650,7 @@ shield
   .action(async (toolId: string, opts: { json?: boolean }) => {
     try {
       const { checkReputation } = await import("./shield/index.js");
-      const result = checkReputation(toolId);
+      const result = terminalCheck(() => checkReputation(toolId));
       if (emitClaimResult(chalk.bold.cyan("\n🛡️  Tool Reputation"), result, unverifiedClaim("shield:toolReputation", 0, { method: "keyword_match" }), opts)) return;
       console.log(chalk.gray("Tool:"), toolId);
       console.log(chalk.gray("Score:"), result.score ?? "N/A");
@@ -19678,11 +19665,11 @@ shield
   .action(async (agentId: string, opts: { json?: boolean }) => {
     try {
       const { checkIntegrity } = await import("./shield/index.js");
-      const result = checkIntegrity([{ role: "user", content: agentId }]);
+      const result = terminalCheck(() => checkIntegrity([{ role: "user", content: agentId }]));
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(chalk.bold.cyan("\n🛡️  Conversation Integrity"));
       console.log(chalk.gray("Agent:"), agentId);
-      console.log(chalk.gray("Integrity:"), result.valid ? chalk.green("intact") : chalk.red("compromised"));
+      console.log(chalk.gray("Integrity:"), result.valid === null ? "No earlier conversation to compare." : result.valid ? chalk.green("intact") : chalk.red("compromised"));
       console.log(chalk.gray("Details:"), JSON.stringify(result, null, 2));
     } catch (e: unknown) { console.error(chalk.red(toErrorMessage(e))); process.exit(1); }
   });
@@ -19694,7 +19681,7 @@ shield
   .action(async (input: string, opts: { json?: boolean }) => {
     try {
       const { checkThreatIntel } = await import("./shield/index.js");
-      const result = checkThreatIntel(input);
+      const result = terminalCheck(() => checkThreatIntel(input));
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(chalk.bold.cyan("\n🛡️  Threat Intel"));
       console.log(chalk.gray("Input:"), input);
@@ -20831,7 +20818,7 @@ enforce
   .action(async (cmd: string, opts: { json?: boolean }) => {
     try {
       const { checkExec } = await import("./enforce/index.js");
-      const result = checkExec(cmd);
+      const result = terminalCheck(() => checkExec(cmd));
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(title("\n⚖️  Exec Guard"));
       console.log(chalk.gray("Command:"), cmd);
@@ -20862,7 +20849,14 @@ enforce
   .action(async (value: string, min: string, max: string, opts: { json?: boolean }) => {
     try {
       const { checkNumeric } = await import("./enforce/index.js");
-      const result = checkNumeric(parseFloat(value), { min: parseFloat(min), max: parseFloat(max) });
+      if (![value, min, max].every(text => text.trim() && Number.isFinite(Number(text)))) {
+        const message = "Use three numbers for the value, minimum and maximum.";
+        if (!opts.json) throw new Error(message);
+        process.stdout.write(JSON.stringify({ valid: false, flags: [message] }) + "\n");
+        process.exitCode = 1;
+        return;
+      }
+      const result = terminalCheck(() => checkNumeric(Number(value), { min: Number(min), max: Number(max) }));
       if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
       console.log(title("\n⚖️  Numeric Check"));
       console.log(chalk.gray("Value:"), value);
@@ -22803,11 +22797,13 @@ score
   .action(async (opts: { industry: string; json?: boolean }) => {
     try {
       const { INDUSTRY_TRUST_MODELS } = await import("./score/industryTrustModels.js");
-      const model = INDUSTRY_TRUST_MODELS[opts.industry];
+      const model = Object.hasOwn(INDUSTRY_TRUST_MODELS, opts.industry) ? INDUSTRY_TRUST_MODELS[opts.industry] : undefined;
       if (!model) {
-        console.error(chalk.red(`Unknown industry: ${opts.industry}`));
-        console.log(chalk.gray("Available:"), Object.keys(INDUSTRY_TRUST_MODELS).join(", "));
-        process.exit(1); return;
+        const message = `Choose an industry from this list. ${Object.keys(INDUSTRY_TRUST_MODELS).join(", ")}`;
+        if (opts.json) process.stdout.write(JSON.stringify({ ok: false, message }) + "\n");
+        else console.error(chalk.red(message));
+        process.exitCode = 1;
+        return;
       }
       const benchmark = { industry: opts.industry, name: model.name, status: "not_evaluated", reason: "no peer data: AMC has no measured peer distribution for this industry" };
       if (emitClaimResult(title(`\n📊  Industry Benchmarks — ${model.name}`), benchmark, unverifiedClaim("score:industryBenchmark", 0), opts)) return;

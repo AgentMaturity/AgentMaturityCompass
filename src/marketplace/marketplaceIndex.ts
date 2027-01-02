@@ -15,8 +15,7 @@ import {
   getRatingStats,
   getFeatured,
   isDeprecated,
-  getInstallCount,
-  ensureMarketplaceStore
+  getInstallCount
 } from "./marketplaceStore.js";
 import type {
   MarketplaceCatalogEntry,
@@ -87,8 +86,6 @@ export async function buildCatalog(
   workspace: string,
   opts?: { includeRemote?: boolean; /** Hears of each place that gave no list. */ onUnreachable?: (place: string) => void }
 ): Promise<MarketplaceCatalogEntry[]> {
-  ensureMarketplaceStore(workspace);
-
   const catalog: MarketplaceCatalogEntry[] = [];
   const featuredIds = new Set(getFeatured(workspace));
 

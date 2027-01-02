@@ -319,7 +319,7 @@ function normalizeControls(controls: string[]): string[] {
   ).sort((a, b) => a.localeCompare(b));
 }
 
-function defaultStageEnteredTs(now: number): Record<AgentLifecycleStage, number | null> {
+function defaultStageEnteredTs(now: number | null): Record<AgentLifecycleStage, number | null> {
   return {
     development: now,
     testing: null,
@@ -346,13 +346,9 @@ function saveLifecycleState(workspace: string, agentId: string, state: AgentLife
   writeFileAtomic(path, JSON.stringify(lifecycleStateSchema.parse(state), null, 2), 0o644);
 }
 
-function loadLifecycleState(workspace: string, agentId: string): AgentLifecycleState {
+function loadLifecycleState(workspace: string, agentId: string): AgentLifecycleState | null {
   const path = lifecyclePath(workspace, agentId);
-  if (!pathExists(path)) {
-    const created = defaultLifecycleState(agentId);
-    saveLifecycleState(workspace, agentId, created);
-    return created;
-  }
+  if (!pathExists(path)) return null;
 
   const parsed = lifecycleStateSchema.parse(JSON.parse(readUtf8(path)) as unknown);
   if (parsed.agentId !== agentId) {
@@ -366,22 +362,22 @@ function loadLifecycleState(workspace: string, agentId: string): AgentLifecycleS
 export function lifecycleStatus(workspace: string, agentId?: string): AgentLifecycleStatus {
   const resolvedAgentId = resolveAgentId(workspace, agentId);
   const state = loadLifecycleState(workspace, resolvedAgentId);
-  const currentStage = state.currentStage;
+  const currentStage = state?.currentStage ?? "development";
   return {
-    agentId: state.agentId,
+    agentId: resolvedAgentId,
     currentStage,
     stageDefinitions: lifecycleStageDefinitions,
     responsibilityMatrix: lifecycleResponsibilityMatrix,
     governanceGatesByTargetStage: lifecycleGovernanceGatesByTargetStage,
     nextAllowedStages: [...allowedTransitions[currentStage]],
-    stageEnteredTs: { ...state.stageEnteredTs },
-    transitionTrail: [...state.transitionTrail]
+    stageEnteredTs: state ? { ...state.stageEnteredTs } : defaultStageEnteredTs(null),
+    transitionTrail: state ? [...state.transitionTrail] : []
   };
 }
 
 export function advanceLifecycleStage(params: AdvanceLifecycleInput): AdvanceLifecycleResult {
   const resolvedAgentId = resolveAgentId(params.workspace, params.agentId);
-  const state = loadLifecycleState(params.workspace, resolvedAgentId);
+  const state = loadLifecycleState(params.workspace, resolvedAgentId) ?? defaultLifecycleState(resolvedAgentId);
 
   const fromStage = state.currentStage;
   const toStage = params.toStage;

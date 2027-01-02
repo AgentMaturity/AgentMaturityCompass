@@ -46,7 +46,6 @@ export async function packSearchCli(params: {
   limit?: number;
   offset?: number;
 }): Promise<{ entries: MarketplaceCatalogEntry[]; total: number }> {
-  ensureMarketplaceStore(params.workspace);
   const searchParams: MarketplaceSearchParams = {
     query: params.query,
     category: params.category as any,
@@ -73,7 +72,6 @@ export async function packInfoCli(params: {
   ratings: PackRating[];
   stats: PackRatingStats;
 } | null> {
-  ensureMarketplaceStore(params.workspace);
   const entry = await resolvePack(params.workspace, params.name);
   if (!entry) return null;
   const ratings = getRatings(params.workspace, entry.id);
@@ -224,7 +222,6 @@ export function packRateCli(params: {
 export function packFeaturedCli(params: {
   workspace: string;
 }): string[] {
-  ensureMarketplaceStore(params.workspace);
   return getFeatured(params.workspace);
 }
 
@@ -260,7 +257,6 @@ export function packUndeprecateCli(params: {
 export async function packListCli(params: {
   workspace: string;
 }): Promise<MarketplaceCatalogEntry[]> {
-  ensureMarketplaceStore(params.workspace);
   const catalog = await buildCatalog(params.workspace);
   return catalog.filter((e) => e.installed);
 }

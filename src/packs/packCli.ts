@@ -361,8 +361,9 @@ export async function packSearchCli(params: {
   total: number;
 }> {
   try {
-    const registryConfig = loadRegistryConfig(params.workspace);
-    const storage = new FileSystemPackRegistryStorage(join(params.workspace, ".amc", "registry"));
+    const registry = join(params.workspace, ".amc", "registry");
+    if (!pathExists(join(registry, "packages"))) return { results: [], total: 0 };
+    const storage = new FileSystemPackRegistryStorage(registry, "existing");
     
     const searchParams: PackSearchParams = {
       query: params.query,
@@ -419,8 +420,9 @@ export async function packInfoCli(params: {
   homepage?: string;
 }> {
   try {
-    const storage = new FileSystemPackRegistryStorage(join(params.workspace, ".amc", "registry"));
-    const entry = await storage.getPackage(params.name);
+    const registry = join(params.workspace, ".amc", "registry");
+    const storage = new FileSystemPackRegistryStorage(registry, "existing");
+    const entry = pathExists(registry) ? await storage.getPackage(params.name) : null;
     
     if (!entry) {
       return {
@@ -516,8 +518,7 @@ export async function packListCli(params: {
   }>;
 }> {
   try {
-    const registryConfig = loadRegistryConfig(params.workspace);
-    const packManager = new PackManager(params.workspace, registryConfig);
+    const packManager = new PackManager(params.workspace, DEFAULT_REGISTRY_CONFIG, "existing");
     
     const installed = await packManager.list();
     

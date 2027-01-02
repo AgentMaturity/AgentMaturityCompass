@@ -500,8 +500,8 @@ export function buildRetryAllowed(native: NativeTaskApiContext | undefined, stat
 }
 
 /**
- * The agent's lifecycle stage as `lifecycle/state.json` records it, read without writing (lifecycleStatus writes a
- * default file when there is none): its `currentStage`, or not_evaluated with the reason when the file is absent,
+ * The agent's lifecycle stage as `lifecycle/state.json` records it.
+ * Return its `currentStage`, or not_evaluated with the reason when the file is absent,
  * unreadable or not this agent's. The file is unsigned: the record names what was read, never more.
  */
 function lifecycleStageOf(workspace: string, agentId: string): { stage: string; reason: string | null } {

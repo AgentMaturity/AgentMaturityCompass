@@ -16,7 +16,7 @@ import {
   revokeMembershipRole
 } from "./hostDb.js";
 import { normalizeWorkspaceId } from "./workspaceId.js";
-import { hostWorkspaceDir } from "./workspacePaths.js";
+import { hostDbPath, hostWorkspaceDir } from "./workspacePaths.js";
 
 export function hostInitCli(hostDir: string): void {
   initHostDb(hostDir);
@@ -118,6 +118,7 @@ export function hostListCli(hostDir: string): {
   users: ReturnType<typeof listHostUsers>;
   workspaces: ReturnType<typeof listWorkspaceRecords>;
 } {
+  if (!pathExists(hostDbPath(hostDir))) throw new Error("No host here. Use the folder you set up with amc host init.");
   return {
     users: listHostUsers(hostDir),
     workspaces: listWorkspaceRecords(hostDir)

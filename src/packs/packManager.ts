@@ -47,14 +47,14 @@ export class PackManager {
   private lockfilePath: string;
   private manifestPath: string;
 
-  constructor(workspace: string, registryConfig: PackRegistryConfig) {
+  constructor(workspace: string, registryConfig: PackRegistryConfig, mode: "create" | "existing" = "create") {
     this.workspace = workspace;
     this.registryConfig = registryConfig;
     this.packDir = join(workspace, ".amc", "packs");
     this.lockfilePath = join(workspace, ".amc", "pack-lock.json");
     this.manifestPath = join(workspace, ".amc", "pack.json");
     
-    ensureDir(this.packDir);
+    if (mode === "create") ensureDir(this.packDir);
   }
 
   /**

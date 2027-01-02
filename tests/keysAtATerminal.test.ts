@@ -67,6 +67,19 @@ test("nobody is asked without a terminal or under an agent, and nothing is opene
   }
 }, 120_000);
 
+test("connect asks about the keys before offering a mode", async () => {
+  const command = "connect --print-cmd", mode = "How should this agent run?";
+  const back = await typed("bare", command, [{ waitFor: QUESTION.bare, send: "n\r" }]);
+  expect(back.code).toBe(1);
+  expect(back.output).toContain("Nothing connected.");
+  expect(back.output).not.toContain(mode);
+  const result = await typed("bare", command, [{ waitFor: QUESTION.bare, send: "y\r" }, { waitFor: mode, send: "\r" }]);
+  expect(result.code).toBe(0);
+  expect(result.output.indexOf(QUESTION.bare)).toBeLessThan(result.output.indexOf(mode));
+  expect(result.output.split("? " + mode)).toHaveLength(2);
+  expect(result.output).toContain("amc supervise");
+}, 120_000);
+
 test("one Ctrl+C at the passphrase stops an agent run", async () => {
   const { output, code } = await typed("own", `agent-loop run hello --provider stub --model ${STUB_PROVIDER_MODEL}`, [{ waitFor: WORDS_QUESTION, send: "\u0003" }]);
   expect(output).not.toContain(QUESTION.own);
