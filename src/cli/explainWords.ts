@@ -61,7 +61,7 @@ export function saidInstead(typed: string, json: boolean): boolean {
   if (sayWord(typed, json)) return true;
   const list = `AMC can explain these words:\n  ${WORDS.map(([names]) => first(names)).join(", ")}\n`
     + "Type for example: amc explain fence\nFor a question of the score, type its number: amc explain AMC-2.1";
-  if (typed === "") { console.log(list); return true; }
+  if (typed === "") { console.log(json ? JSON.stringify(WORDS.map(([names]) => first(names))) : list); return true; }
   console.error(`AMC has no word “${typed}” in its list.\n${list}`);
   process.exitCode = 1;
   return true;

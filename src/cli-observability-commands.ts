@@ -183,19 +183,20 @@ export function registerCostCommands(program: Command): void {
 }
 
 export function registerCorrectionCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
-  async function correctionDatabase(agent?: string) {
+  async function correctionDatabase(agent?: string, json = false, empty = "No corrections database.") {
     const Database = (await import("better-sqlite3")).default;
     const { join } = await import("node:path");
     const { existsSync } = await import("node:fs");
     const { initCorrectionTables } = await import("./corrections/correctionStore.js");
     const agentId = chosenAgentId(process.cwd(), agent ?? activeAgent(program));
     const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
-    if (!existsSync(dbPath)) {
-      console.log(chalk.dim("No corrections database."));
+    const exists = existsSync(dbPath);
+    if (!exists && !json) {
+      console.log(chalk.dim(empty));
       return null;
     }
-    const db = new Database(dbPath);
-    initCorrectionTables(db);
+    const db = exists ? new Database(dbPath, { readonly: true }) : new Database(":memory:");
+    if (!exists) initCorrectionTables(db);
     return { db, agentId };
   }
 
@@ -212,18 +213,10 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; status?: string; json?: boolean }) => {
       try {
-        const Database = (await import("better-sqlite3")).default;
-        const { join } = await import("node:path");
-        const { existsSync } = await import("node:fs");
-        const { initCorrectionTables, getCorrectionsByAgent, getPendingCorrections, getVerifiedCorrections } = await import("./corrections/correctionStore.js");
-        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
-        const dbPath = join(process.cwd(), ".amc", "corrections.sqlite");
-        if (!existsSync(dbPath)) {
-          console.log(chalk.dim("No corrections database. Add a correction first: amc correction add ..."));
-          return;
-        }
-        const db = new Database(dbPath);
-        initCorrectionTables(db);
+        const { getCorrectionsByAgent, getPendingCorrections, getVerifiedCorrections } = await import("./corrections/correctionStore.js");
+        const opened = await correctionDatabase(opts.agent, opts.json, "No corrections yet. See amc correction add --help.");
+        if (!opened) return;
+        const { db, agentId } = opened;
         let corrections;
         if (opts.status === "PENDING_VERIFICATION") {
           corrections = getPendingCorrections(db, agentId);
@@ -335,7 +328,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
             chalk.green(`✅ Correction added: ${questionIds.join(", ")} (${correction.correctionId.slice(0, 8)})`)
           );
           console.log(
-            chalk.gray(`   Baseline run ${baseline.runId.slice(0, 12)} — verify with: amc correction verify --agent ${agentId}`)
+            chalk.gray(`   Baseline run ${baseline.runId.slice(0, 12)}. See open corrections with amc correction report --agent ${agentId}`)
           );
         } finally {
           db.close();
@@ -347,29 +340,29 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
     });
 
   /* ── correction report ─────────────────────────────────────────── */
+  async function showReport(opts: { agent?: string; json?: boolean }): Promise<void> {
+    const { generateFeedbackClosureReport, renderFeedbackClosureReport } = await import("./corrections/feedbackClosure.js");
+    const opened = await correctionDatabase(opts.agent, opts.json);
+    if (!opened) return;
+    const { db, agentId } = opened;
+    try {
+      const report = generateFeedbackClosureReport(db, agentId);
+      process.stdout.write((opts.json ? JSON.stringify(report, null, 2) : renderFeedbackClosureReport(report)) + "\n");
+    } finally { db.close(); }
+  }
+
+  program
+    .command("corrections-verify-closure")
+    .description("Show open feedback loops that need closure")
+    .requiredOption("--agent <id>", "Agent ID")
+    .action(showReport);
+
   correction
     .command("report")
     .description("Generate feedback closure report")
     .option("--agent <agentId>", "agent ID")
     .option("--json", "JSON output")
-    .action(async (opts: { agent?: string; json?: boolean }) => {
-      try {
-        const { generateFeedbackClosureReport, renderFeedbackClosureReport } = await import("./corrections/feedbackClosure.js");
-        const opened = await correctionDatabase(opts.agent);
-        if (!opened) return;
-        const { db, agentId } = opened;
-        const report = generateFeedbackClosureReport(db, agentId);
-        db.close();
-        if (opts.json) {
-          console.log(JSON.stringify(report, null, 2));
-          return;
-        }
-        console.log(renderFeedbackClosureReport(report));
-      } catch (e: any) {
-        console.error(chalk.red(e.message));
-        process.exit(1);
-      }
-    });
+    .action(showReport);
 
   /* ── correction effectiveness ──────────────────────────────────── */
   correction
@@ -380,7 +373,7 @@ export function registerCorrectionCommands(program: Command, activeAgent: (p: Co
     .action(async (opts: { agent?: string; json?: boolean }) => {
       try {
         const { computeEffectivenessReport } = await import("./corrections/correctionTracker.js");
-        const opened = await correctionDatabase(opts.agent);
+        const opened = await correctionDatabase(opts.agent, opts.json);
         if (!opened) return;
         const { db, agentId } = opened;
         const report = computeEffectivenessReport(db, agentId, 0, Date.now());

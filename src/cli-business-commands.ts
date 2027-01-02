@@ -666,13 +666,13 @@ export function registerLeaderboardCommands(program: Command): void {
         const reports = await import("./diagnostic/runReportResolution.js");
         
         const agentsDir = join(process.cwd(), ".amc", "agents");
-        if (!existsSync(agentsDir)) {
+        const entries = existsSync(agentsDir) ? readdirSync(agentsDir, { withFileTypes: true }) : null;
+        if (!entries && !opts.json) {
           console.log(chalk.dim("No agents found. Run 'amc quickscore' to generate first score."));
           printClaimResult(unverifiedClaim("leaderboard", 0), {});
           return;
         }
-        
-        const agents = readdirSync(agentsDir, { withFileTypes: true })
+        const agents = (entries ?? [])
           .filter(d => d.isDirectory())
           .map(d => d.name);
         

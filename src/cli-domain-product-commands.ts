@@ -415,7 +415,7 @@ export function registerDomainProductCliCommands({ product, productGlossary, dom
         const { GlossaryManager } = await import("./product/glossary.js");
         const mgr = new GlossaryManager();
         const entry = mgr.lookup(term);
-        if (!entry) { console.log(chalk.yellow("Term not found.")); return; }
+        if (!entry) { console.log(opts.json ? "null" : chalk.yellow("Term not found.")); return; }
         if (opts.json) { console.log(JSON.stringify(entry, null, 2)); return; }
         console.log(chalk.bold.yellow("\n📖  Glossary Entry"));
         console.log(chalk.gray("Term:"), entry.term);

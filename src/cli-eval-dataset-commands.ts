@@ -107,7 +107,7 @@ export function registerEvalDatasetCommands(program: Command, activeAgent: (p: C
         const datasetDir = datasetDirectory(workspace);
         
         if (!existsSync(datasetDir)) {
-          console.log(chalk.dim("No datasets found. Create one: amc dataset create <name>"));
+          console.log(opts.json ? "[]" : chalk.dim("No datasets found. Create one: amc dataset create <name>"));
           return;
         }
         

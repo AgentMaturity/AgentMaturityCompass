@@ -27,7 +27,8 @@ export function registerSurfaceCommands(program: Command): void {
     .option("--agent <id>", "Choose which agent to look at.")
     .option("--json", "Output as JSON")
     .action(async (name: string | undefined, _options: unknown, command: Command) => {
-      const { agent, json } = command.optsWithGlobals<{ agent?: string; json?: boolean }>(), workspace = process.cwd();
+      const { agent } = command.optsWithGlobals<{ agent?: string }>(), workspace = process.cwd();
+      const json = command.opts<{ json?: boolean }>().json || command.parent?.opts<{ json?: boolean }>().json;
       if (name !== undefined && !isSurface(name)) throw new Error(`AMC has no card with this name. Choose one: ${SURFACES.join(", ")}.`);
       const question: SurfaceQuestion = { workspace, agentId: resolveAgentId(workspace, agent), sees: interactiveOperator({ workspace }).ok ? "all" : "counts" };
       const cards = name === undefined ? await surfaceCards(question) : [await surfaceCard(name, question)];
