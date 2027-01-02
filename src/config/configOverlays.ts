@@ -84,6 +84,9 @@ export function resolveConfigOverlays(workspace: string,
     amcDeclarativeConfigSchema.partial().parse(overrides);
     raw = merge(raw, overrides, { layer: "flag", path: null, sha256: null });
   }
+  if (isObject(raw) && !Object.hasOwn(raw, "agents")) {
+    throw new Error("The evaluation file needs an agents list. Run amc config init to make an example.");
+  }
   const config = amcDeclarativeConfigSchema.parse(raw);
   const provenance: ConfigProvenance = Object.create(null) as ConfigProvenance;
   function collect(value: unknown, at = "") {

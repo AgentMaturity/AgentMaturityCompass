@@ -81,10 +81,6 @@ export function loadDeclarativeConfig(
   // As before overlays existed, an explicit --config file replaces the discovered workspace file.
   const discovered = explicitPath === undefined ? discoverConfigFile(ws) : null;
   if (discovered) files.push({ layer: "workspace", path: discovered });
-  if (discovered && dirname(discovered) === join(ws, ".amc") && /^amc\.config\.ya?ml$/.test(basename(discovered))) {
-    // Read exactly as before WP39b; this name is also the workspace runtime policy, so evaluation config should move.
-    console.warn(`Deprecated: reading declarative evaluation config from ${discovered}. Move it to ${join(ws, "amcconfig.yaml")}.`);
-  }
   // The user layer is opt-in: home config is an unreviewed input to a governed run unless the operator asks for it.
   const user = options.userConfig === true ? join(homedir(), ".amc", "amcconfig.yaml")
     : typeof options.userConfig === "string" ? resolve(ws, options.userConfig) : null;
@@ -104,6 +100,10 @@ export function loadDeclarativeConfig(
     throw new Error(`Invalid amcconfig.yaml (${configPath}): ${error instanceof Error ? error.message : String(error)}`);
   }
   const { config, provenance, history } = resolved;
+  if (discovered && dirname(discovered) === join(ws, ".amc") && /^amc\.config\.ya?ml$/.test(basename(discovered))) {
+    // This name also belongs to workspace settings. Give moving advice only after reading an evaluation configuration.
+    console.warn(`Deprecated: reading declarative evaluation config from ${discovered}. Move it to ${join(ws, "amcconfig.yaml")}.`);
+  }
 
   // Post-validation warnings
   if (config.agents.length === 0) {
