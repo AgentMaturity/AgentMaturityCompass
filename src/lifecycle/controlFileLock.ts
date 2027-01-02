@@ -36,15 +36,24 @@ function processIsAlive(pid: number): boolean {
   }
 }
 
-function lockOwner(path: string): { pid: number; token: string } | null {
+interface LockOwner { pid: number; token: string; createdAt: number }
+
+const startedAt = Date.now() - process.uptime() * 1000;
+
+/** After a container restart this process can have the number of the one that stopped. Its locks are older than this process. */
+function ownerLives(owner: LockOwner): boolean {
+  return !(owner.pid === process.pid && owner.createdAt < startedAt) && processIsAlive(owner.pid);
+}
+
+function lockOwner(path: string): LockOwner | null {
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { pid?: unknown; token?: unknown };
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { pid?: unknown; token?: unknown; createdAt?: unknown };
     if (
       typeof parsed.pid !== "number"
       || typeof parsed.token !== "string"
       || !/^[0-9a-f-]{36}$/i.test(parsed.token)
     ) return null;
-    return { pid: parsed.pid, token: parsed.token };
+    return { pid: parsed.pid, token: parsed.token, createdAt: Date.parse(String(parsed.createdAt)) };
   } catch {
     return null;
   }
@@ -66,7 +75,7 @@ function contenderPath(contendersDir: string, token: string): string {
 
 function tryReapDeadLock({ lockPath, contendersDir, prefix }: HeldLockAttempt): boolean {
   const owner = lockOwner(lockPath);
-  if (!owner || processIsAlive(owner.pid)) return false;
+  if (!owner || ownerLives(owner)) return false;
 
   const id = prefix + owner.token;
   let candidatePath = contenderPath(contendersDir, id);
@@ -127,9 +136,17 @@ interface ControlLockOptions {
   queueInRoot?: boolean;
 }
 
+// A folder can become read-only during an operation. Retry only this process's finished releases.
+const pendingReleases = new Map<string, HeldLockAttempt>();
+
 function enterLockQueue(input: ControlLockOptions): HeldLockAttempt {
   ensureDir(input.root);
   const lockPath = join(input.root, `.${input.name}.lock`);
+  const pending = pendingReleases.get(lockPath);
+  if (pending) {
+    pendingReleases.delete(lockPath);
+    releaseLock(pending);
+  }
   const contendersDir = input.queueInRoot ? input.root : join(input.root, `.${input.name}-locks`);
   const prefix = input.queueInRoot ? `.${input.name}.` : "";
   if (!input.queueInRoot) ensureDir(contendersDir);
@@ -184,10 +201,17 @@ function tryAcquire(attempt: HeldLockAttempt): boolean {
 }
 
 function releaseLock(attempt: HeldLockAttempt): void {
+  const owner = lockOwner(attempt.lockPath);
   try {
-    if (lockOwner(attempt.lockPath)?.token === attempt.token) unlinkSync(attempt.lockPath);
+    if (owner?.pid === process.pid && owner.token === attempt.token) unlinkSync(attempt.lockPath);
+    else if (!owner && statSync(attempt.lockPath, { throwIfNoEntry: false })) {
+      pendingReleases.set(attempt.lockPath, attempt);
+      return;
+    }
   } catch {
-    // The operation is complete even if process shutdown races with cleanup.
+    // Keep the hard link. A different process needs it to reclaim the lock after this one exits.
+    pendingReleases.set(attempt.lockPath, attempt);
+    return;
   }
   try { unlinkSync(attempt.ownContenderPath); } catch { /* A stale-lock reaper may have claimed it. */ }
 }
