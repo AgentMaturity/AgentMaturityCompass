@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync, existsSync, writeFileSync, renameSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, writeFileSync, renameSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,9 +13,11 @@ import { appendTransparencyEntry } from "../src/transparency/logChain.js";
 import * as approval from "../src/approvals/approvalPolicyEngine.js";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initPluginWorkspace } from "../src/plugins/pluginApi.js";
+import { agentDashboardDir } from "../src/dashboard/build.js";
 import * as gateway from "../src/gateway/server.js";
 import * as trust from "../src/trust/trustConfig.js";
-import { writeStudioState } from "../src/studio/studioState.js";
+import { readStudioState, writeStudioState } from "../src/studio/studioState.js";
+import { runningStudioBridgeBase } from "../src/studio/studioBridge.js";
 import { initHostDb } from "../src/workspaces/hostDb.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import { assertDesktopReentry, runStudioForeground, startStudioDaemon } from "../src/studio/studioSupervisor.js";
@@ -150,9 +154,9 @@ describe("desktop admission before any service starts", () => {
       for (const change of [{ desktopProtocol: "older" }, { untrustedConfig: true }, { catalogRecovery: true as const }, { host: "0.0.0.0" }]) {
         await expect(assertDesktopReentry(root, { ...reopened.state, ...change })).rejects.toThrow(/desktop.*settings/i);
       }
-      await expect(runStudioForeground({ ...settings, metricsHost: "0.0.0.0" })).rejects.toThrow(/desktop.*settings/i);
-      expect(offer).toHaveBeenCalledTimes(1);
     } finally { await reopened.stop(); }
+    await expect(runStudioForeground({ ...settings, metricsHost: "0.0.0.0" })).rejects.toThrow(/desktop.*settings/i);
+    expect(offer).toHaveBeenCalledTimes(1);
   }, 120_000);
 
   test.each(["missing approval", "damaged approval", "incomplete plugins", "notary unavailable"])("refuses %s without initializing or opening listeners", async fault => {
@@ -182,6 +186,61 @@ describe("desktop admission before any service starts", () => {
 });
 
 describe("single-workspace port policy", () => {
+  test("a dashboard write failure closes metrics and the gateway before retry", async () => {
+    const path = workspace();
+    const blocked = join(agentDashboardDir(path), "index.html");
+    mkdirSync(blocked, { recursive: true });
+    const gatewayPort = (await hold())!, metricsPort = (await hold())!;
+    for (const holder of holders.splice(0)) await new Promise<void>(done => holder.close(() => done()));
+    const settings = { workspace: path, apiPort: 0, ...others, gatewayPort, metricsPort };
+    await expect(runStudioForeground(settings)).rejects.toThrow(/index\.html/);
+    expect(await listening(gatewayPort)).toBe(false);
+    expect(await listening(metricsPort)).toBe(false);
+    expect(openSessions(path)).toBe(0);
+    renameSync(blocked, join(path, "obstacle"));
+    const next = await runStudioForeground(settings);
+    await next.stop();
+  }, 120_000);
+
+  test("one Studio owns the folder until it stops, even on separate ports", async () => {
+    const path = workspace();
+    const settings = { workspace: path, apiPort: 0, metricsPort: 0, ...others };
+    const starts = await Promise.allSettled([runStudioForeground(settings), runStudioForeground(settings)]);
+    const active = starts.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+    try {
+      expect(active).toHaveLength(1);
+      expect(starts.find(result => result.status === "rejected")?.reason).toMatchObject({ message: expect.stringMatching(/studio.*folder/i) });
+      expect(readStudioState(path)?.apiPort).toBe(active[0]!.state.apiPort);
+      expect(await listening(active[0]!.state.apiPort)).toBe(true);
+    } finally {
+      await Promise.all(active.map(runtime => runtime.stop()));
+    }
+    expect(readStudioState(path)).toBeNull();
+    const next = await runStudioForeground(settings);
+    try {
+      await active[0]!.stop();
+      expect(readStudioState(path)?.apiPort).toBe(next.state.apiPort);
+    } finally {
+      await next.stop();
+    }
+  }, 120_000);
+
+  test("Studio starts again after another process that held the folder was killed", async () => {
+    const path = workspace(), settings = { workspace: path, apiPort: 0, metricsPort: 0, ...others };
+    await (await runStudioForeground(settings)).stop();
+    const holder = spawn(process.execPath, ["-e", `const Database = require("better-sqlite3");
+      globalThis.held = new Database(process.argv[1]); held.exec("BEGIN EXCLUSIVE"); console.log("held"); setInterval(() => {}, 1000);`,
+    join(path, ".amc", "studio", ".runtime.lock")], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      await once(holder.stdout, "data");
+      await expect(runStudioForeground(settings)).rejects.toThrow("Studio is already using this folder.");
+    } finally {
+      holder.kill("SIGKILL");
+      await once(holder, "exit");
+    }
+    await (await runStudioForeground(settings)).stop();
+  }, 120_000);
+
   test("a busy AMC_STUDIO_PORT is refused by name before anything starts", async () => {
     const path = workspace();
     const busy = (await hold())!;
@@ -238,6 +297,24 @@ describe("single-workspace port policy", () => {
 });
 
 describe("host mode", () => {
+  test.each(["state.json", "last-api-port"])("a host write failure at %s frees the router port and folder before retry", async name => {
+    const root = dir("amc-port-host-ws-"), hostDir = dir("amc-port-host-");
+    const blocked = join(root, ".amc", "studio", name);
+    mkdirSync(blocked, { recursive: true });
+    const apiPort = (await hold())!;
+    await new Promise<void>(done => holders.pop()!.close(() => done()));
+    const settings = { workspace: root, hostDir, apiHost: "127.0.0.1", apiPort };
+    await expect(runStudioForeground(settings)).rejects.toThrow(name);
+    expect(await listening(apiPort)).toBe(false);
+    renameSync(blocked, join(root, "obstacle"));
+    expect(readStudioState(root)).toBeNull();
+    expect(runningStudioBridgeBase(root)).toBeNull();
+    const next = await runStudioForeground(settings);
+    try {
+      expect(next.state.apiPort).toBe(apiPort);
+    } finally { await next.stop(); }
+  }, 120_000);
+
   test("the router reports its bound port for port 0", async () => {
     const hostDir = dir("amc-port-policy-host-");
     initHostDb(hostDir);

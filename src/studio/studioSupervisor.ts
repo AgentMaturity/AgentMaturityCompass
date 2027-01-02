@@ -18,7 +18,8 @@ import { vaultExists, unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentDashboardDir, buildDashboard } from "../dashboard/build.js";
 import { serveDashboard } from "../dashboard/serve.js";
 import { startGateway } from "../gateway/server.js";
-import { ensureContainedDir } from "../utils/containedFs.js";
+import Database from "better-sqlite3";
+import { assertRegularFileIfPresent, ensureContainedDir } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -319,9 +320,55 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
   /** The raw environment for the listen policy (the CLI passes process.env); absent, only the options and LAN config count. */
   env?: NodeJS.ProcessEnv;
 }): Promise<StudioRuntime> {
-  assertStandaloneWorkspace(params.workspace);
+  const { workspace } = params;
+  assertStandaloneWorkspace(workspace);
+  const desktop = params.env?.AMC_STUDIO_DESKTOP === "1" || !!params.consumeFirstOwnerPermit;
+  let recoveryHead: string | null = null;
   if (params.hostDir) {
     assertStandaloneWorkspace(params.hostDir);
+    ensureDir(workspace);
+  } else {
+    beforeServiceUpdate(workspace);
+    recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
+    if (!recoveryHead) {
+      if (desktop) await assertDesktopSettings(workspace, params.consumeFirstOwnerPermit ? "setup" : "existing");
+      else await ensureWorkspace(workspace);
+    }
+  }
+
+  const release = holdFolder(workspace);
+  // A failed start, including a synchronous file write, closes listeners newest first before yielding the folder.
+  const started: Array<() => Promise<void>> = [];
+  try {
+    const runtime = recoveryHead ? await startCatalogListener(params, recoveryHead) : await startStudioServices(params, desktop, started);
+    let stopping: Promise<void> | undefined;
+    return { state: runtime.state, stop: () => stopping ??= runtime.stop().finally(release) };
+  } catch (error) {
+    return closeStartedThenThrow(started, error).finally(release);
+  }
+}
+
+/** Node closes a database that nothing refers to, and `amc api serve` keeps no runtime. */
+const heldFolders = new Set<Database.Database>();
+
+/** All modes publish the same state file, so one Studio holds the folder until it stops. The system frees this lock with the process, also after a hard stop. */
+function holdFolder(workspace: string): () => void {
+  const path = join(ensureContainedDir(workspace, ".amc/studio"), ".runtime.lock");
+  assertRegularFileIfPresent(path);
+  const lock = new Database(path, { timeout: 0 });
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (cause) {
+    lock.close();
+    if ((cause as { code?: string }).code !== "SQLITE_BUSY") throw cause;
+    throw new Error("Studio is already using this folder. Stop it before starting another server.", { cause });
+  }
+  heldFolders.add(lock);
+  return () => { heldFolders.delete(lock); lock.close(); };
+}
+
+async function startStudioServices(params: Parameters<typeof runStudioForeground>[0], desktop: boolean, started: Array<() => Promise<void>>): Promise<StudioRuntime> {
+  if (params.hostDir) {
     const hostDir = params.hostDir;
     // `amc up --demo` is this machine's own Studio: it reads AMC_STUDIO_PORT and AMC_BIND (not a host server's AMC_HOST_*),
     // and, like `amc up`, moves to a free port when the default one is taken (it used to fail on a busy 3212).
@@ -369,6 +416,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
     // A host server never moves off its port; the demo falls back from a busy default only.
     const router = demo ? await listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource, start: startRouter })
       : await startRouter(listen.apiPort);
+    started.push(() => router.close());
     const state: StudioState = {
       pid: process.pid,
       startedTs: Date.now(),
@@ -398,12 +446,6 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
   }
 
   const workspace = params.workspace;
-  beforeServiceUpdate(workspace);
-  const recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
-  if (recoveryHead) return startCatalogListener(params, recoveryHead);
-  const desktop = params.env?.AMC_STUDIO_DESKTOP === "1" || !!params.consumeFirstOwnerPermit;
-  if (desktop) await assertDesktopSettings(workspace, params.consumeFirstOwnerPermit ? "setup" : "existing");
-  else await ensureWorkspace(workspace);
   enforceStudioLogRetention(workspace, params.dataRetentionDays ?? 30);
   const agentId = resolveAgentId(workspace);
 
@@ -467,9 +509,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
     maxRequestBytes: params.gatewayMaxRequestBytes,
     allowQueryCarrierOverride: params.queryLeaseCarrierEnabled
   });
-  // Anything that fails from here closes what already started, newest first, so a refused start leaves no open session.
-  const started: Array<() => Promise<void>> = [() => gateway.close()];
-  const guard = async <T>(step: () => Promise<T>): Promise<T> => step().catch((error: unknown) => closeStartedThenThrow(started, error));
+  started.push(() => gateway.close());
 
   ensureMetricsBaseline();
   try {
@@ -480,8 +520,8 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
   } catch {
     // Metrics baselining must remain best-effort.
   }
-  const metrics = await guard(() => listenOnPolicyPort({ label: "Metrics", port: listen.metricsPort, source: listen.metricsPortSource,
-    start: (port) => startMetricsServer({ workspace, host: metricsHost, port, allowRemote: metricsPublicBind, allowedCidrs: listen.allowedCidrs }) }));
+  const metrics = await listenOnPolicyPort({ label: "Metrics", port: listen.metricsPort, source: listen.metricsPortSource,
+    start: (port) => startMetricsServer({ workspace, host: metricsHost, port, allowRemote: metricsPublicBind, allowedCidrs: listen.allowedCidrs }) });
   started.push(() => metrics.close());
 
   const dashboardOut = agentDashboardDir(workspace, agentId);
@@ -503,26 +543,26 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
     );
   }
   // The dashboard is loopback-only and always falls back to a free port (its port is a convenience, not a probe target).
-  const dashboard = await guard(() => listenOnPolicyPort({ label: "Dashboard", port: params.dashboardPort ?? 4173, source: null, log: () => undefined,
-    start: (port) => serveDashboard({ workspace, agentId, port, outDir: dashboardOut }) }));
+  const dashboard = await listenOnPolicyPort({ label: "Dashboard", port: params.dashboardPort ?? 4173, source: null, log: () => undefined,
+    start: (port) => serveDashboard({ workspace, agentId, port, outDir: dashboardOut }) });
   started.push(() => dashboard.close());
 
-  const signatures = await guard(async () => studioSignatures(workspace, agentId, desktop));
+  const signatures = studioSignatures(workspace, agentId, desktop);
   const trustCheck = await checkNotaryTrust(workspace).catch(() => null);
   const untrustedConfig = !signatures.trusted || (trustCheck ? !trustCheck.ok : desktop);
-  if (desktop && untrustedConfig) return closeStartedThenThrow(started, new DesktopSettingsError());
+  if (desktop && untrustedConfig) throw new DesktopSettingsError();
 
   const portNotes: string[] = []; // repeated by `amc up`, whose daemon's console is only the log
-  const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
+  const api = await listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
       ...firstOwnerChannel(params),
       gatewayListenerUrl: gateway.listenerUrl,
-      trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
+      trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) });
   started.push(() => api.close());
 
   if (untrustedConfig) {
-    await guard(async () => writeConfigSignatureAudit(workspace, agentId));
+    writeConfigSignatureAudit(workspace, agentId);
   }
 
   const logFile = join(ownLogsDir(workspace), "studio.log");
@@ -546,7 +586,7 @@ export async function runStudioForeground(params: FirstOwnerChannel & {
     logFile,
     ...(portNotes.length > 0 ? { portNotes } : {})
   };
-  await guard(async () => writeStudioState(workspace, state));
+  writeStudioState(workspace, state);
   try {
     writeStudioLifecycleAudit(workspace, agentId, "STUDIO_RUNTIME_STARTED");
   } catch {

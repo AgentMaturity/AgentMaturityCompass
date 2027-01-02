@@ -29,7 +29,7 @@ export function packageVersion(workspace: string): string {
 // Restrict both the directory and the queue entry shape so a similarly named business file is still selected.
 const studioLocks = [
   /^\.(?:blob-index|human-action-log|users-config|org-auditor-pairs)$/,
-  /^studio\/\.(?:agent-tokens|bootstrap-token|console-snapshot|pairing-codes)$/,
+  /^studio\/\.(?:agent-tokens|bootstrap-token|console-snapshot|pairing-codes|runtime)$/,
   /^studio\/operator-factors\/\.operator$/,
   /^studio\/operator-links\/\.[0-9a-f]{64}$/,
   /^studio-native-tasks\/\.admission$/,

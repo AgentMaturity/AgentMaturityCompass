@@ -281,7 +281,7 @@ test("a Studio backup leaves pairing, device and sign-in locks on the original h
   const f = fixture();
   const studio = join(f.workspace, ".amc", "studio");
   const locks = [
-    { root: studio, name: "pairing-codes" },
+    { root: studio, name: "pairing-codes" }, { root: studio, name: "runtime" },
     { root: studio, name: "agent-tokens" },
     { root: studio, name: "console-snapshot" },
     { root: studio, name: "bootstrap-token" },
@@ -733,6 +733,15 @@ test("backup final original file authority remains required while both actual P2
   } finally { await remote.close(); }
 });
 
+test.each([["ENOSPC", /enough space/], ["EACCES", /cannot write/], ["EROFS", /cannot write/]] as const)("backup gives a next step for %s", async (code, reason) => {
+  const f = fixture(), out = join(f.workspace, f.params.outFile), write = files.writeFileAtomic;
+  vi.spyOn(files, "writeFileAtomic").mockImplementation((path, bytes, mode) => {
+    if (path === out) throw Object.assign(new Error(code), { code });
+    write(path, bytes, mode);
+  });
+  await expect(backupCreateCliAsync(f.workspace, out)).rejects.toMatchObject({ message: expect.stringMatching(reason), writeReturned: false, cause: { code } });
+  expect(existsSync(out)).toBe(false);
+});
 test("backup reports the published archive and ops-audit phase when a real post-write vault lock refuses the actual audit", async () => {
   const f = fixture(), out = join(f.workspace, f.params.outFile), before = boundary.calls.length, log = readFileSync(transparencyLogPath(f.workspace)), actualWrite = files.writeFileAtomic;
   let reached = false;
