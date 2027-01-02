@@ -1136,7 +1136,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
   const leaseWriteLimiter = makeRateLimiterDetailed(600, 60_000); // S-01: what programs send with a lease; the rate of one `amc connect` lease
   const pairRedeemLimiter = makeRateLimiter(40, 60_000);
   const apiLimiter = makeRateLimiterDetailed(240, 60_000);
-  const privilegedApiLimiter = makeRateLimiterDetailed(600, 60_000);
+  const privilegedApiLimiter = makeRateLimiterDetailed(600, 60_000), localReadLimiter = makeRateLimiterDetailed(1800, 60_000);
 
   const emitOrgEvent = (type: Parameters<OrgSseHub["emit"]>[0]["type"], nodeIds?: string[]): void => {
     const config = (() => {
@@ -1431,7 +1431,7 @@ export async function startStudioApiServer(input: StudioApiOptions): Promise<{
           requireRoles: (params) => requireRoles({ auth: params.auth as AuthContext, res: params.res, workspace: params.workspace, roles: params.roles as UserRole[] }),
           json,
           apiLimiter,
-          privilegedApiLimiter,
+          privilegedApiLimiter, localReadLimiter,
           nativeTaskService, toolhub, catalogRecoveryOnly: !!recoveryHead, signing: { signingThrottle, trustForwarded, linkPhone: passwords.link },
           nativeExecutionAllowed: () => !requiresReadOnlyMode(options.workspace),
           nativeAllowedOrigins: isNativeProtectedPath(pathname, method) ? nativeAllowedBrowserOrigins(options.host,

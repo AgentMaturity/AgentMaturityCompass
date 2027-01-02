@@ -3,6 +3,7 @@ import { ipAllowedByCidrs, LOOPBACK_CIDRS } from "./clientAddress.js";
 import { transportRefusal } from "./studioPassword.js";
 import { localPlan } from "./nativePlanChat.js";
 import { PASS_HEADER, passAtDoor } from "./programPass.js";
+import { fromThisComputer } from "./startLink.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { handleApiRoute, isPublicApiRoute } from "../api/index.js";
 import { resolveApiRolePolicy } from "../api/accessPolicy.js";
@@ -50,6 +51,7 @@ export interface StudioApiDelegationParams {
   json: (res: ServerResponse, status: number, payload: unknown) => void;
   apiLimiter: (key: string) => StudioApiRateLimitDecision;
   privilegedApiLimiter: (key: string) => StudioApiRateLimitDecision;
+  localReadLimiter?: (key: string) => StudioApiRateLimitDecision;
   setRateLimitHeaders: (res: ServerResponse, decision: StudioApiRateLimitDecision) => void;
   toolhub?: import("../api/index.js").ApiRouteContext["toolhub"];
   nativeTaskService?: NativeTaskService;
@@ -105,7 +107,14 @@ export async function handleStudioApiDelegation(params: StudioApiDelegationParam
   const quotaAuth = params.authenticate(params.req, params.workspace, params.token);
   const quotaKey = quotaAuth?.username ?? quotaAuth?.agentId ?? `ip:${params.clientIp}`;
   const privileged = quotaAuth?.isAdmin === true || (quotaAuth?.roles.has("OWNER") ?? false);
-  const quota = (privileged ? params.privilegedApiLimiter : params.apiLimiter)(`api:${quotaKey}`);
+  // Tabs share one allowance. A local page refresh can read fifteen resources.
+  const localRead = params.method === "GET" && quotaAuth?.sessionAuthSource === "LOCAL_USER" &&
+    quotaAuth.userId && quotaAuth.userId !== "local-demo" && !quotaAuth.isAdmin && !quotaAuth.agentId &&
+    params.req.headers[PASS_HEADER] === undefined && params.req.socket?.localPort &&
+    fromThisComputer(params.req, params.req.socket.localPort);
+  const limiter = localRead && params.localReadLimiter ? params.localReadLimiter :
+    privileged ? params.privilegedApiLimiter : params.apiLimiter;
+  const quota = limiter(`api:${quotaKey}`);
   params.setRateLimitHeaders(params.res, quota);
   if (!quota.allowed) {
     if (programChat) apiError(params.res, 429, "Wait a moment and try again.", "BUSY");
