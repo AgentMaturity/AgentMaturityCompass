@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -219,6 +219,18 @@ function incidentFixture(workspace: string): string {
 }
 
 describe("AMC MCP claim labels through the SDK", () => {
+  test("amc_list_agents tells an owner how to add the first agent to a fleet", async () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-empty-fleet-")));
+    roots.push(workspace);
+    initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
+    const client = await connectClient(workspace);
+    const { text, structured } = claimResult(await callTool(client, { name: "amc_list_agents", arguments: {} }));
+    expect(structured.agents).toEqual([]);
+    expect(text).toContain("terminal");
+    expect(text).toContain("`amc agent add`");
+    expect(text).not.toContain("amc init");
+  });
+
   test("amc_look stays with the agent and folder of this server", async () => {
     vi.stubEnv("AMC_AGENT_ID", AGENT_ID);
     const workspace = workspaceFixture(), client = await connectClient(workspace);
@@ -310,6 +322,8 @@ describe("AMC MCP claim labels through the SDK", () => {
       expect(structured).toMatchObject({ claimKind: payload.claimKind, statusDimensions: payload.statusDimensions, claimLabel: payload.claimLabel });
     }
     if (name === "amc_list_agents") {
+      expect(text).toContain(AGENT_ID);
+      expect(text).not.toContain("amc agent add");
       const agents = z.array(fieldsSchema.extend({ agentId: z.string() })).parse(structured.agents);
       expect(agents).toHaveLength(1);
       expect(agents[0]).toMatchObject({ agentId: AGENT_ID, claimKind: "observed", statusDimensions: { result: "pass" } });

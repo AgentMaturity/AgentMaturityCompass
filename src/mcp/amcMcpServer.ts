@@ -170,7 +170,7 @@ export function createAmcMcpServer(defaultWorkspace = process.cwd()): McpServer 
         const agents = listAgents(ws).map((a) => ({ agentId: a.id, ...claimFields(agentRunClaim(ws, a.id)) }));
         const listing = unboundClaim("mcp:amc_list_agents", "runtime_observation");
         if (agents.length === 0) {
-          return withClaim("No AMC agents registered in this workspace. Run `amc init` to get started.", listing, { agents });
+          return withClaim("This fleet has no agents yet. Open a terminal in this folder and run `amc agent add`.", listing, { agents });
         }
         const rows = agents.map((a) => `- ${a.agentId} (latest run: ${claimKindLabel(a.claimKind)})`).join("\n");
         return withClaim(`Found ${agents.length} agent(s):\n${rows}\n\nRun amc_transparency_report for full trust details on any agent.`,
