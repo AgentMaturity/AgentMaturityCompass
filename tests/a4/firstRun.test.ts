@@ -237,6 +237,8 @@ describe("readiness and the command line name the way on", () => {
   });
   test("the guide starts with the next step, explains the stages and how to add a second person", () => {
     expect(GUIDE_START.startsWith("Next: ")).toBe(true);
+    expect(GUIDE_START).toContain("amc approvals login --username <name> --token-file <file>");
+    expect(GUIDE_START).toContain('amc a4 new "<job>" --name <name> --session-token-file <file>');
     for (const words of ["Aspire", "Activate", "separation of duties", "amc user add --username <name> --role APPROVER", "not an independent review"]) {
       expect(GUIDE_START).toContain(words);
     }

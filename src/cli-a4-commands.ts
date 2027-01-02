@@ -51,8 +51,10 @@ export const PREVIEW_OFF = "A4 Forge is a preview and is turned off here (AMC_A4
 
 /** `amc a4 guide` with no project: the next step first, then the stage model in plain words. */
 export const GUIDE_START = [
-  "Next: open Studio (`amc up`), sign in and choose Make an agent in Chat, or type `amc a4 new \"<job>\" --name <name>` here. Studio asks the questions",
-  "  and builds the agent; this command line reads projects, decides gates and runs the release steps. Then run `amc a4 list` and `amc a4 guide <projectId>` here.",
+  "Next: open Studio (`amc up`), sign in and choose Make an agent in Chat.",
+  "  To start from this terminal, sign in with `amc approvals login --username <name> --token-file <file>`.",
+  "  Use that same file in `amc a4 new \"<job>\" --name <name> --session-token-file <file>`.",
+  "  Studio asks the questions and builds the agent. Then run `amc a4 list` and `amc a4 guide <projectId>` here.",
   "",
   "What a project is: one agent's journey from a brief to a recorded deployment, in four stages:",
   "  Aspire (what the agent is for) → Assemble (build it) → Adapt (fit it to your context and rules) → Activate (release and deploy).",
