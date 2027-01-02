@@ -53,10 +53,12 @@ export function ensureInstantVaultMode(workspace: string): InstantVaultMode {
   }
 
   assertYesHolds(workspace);
-  return {
-    noSign: false,
-    createdLocalPassphrase: true,
-    localPassphrasePath: createLocalVaultPassphrase(workspace, "amc-local-"),
-    reason: null
-  };
+  try {
+    const localPassphrasePath = createLocalVaultPassphrase(workspace, "amc-local-");
+    return { noSign: false, createdLocalPassphrase: true, localPassphrasePath, reason: null };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw error;
+    throw new Error("AMC cannot write in this folder. Try again in a folder where you can save files.");
+  }
 }

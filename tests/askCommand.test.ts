@@ -293,6 +293,22 @@ describe("amc ask in a new folder", () => {
     expect(readdirSync(here.folder)).toEqual([]);
   });
 
+  it("tells a person where to start when the folder is read-only", async () => {
+    here.person(true);
+    const create = vi.spyOn(await import("../src/vault/localPassphrase.js"), "createLocalVaultPassphrase");
+    for (const code of ["EACCES", "EPERM", "EROFS"]) {
+      create.mockImplementationOnce(() => { throw Object.assign(new Error(code), { code }); });
+      const question = here.ask("Hello");
+      await expect(question).rejects.toThrow("AMC cannot write in this folder. Try again in a folder where you can save files.");
+      await expect(question).rejects.not.toHaveProperty("cause");
+    }
+    const other = Object.assign(new Error("Disk full"), { code: "ENOSPC" });
+    create.mockImplementationOnce(() => { throw other; });
+    await expect(here.ask("Hello")).rejects.toBe(other);
+    expect(readdirSync(here.folder)).toEqual([]);
+    expect(here.ai.sent).toEqual([]);
+  });
+
   it("sets the folder up for a person", async () => {
     here.person(true);
     here.ai.replies = ["Hello."];
