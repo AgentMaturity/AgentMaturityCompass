@@ -81,6 +81,7 @@ describe("P1-19 actual opt-in finance tools", () => {
       expect(f.provider.snapshot().posts).toEqual([]); expect(f.provider.snapshot().commits).toEqual([]);
     }, { financialBudget: 0 });
   });
+  // Resolution starts two CLI processes in addition to the separate producers, approvals and inspections.
   test("P1-04: recorder failure and unavailable lookup preserve the block until a separate operator resolution", async () => {
     await withFinanceTools(async f => {
       const p = await granted(f);
@@ -117,7 +118,7 @@ describe("P1-19 actual opt-in finance tools", () => {
       f.provider.observe({ kind: "p104-operator", requested: { status: requested.status, requiredApprovals: requested.requiredApprovals },
         resolved: { status: resolved.status, claimKind: resolved.claimKind }, claim: after.claim, requests: 0, posts: 1, commits: 1 });
     });
-  });
+  }, 60_000);
   test("P1-03: no payment before durable intent; a killed producer leaves one effect and blocks a new approved payment", async () => {
     await withFinanceTools(async f => {
       const refused = await granted(f);

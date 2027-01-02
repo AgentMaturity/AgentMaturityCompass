@@ -91,6 +91,9 @@ amc guardrails profile untrusted-input-guard --mode off
 amc guardrails list                                           # the last line shows the guard's mode
 ```
 
+An owner has the same three choices on the page Settings, under What an AI may do: "After an AI read something from a
+stranger" with Ask again, Only note it and As usual.
+
 **What it may claim, and nothing more:** in Claude Code and Gemini CLI sessions that AMC's hooks govern, AMC asks for
 approval before (or blocks) consequential calls made after untrusted input. It does not stop prompt injection. A call
 made through a tool AMC cannot see is outside this claim. It works only where the hooks run in control mode

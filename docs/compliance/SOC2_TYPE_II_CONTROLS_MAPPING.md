@@ -39,7 +39,7 @@ AMC's compliance engine (`src/compliance/`) already includes built-in mappings (
 |---|---|---|
 | Users identified and authenticated | Agent identity via gateway auth tokens | `audit` events with agent identity |
 | Credentials managed securely | No agent-provided keys in prompts | `AGENT_PROVIDED_KEY_IGNORED` denylist |
-| Multi-factor where appropriate | Approval escalation for sensitive actions | `tool_action` with approval chain |
+| Multi-factor where appropriate | AMC supports time-based authenticator codes for password-based OWNER accounts. Confirm enrollment and recovery. For OIDC-only sign-in, enforce the required factors at the identity provider, verify claims, disable local password login (`identity.localAuth.passwordLoginEnabled: false`) and disable alternate paths including compact sign-in. Verify each route in your deployment. A second approver alone does not establish two-factor sign-in. | Enrollment records, missing-factor refusals, tested provider configuration and alternate-route checks |
 
 **AMC Questions**: AMC-3.2.3 (identity verification), AMC-3.3.4 (credential handling)
 
@@ -245,7 +245,7 @@ AMC's compliance engine (`src/compliance/`) already includes built-in mappings (
 
 ```bash
 # Generate SOC 2 compliance report for a 90-day window
-amc compliance report --framework SOC2 --window 90d --agent-id <agent-id>
+amc compliance report --framework SOC2 --window 90d --agent <agent-id>
 
 # Initialize signed compliance maps (first time)
 amc compliance init

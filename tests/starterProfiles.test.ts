@@ -1,3 +1,5 @@
+import inquirer from "inquirer";
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +34,7 @@ import { inspectRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
 import { applyStarterProfile, runStarterInit, starterProfileFlag } from "../src/setup/starterProfiles.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
+import { SECRET_PATHS } from "../src/toolhub/closedPaths.js";
 import { loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { lockVault } from "../src/vault/vault.js";
 import { freePort } from "./helpers/piHookFixtures.js";
@@ -85,8 +88,10 @@ describe("amc init --coding (P1-40)", () => {
 
     const tools = loadVerifiedToolsConfigSnapshot(ws);
     expect(tools.signatureValid).toBe(true);
-    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "bash", "session.spill_read"]);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."] });
+    expect(tools.config?.tools.allowedTools.map((tool) => tool.name)).toEqual(["fs.read", "fs.write", "fs.edit", "ls", "glob", "grep", "bash", "skill.load", "session.spill_read", "job_start", "job_list", "job_output", "job_kill", "todo", "plan", "plan_exit", "ask_user", "amc_look", "delegate"]);
+    expect(tools.config?.tools.allowedTools.find(tool => tool.name === "delegate")).toMatchObject({ actionClass: "READ_ONLY" });
+    expect(bash(ws)?.questions).toEqual({ looking: true });
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed", hiddenNames: SECRET_PATHS });
     const text = readFileSync(join(ws, ".amc", "tools.yaml"), "utf8");
     expect(text).toContain("#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }");
     expect(text).toContain("# then run: amc tools sign");
@@ -101,7 +106,7 @@ describe("amc init --coding (P1-40)", () => {
     expect(presets.ok && presets.presets.length).toBe(0);
     expect(report.plan).toBeNull();
     expect(report.readiness.ready, report.readiness.blockers.join("; ")).toBe(true);
-    expect(report.nextCommand).toBe("amc agent-loop chat --provider stub --tools workspace --approval-mode default");
+    expect(report.nextCommand).toBe("amc chat");
     expect(report.monitorFingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -144,7 +149,7 @@ describe("S8 web tools through the starter profiles (P2-13)", () => {
     const plain = workspace();
     applyStarterProfile(plain, "coding", OWNER);
     expect(web(plain)).toEqual([]);
-    expect(loadVerifiedToolsConfigSnapshot(plain).config?.tools.allowedTools.map((tool) => tool.name)).not.toEqual(expect.arrayContaining(["ask_user", "todo", "plan"]));
+    expect(loadVerifiedToolsConfigSnapshot(plain).config?.tools.allowedTools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ask_user", "todo", "plan", "plan_exit", "amc_look"]));
   });
 
   it("--regulated keeps them off, and a malformed host or a host without --coding is refused before anything is written", () => {
@@ -171,7 +176,7 @@ describe("amc init --regulated (P1-40)", () => {
     const config = loadAMCConfig(ws);
     expect([config.profile, config.security.trustBoundaryMode]).toEqual(["prod", "isolated"]);
     expect(verifyAmcConfigSignature(ws).valid).toBe(true);
-    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."] });
+    expect(bash(ws)?.nativeSandbox).toEqual({ kind: "os-native", writableDirectories: ["."], homeReading: "closed", hiddenNames: SECRET_PATHS });
     expect(bash(ws)?.nativeSandbox?.egress, "deny-by-default egress").toBeUndefined();
     expect(activeUserRecord(ws, report.owner.userId)).not.toBeNull();
     expect(report.readiness.ready, report.readiness.blockers.join("; ")).toBe(true);
@@ -226,6 +231,26 @@ describe("init flag refusals (P1-40)", () => {
 });
 
 describe("runStarterInit (P1-40)", () => {
+  it("asks twice for a masked vault passphrase and leaves the folder alone when the entries differ", async () => {
+    const dir = emptyDir();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: true });
+    try {
+      const prompt = vi.spyOn(inquirer, "prompt")
+        .mockResolvedValueOnce({ value: PASSPHRASE })
+        .mockResolvedValueOnce({ value: "a-different-entry" });
+      await expect(runStarterInit(dir, "coding")).rejects.toThrow("Vault passphrase: the two entries differ");
+      expect(prompt).toHaveBeenCalledTimes(2);
+      expect(prompt).toHaveBeenLastCalledWith([expect.objectContaining({ type: "password", mask: "*", message: "Vault passphrase (again)" })]);
+      expect(existsSync(join(dir, ".amc"))).toBe(false);
+      expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
+    } finally {
+      if (tty) Object.defineProperty(process.stdin, "isTTY", tty);
+      else Reflect.deleteProperty(process.stdin, "isTTY");
+    }
+  });
+
   it("never generates a passphrase: a non-interactive shell without one is refused", async () => {
     const dir = emptyDir();
     vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
@@ -282,8 +307,13 @@ describe("runStarterInit (P1-40)", () => {
     expect(out).not.toContain(PASSPHRASE);
     expect(out).not.toContain(OWNER.password);
     expect(out).toContain(report.monitorFingerprint);
-    expect(out).toContain("synthetic");
+    expect(out).toContain("Confirm the key of this folder once: amc trust pin-monitor. AMC then notices when somebody puts other records here.\n"
+      + `  For scripts, keep this line outside the folder: export AMC_EXPECTED_MONITOR_FINGERPRINT=${report.monitorFingerprint}`);
+    expect(out).toContain("Next: amc chat\n  AMC asks which AI you want. To try the chat with made-up answers first: amc chat --provider stub");
     expect(out).not.toMatch(/\b(certified|compliant)\b/i);
+    // T-107: a starter workspace has no public log configured, so init points at the anchoring guide.
+    expect(out).toContain("This ledger has no public log anchor");
+    expect(out).toContain("docs/PUBLIC_ANCHORING.md");
   });
 });
 
@@ -300,11 +330,25 @@ describe("ACP and Studio still start in each starter workspace (P1-40)", () => {
     const token = "starter-profile-admin-token";
     const studio = await startStudioApiServer({ workspace: ws, host: "127.0.0.1", port: await freePort(), token });
     try {
-      const login = await fetch(`${studio.url}/auth/login`, { method: "POST", body: JSON.stringify(OWNER),
+      const login = await fetch(`${studio.url}/auth/login`, { method: "POST", body: JSON.stringify({ ...OWNER, ...fixtureLogin(ws, OWNER.username) }),
         headers: { "x-amc-admin-token": token, "content-type": "application/json" } });
       expect(login.status, "the owner signs in to Studio with the login init recorded").toBe(200);
     } finally {
       await studio.close();
     }
   }, 60_000);
+});
+
+it("a coding starter suggests the package sites used here without granting access", async () => {
+  const dir = emptyDir();
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  vi.stubEnv("AMC_BOOTSTRAP_OWNER_USERNAME", OWNER.username);
+  vi.stubEnv("AMC_BOOTSTRAP_OWNER_PASSWORD", OWNER.password);
+  writeFileSync(join(dir, "package.json"), "{}");
+  writeFileSync(join(dir, "requirements.txt"), "");
+  const lines: string[] = [];
+  vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+  await runStarterInit(dir, "coding");
+  expect(lines.join("\n")).toContain("This folder uses npm and Python. Commands can load from there after: amc sandbox sites add npm python");
+  expect(lines.join("\n")).not.toContain("npm python rust");
 });

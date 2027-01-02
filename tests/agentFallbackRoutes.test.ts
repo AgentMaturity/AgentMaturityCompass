@@ -31,6 +31,20 @@ describe("fallbackRoutesFor", () => {
     await expect(fallbackRoutesFor(input({ missingCredential: async route => route.providerId === "anthropic" ? "MISSING_CREDENTIAL: not configured" : null })))
       .rejects.toThrow(/Fallback route anthropic\/claude-x in preset "local": MISSING_CREDENTIAL/);
     // The run's reasoning flags apply to every route; one that cannot take them refuses the run before it starts.
-    await expect(fallbackRoutesFor(input({ options: { thinking: "enabled" } }))).rejects.toThrow(/Fallback route vllm\/llama in preset "local": --thinking/);
+    await expect(fallbackRoutesFor(input({ options: { thinking: "enabled" } }))).rejects.toThrow(/Fallback route vllm\/llama in preset "local": vllm has no switch that turns thinking on; choose a level with --reasoning-effort\./);
   });
+});
+
+it("uses the Chat length field for each actual origin", async () => {
+  const { paramsFor } = await import("../src/cli-agent-options.js");
+  expect(paramsFor("openai", 256)).toEqual({ max_completion_tokens: 256 });
+  expect(paramsFor("openai", 256, { baseUrl: "https://api.openai.com:443/" })).toEqual({ max_completion_tokens: 256 });
+  const baseUrl = "https://api.openai.com.example.org";
+  for (const id of ["openai", "groq", "xai", "mistral", "openrouter", "together", "fireworks"])
+    expect(paramsFor(id, 256, { baseUrl })).toEqual({ max_tokens: 256 });
+  const result = await fallbackRoutesFor(input({ preset: { ...preset, fallbacks: [
+    { providerId: "openai", model: "custom", baseUrl, credential: "CUSTOM" },
+    { providerId: "openai", model: "other" }
+  ] } }));
+  expect(result.turn.fallbackRoutes?.map(r => r.params)).toEqual([{ max_tokens: 256 }, { max_completion_tokens: 256 }]);
 });

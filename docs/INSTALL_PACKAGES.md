@@ -1,22 +1,15 @@
-# AMC Packaging & Installation Options
+# Choose an AMC installation
 
-AMC supports multiple installation paths depending on how much friction you are willing to tolerate.
+For Chat and the project menu, use [the source installer](INSTALL.md#option-b-from-github-development).
+You need Git and Node.js 22 or 24 with Corepack. Open a new terminal in an empty folder.
+Type `amc up` and follow [your first chat](FIRST_FIVE_MINUTES.md). Type `amc down` when you finish.
 
-## Recommended install order
-
-If you just want to try AMC:
-1. Use the browser playground without installing anything.
-2. Use the verified GitHub release installer for the real CLI and local Studio.
-3. Use Docker for isolated or team environments.
-4. Use a source install when contributing to AMC itself.
+Use the older release below only when you need that specific build. It lacks the current menu.
 
 ## Package formats
 
 ### Verified GitHub release
-Best for:
-- most developers
-- repeatable local installs
-- macOS, Linux, and Windows users who need the real CLI
+The release scripts below select 1.1.1. Check the version before following a guide.
 
 ```bash
 curl -fsSL https://agentmaturity.co/install.sh | sh

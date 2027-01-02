@@ -13,22 +13,21 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { DEFAULT_ACTION_STALE_AFTER_MS } from "../actions/actionRecovery.js";
-import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord, type ApprovalDecisionRecord } from "../approvals/approvalChainStore.js";
+import { approvalDecisionSchema, approvalRequestBindingDigest, listApprovalDecisions, loadApprovalConsumed, loadApprovalRequestRecord, type ApprovalDecisionRecord } from "../approvals/approvalChainStore.js";
 import { approvalStatusPayload, consumeApprovedExecution, createApprovalForIntent, verifyApprovalForExecution, type ApprovalRequestInput } from "../approvals/approvalEngine.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import type { ActionClass } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import {
-  A4_RUNTIME, assertAllowed, autoHold, consumeGate, driftedSlots, effectOwnerLost, engineRiskTier, evaluateFor, gateRowOf, governed, livePrincipal, loadA4State,
-  signedA4Floor, withFullIntegrity, type A4Call
-} from "./a4Gates.js";
+import { A4_RUNTIME, assertAllowed, autoHold, consumeGate, driftedSlots, effectOwnerLost, engineRiskTier, evaluateFor, gateRowOf, governed, livePrincipal, loadA4State,
+  signedA4Floor, withFullIntegrity, type A4Call } from "./a4Gates.js";
 import { assertMember, liveRolesFor, memberCandidates } from "./a4Identity.js";
 import { gateStatus, isRegulated, redoneStages, roleRefusals, type A4GateRow, type A4ReadinessState } from "./a4Readiness.js";
 import type { A4ChainLink, A4Principal, A4RefKind, A4Stage } from "./a4Schema.js";
 import { buildersOf, evaluateSod, type SodDecision } from "./a4SoD.js";
 import { assertEffectResumable, reconcileBeforeRetry } from "./a4EffectResume.js";
 import { ensureA4Stages } from "./a4Stages.js";
+import { ACTIVATE_PLAN_EFFECT_ID } from "./spec/adapt.js";
 import { A4StoreError, refreshVolatileFacts, type A4Store, type A4TransitionResult } from "./a4Store.js";
 
 const HEARTBEAT_MS = 5_000;
@@ -88,11 +87,11 @@ export interface A4EffectDef {
    * transaction that would write GATE_CONSUMED or EFFECT_STARTED, before either and before the engine grant is verified,
    * so a throw writes and consumes nothing. The executor checks again (a TOCTOU backstop).
    */
-  readonly preflight?: (workspace: string, principal: A4Principal) => void;
+  readonly preflight?: (workspace: string, principal: A4Principal, agentId: string) => void;
   /** Deterministic from the rows, e.g. `a4-apply-<manifestId>`. */
   readonly executionId: (state: A4ReadinessState, gate: A4GateRow) => string;
   /** The engine intent; the default binds the documentary gate's binding digest and the execution id. */
-  readonly intent?: (state: A4ReadinessState, gate: A4GateRow) => Record<string, unknown>;
+  readonly intent?: (state: A4ReadinessState, gate: A4GateRow, workspace: string) => Record<string, unknown>;
   /** Opens the engine request when createApprovalForIntent does not fit (activate_plan: signPlan({ requestReview, quorumFloor })). */
   readonly openRequest?: (ctx: { workspace: string; state: A4ReadinessState; gate: A4GateRow; intentPayload: Record<string, unknown>;
     quorumFloor: ApprovalRequestInput["quorumFloor"] }) => string;
@@ -123,13 +122,13 @@ export async function reconcileForRetry(store: A4Store, projectId: string, attem
 }
 /** Whether effect `id` runs inline (inside the request that started its attempt; A4EffectDef.inline). */
 export const inlineEffect = (id: string): boolean => lookupEffect(id)?.inline === true;
-const effectDef = (id: string): A4EffectDef => {
+export const effectDef = (id: string): A4EffectDef => {
   const def = lookupEffect(id);
   if (def === undefined) throw fail(404, "A4_EFFECT_UNKNOWN", `no A4 effect ${id} is registered`);
   return def;
 };
-const effectIntent = (def: A4EffectDef, state: A4ReadinessState, gate: A4GateRow): Record<string, unknown> =>
-  def.intent?.(state, gate) ?? { schema: "amc.a4-effect-intent/v1", projectId: state.project.project_id, gateId: gate.gate_id, effect: def.id,
+const effectIntent = (def: A4EffectDef, state: A4ReadinessState, gate: A4GateRow, workspace: string): Record<string, unknown> =>
+  def.intent?.(state, gate, workspace) ?? { schema: "amc.a4-effect-intent/v1", projectId: state.project.project_id, gateId: gate.gate_id, effect: def.id,
     bindingDigest: gate.binding_digest, executionId: def.executionId(state, gate) };
 const latestOpened = (state: A4ReadinessState, gateId: string, effect: string): A4ChainLink | undefined =>
   [...state.chain].reverse().find((link) => link.kind === "EFFECT_GATE_OPENED" && link.body.gateId === gateId && link.body.effect === effect);
@@ -192,6 +191,28 @@ function nonVoterMayComplete(store: A4Store, state: A4ReadinessState, gate: A4Ga
     && roleRefusals(state, gate.stage, action, { key: candidate.principalKey, roles: liveRolesFor(store.workspace, candidate) }).length === 0);
 }
 
+/** After a journal failure the project has advanced, but another signed review must still name the consumed Adapt gate. */
+export function failedActivationGate(state: A4ReadinessState) {
+  if (state.project.stage !== "activate") return undefined;
+  const opened = [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED" && row.body.effect === ACTIVATE_PLAN_EFFECT_ID);
+  if (!opened) return undefined;
+  const gate = gateRowOf(state, String(opened.body.gateId));
+  const failure = failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID).at(-1);
+  if (!failure || failuresOf(state.chain, gate.gate_id, ACTIVATE_PLAN_EFFECT_ID, "EFFECT_FINISHED").length) return undefined;
+  try { assertNotRedone(state, "adapt", failure); } catch { return undefined; }
+  if (state.chain.some(row => row.seq > failure.seq && row.kind === "EFFECT_STARTED" && row.body.gateId === gate.gate_id)) return undefined;
+  return { gate, opened, needsNewVote: opened.seq < failure.seq };
+}
+
+/** Read-only preview. Compare the declaration already read by Studio. Actual opens always recheck admission. */
+export function canRenewPlan(store: A4Store, state: A4ReadinessState, gateId: string, displayedIntent: Record<string, unknown>): boolean {
+  try {
+    const def = { ...effectDef(ACTIVATE_PLAN_EFFECT_ID), intent: () => displayedIntent };
+    assertReopenable(store, state, gateRowOf(state, gateId), def, isRegulated(state, signedA4Floor(store.workspace)));
+    return true;
+  } catch { return false; }
+}
+
 /**
  * Re-open is allowed only while the previous engine request is EXPIRED or CANCELLED, after an executor that consumes its
  * own grant failed (activateControlPlan: the only path after its failure), when it is DENIED only by principals A4 never
@@ -211,6 +232,9 @@ function assertReopenable(store: A4Store, state: A4ReadinessState, gate: A4GateR
   if (opened === undefined) return;
   const approvalId = String(opened.body.approvalRequestId);
   const status = approvalStatusPayload({ workspace: store.workspace, agentId: state.project.agent_id, approvalId }).status;
+  // A changed storage declaration can supersede an unfinished request. Never override a member’s denial.
+  if (status === "PENDING" && def.id === ACTIVATE_PLAN_EFFECT_ID && opened.body.intentHash !==
+    sha256Hex(canonicalize(effectIntent(def, state, gate, store.workspace)))) return;
   if (status === "EXPIRED" || status === "CANCELLED") return;
   if (def.consumes === "executor" && state.chain.some((link) => link.kind === "EFFECT_FAILED" && link.body.approvalRequestId === approvalId)) return;
   if (status === "DENIED" && deniedOnlyByNonMembers(store, state, approvalId)) return;
@@ -251,7 +275,7 @@ function sweepGateAttempts(store: A4Store, projectId: string, gateId: string, ef
  * fails stays PENDING until it expires and is never consumed.
  */
 export function openEffectGate(store: A4Store, projectId: string, input: A4Call & { stage: A4Stage; effectId: string; gateId: string;
-  expectedHeadSeq: number }): A4TransitionResult {
+  expectedHeadSeq: number; expectedRegistrySha256?: string }): A4TransitionResult {
   const def = effectDef(input.effectId);
   const principal = livePrincipal(store, input);
   assertOwnerMode(store.workspace, "a4 complete");
@@ -266,23 +290,28 @@ export function openEffectGate(store: A4Store, projectId: string, input: A4Call 
   assertEffectOpenable(store, state0, principal, input, gate0, def, now);
   const regulated0 = isRegulated(state0, signedA4Floor(store.workspace));
   assertReopenable(store, state0, gate0, def, regulated0);
-  const intentPayload = effectIntent(def, state0, gate0);
+  const intentPayload = effectIntent(def, state0, gate0, store.workspace);
+  if (input.expectedRegistrySha256 && input.expectedRegistrySha256 !== intentPayload.storageRegistrySha256) throw fail(409, "A4_STORAGE_CHANGED", "It changed while you were reading. Open it again.");
   const quorumFloor = regulated0 ? { requiredApprovals: 2, requireDistinctUsers: true } : undefined;
   const approvalRequestId = def.openRequest?.({ workspace: store.workspace, state: state0, gate: gate0, intentPayload, quorumFloor })
     ?? createApprovalForIntent({ workspace: store.workspace, agentId: state0.project.agent_id, intentId: `a4-${projectId}-${def.id}-${gate0.gate_id}`,
       toolName: def.toolName, actionClass: def.actionClass, requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: engineRiskTier(state0),
       intentPayload, quorumFloor }).approval.approvalRequestId;
   // The digest an approver binds a decision to from the A4 card (decideApprovalInStudio's bound path), read back verified.
-  const requestDigestSha256 = approvalRequestBindingDigest(loadApprovalRequestRecord({ workspace: store.workspace, agentId: state0.project.agent_id,
-    approvalRequestId, requireValidSignature: true }));
-  return governed(store, projectId, principal, { ...input, expectedHeadSeq: input.expectedHeadSeq + swept }, (_ts, load) => {
+  const openedRequest = loadApprovalRequestRecord({ workspace: store.workspace, agentId: state0.project.agent_id,
+    approvalRequestId, requireValidSignature: true });
+  const requestDigestSha256 = approvalRequestBindingDigest(openedRequest);
+  const intentHash = sha256Hex(canonicalize(intentPayload));
+  if (openedRequest.boundHashes.intentHash !== intentHash) throw fail(409, "A4_GATE_STALE", "The approval request differs from the settings reviewed.");
+  const published = governed(store, projectId, principal, { ...input, expectedHeadSeq: input.expectedHeadSeq + swept }, (_ts, load) => {
     const state = load(now);
     const row = gateRowOf(state, input.gateId);
     const { readiness, query } = assertEffectOpenable(store, state, principal, input, row, def, now);
     assertReopenable(store, state, row, def, isRegulated(state, query.floor));
     return { readiness, specs: { kind: "EFFECT_GATE_OPENED", stage: row.stage, revisionNo: row.revision_no,
-      payload: { gateId: row.gate_id, effect: def.id, approvalRequestId, requestDigestSha256, intentHash: sha256Hex(canonicalize(intentPayload)) } } };
+      payload: { gateId: row.gate_id, effect: def.id, approvalRequestId, requestDigestSha256, intentHash } } };
   });
+  void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(store.workspace, "projects")).catch(() => {}); return published;
 }
 
 /**
@@ -304,6 +333,7 @@ function assertEffectOpenable(store: A4Store, state: A4ReadinessState, principal
     if (failures.length === 0 || failuresOf(state.chain, row.gate_id, def.id, "EFFECT_FINISHED").length > 0) {
       throw fail(409, "A4_GATE_STALE", "consumed", { supersededBy: "GATE_CONSUMED", moved: ["consumed"] });
     }
+    if (row.revision_no !== state.project.revision_no) throw fail(409, "A4_GATE_STALE", "Reopen the earlier stage to review the changed revision.", { moved: ["revision"] });
     assertNotRedone(state, row.stage, failures.at(-1));
   }
   return evaluated;
@@ -413,9 +443,18 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
   const { workspace } = store;
   const agentId = state.project.agent_id;
   const verified = verifyApprovalForExecution({ workspace, approvalId: input.approvalRequestId, expectedAgentId: agentId,
-    expectedIntentHash: sha256Hex(canonicalize(effectIntent(input.def, state, input.gate))), expectedToolName: input.def.toolName, expectedActionClass: input.def.actionClass });
+    expectedIntentHash: sha256Hex(canonicalize(effectIntent(input.def, state, input.gate, workspace))), expectedToolName: input.def.toolName, expectedActionClass: input.def.actionClass });
   if (!verified.ok || verified.approval === null) throw fail(409, "EFFECT_QUORUM_INSUFFICIENT", verified.error ?? "the effect is not approved");
-  const binding = approvalRequestBindingDigest(verified.approval);
+  return checkedEffectApprovers(store, state, input, verified.approval);
+}
+
+/** Apply A4's membership, requester, builder and distinct-person checks to an exactly verified engine grant. */
+export function checkedEffectApprovers(store: A4Store, state: A4ReadinessState,
+  input: { gate: A4GateRow; approvalRequestId: string; callerKey: string; regulated: boolean },
+  approval: ReturnType<typeof loadApprovalRequestRecord>): string[] {
+  const { workspace } = store;
+  const agentId = state.project.agent_id;
+  const binding = approvalRequestBindingDigest(approval);
   const counted: SodDecision[] = [];
   const checked: SodDecision[] = [];
   for (const decision of listApprovalDecisions({ workspace, agentId, approvalRequestId: input.approvalRequestId })) {
@@ -426,7 +465,7 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
     if (decision.requestDigestSha256 === binding) counted.push(entry);
   }
   const keys = [...new Set(counted.map((entry) => entry.approverKey))];
-  if (keys.length < Math.max(verified.approval.requiredApprovals, input.regulated ? 2 : 1)) {
+  if (keys.length < Math.max(approval.requiredApprovals, input.regulated ? 2 : 1)) {
     throw fail(409, "EFFECT_QUORUM_INSUFFICIENT", `two_person_for_effects: ${keys.length} bound approval(s) from distinct project approvers`);
   }
   return keys;
@@ -438,6 +477,33 @@ export function verifyAndConsumeEffect(store: A4Store, state: A4ReadinessState, 
  * WRITE_LOW gate-quorum write (Aspire's contracts) keeps the documentary gate's own rule.
  */
 const callerExcluded = (def: A4EffectDef): boolean => def.consumes !== "gate" || (def.actionClass !== "READ_ONLY" && def.actionClass !== "WRITE_LOW");
+
+/** Re-use only the exact voters recorded at approval. A stored role is history, never a grant after demotion. */
+export function assertDeploymentVoters(workspace: string, state: A4ReadinessState, keys: unknown,
+  source: { gate: A4GateRow } | { approvalRequestId: string }): void {
+  const invalid = () => fail(409, "APPROVER_NO_LONGER_ELIGIBLE", "A deployment approver no longer has the recorded permissions. Request a new approval.");
+  if (!Array.isArray(keys) || !keys.length || keys.some(key => typeof key !== "string")) throw invalid();
+  const pending = new Set<string>(keys);
+  const request = { workspace, agentId: state.project.agent_id, approvalRequestId: "approvalRequestId" in source ? source.approvalRequestId : "" };
+  const digest = "gate" in source ? source.gate.binding_digest : approvalRequestBindingDigest(loadApprovalRequestRecord({ ...request, requireValidSignature: true }));
+  const records = "gate" in source
+    ? state.decisions.filter(row => row.gate_id === source.gate.gate_id && row.request_digest === digest)
+      .map(row => approvalDecisionSchema.parse(JSON.parse(row.decision_json)))
+    : listApprovalDecisions(request);
+  for (const record of records) {
+    if (record.decision !== "APPROVE_EXECUTE" || record.requestDigestSha256 !== digest) continue;
+    const voter = memberApprovalOf(workspace, state, record, false);
+    if (voter instanceof A4StoreError || !pending.delete(voter.key)) throw invalid();
+  }
+  if (pending.size) throw invalid();
+}
+
+/** A release can have two disjoint groups of voters. Recheck both, even on a grant consumed by an earlier attempt. */
+function checkDeploymentGrant(workspace: string, state: A4ReadinessState, gate: A4GateRow, approvalRequestId: string | null): void {
+  const body = state.chain.find(link => link.kind === "GATE_CONSUMED" && link.body.gateId === gate.gate_id)?.body;
+  assertDeploymentVoters(workspace, state, body?.approverKeys, { gate });
+  if (approvalRequestId !== null) assertDeploymentVoters(workspace, state, body?.effectApproverKeys, { approvalRequestId });
+}
 /**
  * Plan rule 9 where the quorum was counted before this caller came (a gate-quorum effect at `complete`, a retry or re-run
  * on a grant already consumed): a caller among the keys the quorum counted (`keys`, as GATE_CONSUMED or EFFECT_STARTED
@@ -462,8 +528,9 @@ function completeWithEffect(store: A4Store, projectId: string, input: A4Call & {
   const def = effectDef(input.effectId);
   const attemptId = randomId("a4e");
   const result = consumeGate(store, projectId, { ...input, response: { attemptId } }, ({ state, row, principal, regulated, ts, approverKeys }) => {
-    def.preflight?.(store.workspace, principal);
+    def.preflight?.(store.workspace, principal, state.project.agent_id);
     const executionId = def.executionId(state, row);
+    if (def.actionClass === "DEPLOY") assertDeploymentVoters(store.workspace, state, approverKeys, { gate: row });
     // A gate-quorum effect is authorized by the GATE_CONSUMED this transaction writes; it has no engine request.
     if (def.consumes === "gate") {
       if (callerExcluded(def)) assertCallerNotCounted(approverKeys, principal);
@@ -500,7 +567,7 @@ function rerunExecutorEffect(store: A4Store, projectId: string, def: A4EffectDef
     const state = load(now);
     const row = gateRowOf(state, input.gateId);
     if (row.stage !== input.stage) throw fail(409, "A4_STEP_ORDER", "That gate does not complete this stage.");
-    def.preflight?.(store.workspace, principal);
+    def.preflight?.(store.workspace, principal, state.project.agent_id);
     const opened = latestOpened(state, row.gate_id, def.id);
     const attempts = state.chain.filter((link) => link.kind === "EFFECT_STARTED" && link.body.gateId === row.gate_id && link.body.effect === def.id);
     const outcomes = state.chain.filter((link) => (link.kind === "EFFECT_FINISHED" || link.kind === "EFFECT_FAILED")
@@ -592,6 +659,10 @@ export async function runA4Effect(store: A4Store, projectId: string, attemptId: 
     const approvalRequestId = String(started.body.approvalRequestId);
     const def = lookupEffect(String(started.body.effect));
     if (def === undefined) return failWith("EFFECT_UNKNOWN");
+    if (def.actionClass === "DEPLOY") {
+      const gate = gateRowOf(state, String(started.body.gateId));
+      checkDeploymentGrant(workspace, state, gate, def.consumes === "gate" ? null : approvalRequestId);
+    }
     if (def.consumes === "A4") {
       const grant = consumeApprovedExecution({ workspace, approvalId: approvalRequestId, expectedAgentId: state.project.agent_id, executionId });
       if (grant.replay && loadApprovalConsumed({ workspace, agentId: state.project.agent_id, approvalRequestId })?.executionId !== executionId) {
@@ -687,7 +758,7 @@ export function retryEffect(store: A4Store, projectId: string, input: A4Call & {
     const state = load(now);
     const started = startedLink(state.chain, input.attemptId);
     const def = effectDef(String(started.body.effect));
-    def.preflight?.(store.workspace, principal);
+    def.preflight?.(store.workspace, principal, state.project.agent_id);
     const executionId = String(started.body.executionId);
     const approvalRequestId = String(started.body.approvalRequestId);
     if (def.consumes === "executor") throw fail(409, "EFFECT_NOT_RETRYABLE", "This executor consumes its own grant; re-open the effect gate, then complete runs it again.");
@@ -711,6 +782,7 @@ export function retryEffect(store: A4Store, projectId: string, input: A4Call & {
       const body = state.chain.find((link) => link.kind === "GATE_CONSUMED" && link.body.gateId === row.gate_id)?.body;
       assertCallerNotCounted(def.consumes === "gate" ? body?.approverKeys : body?.effectApproverKeys, principal);
     }
+    if (def.actionClass === "DEPLOY") checkDeploymentGrant(store.workspace, state, row, def.consumes === "gate" ? null : approvalRequestId);
     const { readiness, query } = evaluateFor(store, state, principal, input, row.stage, now);
     assertAllowed(readiness, "retryEffect");
     // Lost before step 0, the grant is still unconsumed and step 0 will consume it (markApprovalConsumed checks no status

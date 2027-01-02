@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
 import type { LoadedNativeMcpConfiguration, NativeMcpConfiguration } from "../setup/nativeMcpConfig.js";
-import { jsonForTerminal } from "./mcpAddReview.js";
+import { jsonForTerminal, shownServerText } from "./mcpAddReview.js";
 import { compareNativeMcpCatalogPins, createNativeMcpCatalogPin, type NativeMcpCatalogPin } from "./nativeMcpCatalogPin.js";
 import { recordNativeMcpPinAudit } from "./nativeMcpAudit.js";
+import { mcpNeedsFrom } from "./mcpNeeds.js";
 import { mcpExecutablePinSchema, type McpExecutablePin, type McpExecutableRefused } from "./mcpExecutablePin.js";
 import type { NativeMcpCatalog, NativeMcpGrant, NativeMcpServer } from "./nativeMcpClient.js";
 
@@ -44,7 +45,8 @@ export function nativeMcpPinLabel(state: ReturnType<typeof nativeMcpPinState> | 
   const beforeLaunch = descriptorLaunch ? "" : " · checked before launch, not at launch";
   switch (state) {
     case "binary-pinned": return "binary pinned" + beforeLaunch;
-    case "entry-file-pinned": return "entry file pinned; imports not pinned · working directory is the workspace" + beforeLaunch;
+    case "entry-file-pinned": return "entry file pinned; imports not pinned · working directory is the workspace"
+      + (process.platform === "win32" ? beforeLaunch : " · checked before launch and again when it answers");
     case "catalog-pinned": return "catalog pinned; server code not pinned";
     case "acknowledged-unpinned": return "not pinned (acknowledged)";
     case "reviewed-before-pinning": return "reviewed before pinning";
@@ -106,9 +108,15 @@ export function mcpReviewedLaunch(server: NativeMcpServer, workspace: string) {
   } };
 }
 
-export class McpCatalogPinRefused extends Error {}
-
 type Difference = NonNullable<ReturnType<typeof compareNativeMcpCatalogPins>>;
+export class McpCatalogPinRefused extends Error {
+  constructor(message: string, readonly difference: Difference | null) { super(message); }
+}
+/** What changed since the yes, for a person: "added share_note, removed find". */
+export function mcpChangeWords(difference: Difference | null | undefined): string {
+  return (["added", "changed", "removed"] as const).flatMap(kind => difference?.[kind].length
+    ? [`${kind} ${difference[kind].map(name => shownServerText(name, 80)).join(", ")}`] : []).join(", ") || "what it says about itself";
+}
 
 function changedMetadata(difference: Difference): string[] {
   return [
@@ -150,11 +158,11 @@ export function admitMcpCatalog(server: NativeMcpServer, workspace: string, cata
   if (!difference && catalog.digest === expectedDigest) return grants;
   const message = recordCatalogDifference(server, workspace, review.configDigest!, difference) + " ";
   if (!difference || !nativeMcpAllowsUnchangedSubset(pin) || difference.identityChanged || difference.resourcesChanged || difference.instructionsChanged) {
-    throw new McpCatalogPinRefused(message + "Mount refused.");
+    throw new McpCatalogPinRefused(message + "Mount refused.", difference);
   }
   const withheld = new Set([...difference.changed, ...difference.removed, ...difference.added]);
   const unchanged = grants.filter(grant => !withheld.has(grant.name));
-  if (!unchanged.length) throw new McpCatalogPinRefused(message + "No unchanged granted tools remain.");
+  if (!unchanged.length) throw new McpCatalogPinRefused(message + "No unchanged granted tools remain.", difference);
   process.stderr.write(message + "Only unchanged granted tools are available.\n");
   return unchanged;
 }
@@ -174,7 +182,8 @@ export function reportMcpMountPin(server: NativeMcpServer): void {
   const review = reviews.get(server);
   if (!review?.configDigest) return;
   const state = pinState(review.pin);
-  if (state === "acknowledged-unpinned") return;
+  // A chat starts its programs with every question. What is pinned stands in amc mcp list, and only an old yes needs a word.
+  if (state === "acknowledged-unpinned" || (mcpNeedsFrom() !== null && state !== "reviewed-before-pinning")) return;
   const next = state === "reviewed-before-pinning" ? " Review again with amc mcp add --force to pin it." : "";
   process.stderr.write(`MCP ${server.id} ${nativeMcpPinLabel(state)}.${next}\n`);
 }

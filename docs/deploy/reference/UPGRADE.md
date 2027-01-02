@@ -1,6 +1,8 @@
 # Upgrade the reference deployment
 
-Every upgrade has an outage: the chart uses `strategy: Recreate`, so the old pod stops before the new one is Ready. The harness records it as `downtimeMs` instead of hiding it.
+Every upgrade has an outage. With `strategy: Recreate` the old pod stops before the new one is ready. The harness records the duration in `downtimeMs`.
+
+From chart 0.4.2, a failed bootstrap stops startup. Check the failed Studio container in the new pod from a private terminal. After a restart, use `kubectl logs <new-pod> -c amc-studio --previous`. Confirm both mounted volumes and the bootstrap Secret before retrying.
 
 1. Run the workload fixture and record the ledger head hash, event count and receipt ids. (check UPG-1)
 2. Take a backup before upgrading: `amc backup create --out <file>` in the Studio pod with `AMC_BACKUP_PASSPHRASE_FILE` set; copy the file off the volume, and archive the signed-control checkpoints with it as [BACKUP_RESTORE.md](BACKUP_RESTORE.md) step 1 does. RB-2 restores both. (check UPG-1)

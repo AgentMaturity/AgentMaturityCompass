@@ -1,5 +1,6 @@
+import { callActionClass } from "../tools/builtin/applyPatchParse.js";
 import type { ToolSchema } from "../llm/request/requestSpec.js";
-import { aliasConflict, coerceToolArguments } from "../tools/toolArguments.js";
+import { aliasConflict, settledArguments } from "../tools/toolArguments.js";
 import { EXCLUSIVE_CLASSES, type ToolPipeline } from "../tools/toolPipeline.js";
 import type { ToolRegistry } from "../tools/toolRegistry.js";
 import type { ToolOutcome as PipelineOutcome } from "../tools/toolTypes.js";
@@ -29,6 +30,10 @@ export interface PipelineToolSeamInit {
   readonly registry: ToolRegistry;
   readonly pipeline: ToolPipeline;
   readonly agentId: string;
+  /** The copy of the folder that the chat works in (src/tools/chatCopy.ts). */
+  readonly folderCopy?: string | undefined;
+  /** Waits until a person has answered the question about a command that was started in the background. */
+  readonly answered?: (startCallId: string, signal: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -78,7 +83,8 @@ function toLoopOutcome(outcome: PipelineOutcome, aborted: boolean): ToolCallOutc
     content: outcome.output,
     exitCode: outcome.exitCode,
     timedOut: outcome.timedOut,
-    denied: false
+    denied: false,
+    ...(outcome.pictures === undefined ? {} : { pictures: outcome.pictures })
   };
 }
 
@@ -128,7 +134,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       const definition = init.registry.visible(init.agentId).get(request.toolName);
       const conflict = aliasConflict(definition, args);
       if (conflict !== null) return { refusal: conflict };
-      const coerced = coerceToolArguments(definition, args);
+      const coerced = settledArguments(definition, request.toolName, args, init.folderCopy);
       return coerced === null ? null : { rawArguments: JSON.stringify(coerced.arguments), coercions: coerced.coercions };
     },
 
@@ -136,8 +142,20 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
       init.pipeline.bindApprovalGate(gate);
     },
 
-    actionClassOf(toolName: string) {
-      return init.registry.visible(init.agentId).get(toolName)?.actionClass ?? null;
+    signedRule(request: ToolCallRequest) {
+      try { return init.pipeline.signedRule({ name: request.toolName, agentId: init.agentId, arguments: parseArguments(request.rawArguments), parentToken: request.parentToken }); }
+      catch { return null; }
+    },
+
+    needsPerson(toolName: string) {
+      return init.pipeline.needsPerson(toolName, init.agentId);
+    },
+
+    actionClassOf(toolName: string, rawArguments?: string) {
+      const declared = init.registry.visible(init.agentId).get(toolName)?.actionClass ?? null;
+      if (!declared || toolName !== "apply_patch" || rawArguments === undefined) return declared;
+      try { return callActionClass(toolName, declared, parseArguments(rawArguments)); }
+      catch { return null; }
     },
 
     schemas(): readonly ToolSchema[] | null {
@@ -205,6 +223,7 @@ export function pipelineToolSeam(init: PipelineToolSeamInit): AgentToolSeam {
           ...(request.authority === undefined ? {} : { authority: request.authority }),
           ...(request.refusedBeforeApproval === undefined ? {} : { refusedBeforeApproval: request.refusedBeforeApproval })
         });
+        if (request.toolName === "job_start") await init.answered?.(request.callId, request.signal);
         return toLoopOutcome(outcome, request.signal.aborted);
       } catch (error: unknown) {
         // The pipeline itself threw — a lossy-argument refusal, say. The loop

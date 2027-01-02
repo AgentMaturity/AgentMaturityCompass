@@ -785,8 +785,8 @@ describe("P1-03 genuine granted bound-gate identity and fresh binding", () => {
     } finally {
       h.resume();
       outcome = await h.pending; // Natural callback settlement is always awaited before store cleanup.
-      if (h.errors.length) throw new AggregateError(h.errors, "Genuine gate setup failed while settling; this is not a product ordering assertion");
     }
+    if (h.errors.length) throw new AggregateError(h.errors, "Genuine gate setup failed while settling; this is not a product ordering assertion");
     const record = assertGrantedIdentity(h, requested, outcome);
     expect(h.grants[0]!.request.createdTs).toBe(clock);
     expect(Date.parse(record.issuedAt)).toBe(clock);
@@ -808,9 +808,8 @@ describe("P1-03 genuine granted bound-gate identity and fresh binding", () => {
     } finally {
       h.resume();
       outcome = await h.pending;
-      if (h.errors.length) throw new AggregateError(h.errors, "Genuine gate setup failed while settling; this is not a product ordering assertion");
     }
-    if (h.errors.length) throw new AggregateError(h.errors, "Genuine gate setup failed; this is not a context-drift assertion");
+    if (h.errors.length) throw new AggregateError(h.errors, "Genuine gate setup failed while settling; this is not a product ordering assertion");
     expect(h.grants).toHaveLength(1);
     expect(outcome).toMatchObject({ ok: false, action: { state: "denied", executionId: requested.id } });
     // Attribution drift is an intent mismatch, not an unavailable authority store.

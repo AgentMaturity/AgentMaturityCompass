@@ -40,7 +40,7 @@ export function a4Workspace(options: { solo?: boolean } = {}): A4Workspace {
 
 /** One Studio native task service per workspace, as Studio holds one (Assemble's Understand and Build read it). */
 const services = new Map<string, NativeTaskService>();
-function serviceFor(workspace: string): NativeTaskService {
+export function serviceFor(workspace: string): NativeTaskService {
   if (!services.has(workspace)) services.set(workspace, createNativeTaskService({ workspace }));
   return services.get(workspace)!;
 }
@@ -55,15 +55,17 @@ function context(workspace: string, who: Who, executionAllowed: boolean): Native
 
 /** One request through the A4 HTTP entry; a body is sent as JSON bytes. */
 export async function a4(workspace: string, who: Who, method: string, path: string, body?: unknown,
-  options: { executionAllowed?: boolean; rawBody?: string } = {}): Promise<Reply> {
+  options: { executionAllowed?: boolean; rawBody?: string; local?: boolean; cookie?: string; router?: typeof handleA4Route } = {}): Promise<Reply> {
   const text = options.rawBody ?? (body === undefined ? null : JSON.stringify(body));
   const req = Object.assign(Readable.from(text === null ? [] : [Buffer.from(text, "utf8")]), {
-    headers: text === null ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }, url: path, method });
+    socket: options.local ? { remoteAddress: "127.0.0.1", localAddress: "127.0.0.1", localPort: 4321 } : {},
+    headers: { ...(options.cookie ? { cookie: options.cookie } : {}), ...(options.local ? { host: "127.0.0.1:4321", origin: "http://127.0.0.1:4321" } : {}),
+      ...(text === null ? {} : { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) }) }, url: path, method });
   let status = 0, out = "";
   const res = { headersSent: false, setHeader: () => undefined, getHeader: () => undefined,
     writeHead(code: number) { status = code; this.headersSent = true; return this; },
     end(chunk?: string) { out += chunk ?? ""; } };
-  const handled = await handleA4Route(new URL(path, "http://a4.test").pathname, method, req as unknown as IncomingMessage, res as unknown as ServerResponse,
+  const handled = await (options.router ?? handleA4Route)(new URL(path, "http://a4.test").pathname, method, req as unknown as IncomingMessage, res as unknown as ServerResponse,
     { workspace, nativeTasks: context(workspace, who, options.executionAllowed ?? true), revalidateAuthority: () => true });
   if (!handled) throw new Error(`${method} ${path} is not an A4 route`);
   return { status, body: out === "" ? {} : JSON.parse(out) as Reply["body"] };

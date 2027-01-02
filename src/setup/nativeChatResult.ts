@@ -1,6 +1,9 @@
-import type { NativeValidationStatus } from "../agent/nativeValidation.js";
+import type { NativeValidationCheckResult, NativeValidationStatus } from "../agent/nativeValidation.js";
+import { parseNativeValidationResult } from "../agent/nativeValidationResult.js";
 import type { TurnEndReason } from "../session/sessionTypes.js";
 import { turnCheckFrom, type TurnCheckRow } from "../agent/turnVerification.js";
+import { TERMINAL_STATES } from "../actions/receiptStates.js";
+import { parseExecutionStatus, type ExecutionStatus } from "../execution/executionContract.js";
 
 /** Only the fields chat actually displays, not a fabricated full run summary. */
 export interface NativeChatChildSummary {
@@ -8,11 +11,15 @@ export interface NativeChatChildSummary {
   readonly driverStatus: "idle" | "failed";
   readonly assistantText: readonly string[];
   readonly endings: readonly { readonly reason: TurnEndReason; readonly turn?: number }[];
-  readonly validation?: { readonly status: NativeValidationStatus };
+  readonly validation?: { readonly status: NativeValidationStatus; readonly turn?: number; readonly checks?: readonly NativeValidationCheckResult[] };
+  /** How far the answer and its actions came. Absent when AMC cannot read it. */
+  readonly execution?: ExecutionStatus;
   readonly usage?: unknown;
   readonly diagnostics?: unknown;
   /** HP-04: the child's turn check rows, re-admitted field by field. */
   readonly turnChecks?: readonly TurnCheckRow[];
+  /** Not every action of this chat was done, and the signed receipts say of each how it ended: done, refused, or stopped before it began. */
+  readonly everyEndKnown?: true;
 }
 export type NativeChatResult =
   | { readonly ok: true; readonly summary: NativeChatChildSummary }
@@ -22,6 +29,12 @@ const ENDINGS: ReadonlySet<string> = new Set<TurnEndReason>(["complete", "cancel
 const VALIDATION: ReadonlySet<string> = new Set<NativeValidationStatus>(["not-requested", "pending", "passed", "failed", "unavailable"]);
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+/** "effects-unsettled" is an answer that came to its end by itself. A receipt that is open, unknown or not readable leaves the end unknown. */
+function everyEndKnown(row: Record<string, unknown>): boolean {
+  const states = object(row.completion)?.reason === "effects-unsettled" ? parseExecutionStatus(row.execution)?.receiptStates ?? [] : [];
+  return states.length > 0 && states.every(state => (TERMINAL_STATES as ReadonlySet<string>).has(state));
 }
 
 /**
@@ -43,7 +56,7 @@ export function parseNativeChatResult(input: {
   const invalid = (): NativeChatResult => input.childVaultLocked === true
     ? { ok: false, code: "VAULT_LOCKED", message: "The vault is locked, so the turn could not be signed. Run chat from your own terminal "
       + "(it uses the passphrase `amc setup` or `amc up` remembered, or asks for it), or export AMC_VAULT_PASSPHRASE for this shell." }
-    : { ok: false, code: "RESULT_INVALID", message: "The child returned a malformed or unsupported recorded-run summary." };
+    : { ok: false, code: "RESULT_INVALID", message: "AMC got no summary of this answer that it can read, so it cannot tell how the answer ended." };
   let row: Record<string, unknown> | null;
   try { row = object(JSON.parse(input.stdout)); } catch { return invalid(); }
   if (!row || typeof row.sessionId !== "string" || !row.sessionId.trim() || row.sessionId.trim() !== row.sessionId
@@ -77,9 +90,10 @@ export function parseNativeChatResult(input: {
   if (row.validation !== undefined) {
     const value = object(row.validation);
     if (!value || typeof value.status !== "string" || !VALIDATION.has(value.status)) return invalid();
-    validation = { status: value.status as NativeValidationStatus };
+    const whole = parseNativeValidationResult(value);
+    validation = { status: value.status as NativeValidationStatus, ...(whole === null || whole.turn === null ? {} : { turn: whole.turn, checks: whole.checks }) };
   }
-  const assistantText = row.assistantText as string[];
+  const assistantText = row.assistantText as string[], execution = parseExecutionStatus(row.execution);
   const previous = input.previousSummary;
   if (input.forkFrom === null && previous?.sessionId === row.sessionId
       && (assistantText.length < previous.assistantText.length
@@ -93,8 +107,10 @@ export function parseNativeChatResult(input: {
     sessionId: row.sessionId, driverStatus: row.driverStatus,
     assistantText: [...assistantText], endings,
     ...(validation === undefined ? {} : { validation }),
+    ...(execution === null ? {} : { execution }),
     ...(row.usage === undefined ? {} : { usage: row.usage }),
     ...(row.diagnostics === undefined ? {} : { diagnostics: row.diagnostics }),
-    ...(Array.isArray(row.turnChecks) ? { turnChecks: row.turnChecks.flatMap(item => { const parsed = turnCheckFrom(item, object(item)?.eventId); return parsed === null ? [] : [parsed]; }) } : {})
+    ...(Array.isArray(row.turnChecks) ? { turnChecks: row.turnChecks.flatMap(item => { const parsed = turnCheckFrom(item, object(item)?.eventId); return parsed === null ? [] : [parsed]; }) } : {}),
+    ...(everyEndKnown(row) ? { everyEndKnown: true as const } : {})
   } };
 }

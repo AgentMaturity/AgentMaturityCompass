@@ -48,7 +48,8 @@ function checkedText(bytes: Buffer, reader: ContentReader, field: SubjectSearchF
 function payload(workspace: string, row: EvidenceEvent, reader: ContentReader): void {
   const path = row.canonical_payload_path ?? row.payload_path;
   const inline = row.canonical_payload_inline ?? row.payload_inline;
-  if (row.archived === 1 || row.payload_pruned === 1) { reader.omit("archived-or-pruned"); return; }
+  // An archived row still has its words. Their digest is checked below, as for every other row.
+  if (row.payload_pruned === 1) { reader.omit("archived-or-pruned"); return; }
   if (!inline && !path && row.payload_sha256 === EMPTY_PAYLOAD_SHA256) return;
   if (inline !== null && Buffer.byteLength(inline) > SUBJECT_FIELD_BYTES) { reader.omit("byte-limit"); return; }
   let bytes: Buffer;

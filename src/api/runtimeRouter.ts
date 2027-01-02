@@ -1,6 +1,9 @@
-import { resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
+import { assertRegularFileIfPresent, recordDirectory } from "../utils/containedFs.js";
+import { isRecordName, isWithin } from "../utils/pathSafety.js";
+import { requestContextOf } from "./requestContext.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { apiError, apiSuccess, bodyJson, queryParam } from "./apiHelpers.js";
+import { apiError, apiRequestError, apiSuccess, bodyJson, queryParam } from "./apiHelpers.js";
 import {
   appendRuntimeRunEvent,
   cancelRuntimeRun,
@@ -19,8 +22,12 @@ import {
 } from "../runtime/runManager.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { parseWindowToMs } from "../utils/time.js";
+import { KeyProviderError } from "../keys/provider.js";
 import { observedRates, readObservedRows } from "../watch/observedTraffic.js";
-import { activateKillSwitch, killSwitchStatus, releaseKillSwitch, type KillSwitchRecord } from "../runtime/killSwitch.js";
+import { reasonHint, stopReason } from "./stopInput.js";
+import { assertPersonLifts } from "../drift/freezeEngine.js";
+import { KillRefusal, activateKillSwitch, killSwitchStatus, releaseKillSwitch, type KillSwitchRecord } from "../runtime/killSwitch.js";
+import { ADMIN_TOKEN_REFUSED_CODE, ADMIN_TOKEN_STATEMENT_REFUSED } from "../approvals/adminTokenApproval.js";
 
 function numericLimit(value: unknown, fallback: number): number {
   const parsed = Number.parseInt(String(value ?? fallback), 10);
@@ -80,9 +87,11 @@ function exportPath(workspace: string, requested: unknown): string {
     ? requested.trim()
     : ".amc/runtime-runs/events.jsonl";
   const out = resolve(root, raw);
-  if (out !== root && !out.startsWith(`${root}/`)) {
+  if (out === root || !isWithin(root, out) || !isRecordName(basename(out))) {
     throw new Error("export path must stay inside the workspace");
   }
+  if (dirname(out) !== root) recordDirectory(root, dirname(out));
+  assertRegularFileIfPresent(out);
   return out;
 }
 
@@ -111,7 +120,7 @@ export async function handleRuntimeRoute(
       const { rows, truncated } = readObservedRows(workspace, { agentId, sinceTs, untilTs });
       apiSuccess(res, { agentId, sinceTs, untilTs, rowsRead: rows.length, truncated, ...observedRates(rows) });
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "could not read tool rates");
+      apiError(res, err instanceof KeyProviderError ? err.status : 400, err instanceof Error ? err.message : "could not read tool rates");
     }
     return true;
   }
@@ -186,7 +195,7 @@ export async function handleRuntimeRoute(
       });
       apiSuccess(res, out, 201);
     } catch (err) {
-      apiError(res, 400, err instanceof Error ? err.message : "could not export runtime events");
+      apiRequestError(res, err, "Could not export runtime events. Check the run and use a regular file inside the workspace.");
     }
     return true;
   }
@@ -266,15 +275,24 @@ export async function handleRuntimeRoute(
 
 /**
  * GET /api/v1/runtime/kill-switch (status, any human role), POST /api/v1/runtime/kill-switch { scope, mode, reason,
- * incidentId } and POST /api/v1/runtime/kill-switch/release { killId, incidentId } (OWNER, accessPolicy.ts). The issuer
- * and releaser are the authenticated principal, never a body field.
+ * incidentId } and POST /api/v1/runtime/kill-switch/release { killId, incidentId, reason? } (OWNER, accessPolicy.ts). The issuer
+ * and releaser are the authenticated principal, never a body field. The admin token may stop but never release: a release
+ * lifts a safety stop and is signed in the releaser's name, and the token is a shared secret, not a person.
  */
 export async function handleKillSwitchRoute(
-  pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string, principal: string | undefined
+  pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string, principal: string | undefined,
+  adminToken = false
 ): Promise<boolean> {
   if (pathname === "/api/v1/runtime/kill-switch" && method === "GET") {
-    const status = killSwitchStatus(workspace);
-    apiSuccess(res, { active: status.active, kills: status.kills, unverifiable: status.unverifiable.length });
+    const ended = queryParam(req.url ?? "", "ended");
+    if (ended !== undefined && !/^(?:[1-9]\d?|100)$/.test(ended)) {
+      apiError(res, 400, "Choose between 1 and 100 past stops.", "KILL_HISTORY_LIMIT");
+      return true;
+    }
+    try {
+      const status = killSwitchStatus(workspace, ended === undefined ? undefined : Number(ended));
+      apiSuccess(res, { ...status, unverifiable: status.unverifiable.length });
+    } catch { apiError(res, 503, "AMC could not check whether everything is stopped.", "KILL_UNAVAILABLE"); }
     return true;
   }
   if (method !== "POST" || (pathname !== "/api/v1/runtime/kill-switch" && pathname !== "/api/v1/runtime/kill-switch/release")) return false;
@@ -282,19 +300,48 @@ export async function handleKillSwitchRoute(
     apiError(res, 403, "the kill switch needs an authenticated OWNER principal");
     return true;
   }
+  if (adminToken && pathname.endsWith("/release")) {
+    apiError(res, 403, ADMIN_TOKEN_STATEMENT_REFUSED, ADMIN_TOKEN_REFUSED_CODE);
+    return true;
+  }
   const body = await bodyJson<Record<string, unknown>>(req);
   const text = (value: unknown) => (typeof value === "string" ? value : "");
+  if (!body || (body.reason !== undefined && !stopReason.safeParse(body.reason).success)) {
+    apiError(res, 400, reasonHint, "KILL_REASON_REQUIRED");
+    return true;
+  }
   try {
     if (pathname.endsWith("/release")) {
-      apiSuccess(res, await releaseKillSwitch({ workspace, releasedBy: principal, killId: text(body.killId), incidentId: text(body.incidentId) }), 201);
+      assertPersonLifts(workspace);
+      const release = await releaseKillSwitch({ workspace, releasedBy: principal, killId: text(body.killId), incidentId: text(body.incidentId),
+        ...(body.reason === undefined ? {} : { reason: text(body.reason) }) });
+      requestContextOf(res)?.emitOrgEvent?.("KILL_SWITCH_RELEASED");
+      apiSuccess(res, release, 201);
+      return true;
+    }
+    if (body.reason === undefined) {
+      apiError(res, 400, reasonHint, "KILL_REASON_REQUIRED");
       return true;
     }
     const scope = (body.scope ?? { kind: "workspace", id: "workspace" }) as KillSwitchRecord["scope"];
-    apiSuccess(res, await activateKillSwitch({ workspace, issuedBy: principal, scope: { kind: scope.kind, id: text(scope.id) },
+    apiSuccess(res, await activateKillSwitch({ workspace, issuedBy: principal,
+      onPublished: () => requestContextOf(res)?.emitOrgEvent?.("KILL_SWITCH_ACTIVATED"), scope: { kind: scope.kind, id: text(scope.id) },
       mode: text(body.mode) as KillSwitchRecord["mode"], reason: text(body.reason),
       incidentId: typeof body.incidentId === "string" ? body.incidentId : null }), 201);
   } catch (error) {
-    apiError(res, 400, error instanceof Error ? error.message : String(error));
+    if (error instanceof KillRefusal) {
+      const message = error.code === "KILL_NOT_ACTIVE" ? "This stop is no longer active. Check the list again."
+        : error.code === "KILL_INVALID" ? error.message
+        : error.code === "KILL_REPORT_MISMATCH" ? "Choose the report for this stop."
+        : "AMC cannot sign a release. Open a workspace with signing enabled.";
+      apiError(res, 400, message, error.code);
+    } else if ((error as { code?: string })?.code === "PERSON_REQUIRED") {
+      apiError(res, 403, "Start AMC outside the agent and sign in as an owner.", "PERSON_REQUIRED");
+    } else if (error instanceof KeyProviderError) {
+      apiError(res, error.status, "AMC could not sign the change. Check the keys and the current stops.", "KILL_NOT_SIGNED");
+    } else if (error instanceof Error && error.message.startsWith("kill switch refused:")) {
+      apiError(res, 400, error.message, "KILL_INVALID");
+    } else apiError(res, 503, "AMC could not finish recording the change. Check which stops are active.", "KILL_UNAVAILABLE");
   }
   return true;
 }

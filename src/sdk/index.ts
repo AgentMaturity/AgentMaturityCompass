@@ -27,6 +27,8 @@ export {
   type AMCNativeClientOptions, type AMCNativeRunResult, type AMCNativeUpdate, type AMCNativeReceipt,
   type AMCNativeSessionPage, type AMCNativeReadPageOptions, type AMCNativeSteeringResult
 } from "./nativeAgentClient.js";
+export { ask, type AskQuestionOptions, type AskQuestionResult } from "./ask.js";
+export { watchApprovals, denyApproval, type WaitingQuestion } from "./approvalWatch.js";
 export { loadSessionEventPage, type SessionEventPage, type SessionEventPageOptions } from "./nativeAgentClient.js";
 export { previewNativePrompt, type AMCNativePromptPreview, type AMCNativePromptPreviewInput,
   type AgentShutdownResult, type AgentSessionShutdownResult } from "./nativeAgentClient.js";

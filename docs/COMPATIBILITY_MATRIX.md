@@ -30,24 +30,7 @@ This matrix focuses on real adoption questions:
 
 ## Framework compatibility
 
-| Framework / Runtime | Built-in Adapter | Zero-Code Wrap | Evidence Capture | Quickscore | Assurance Packs | Trace / Observe | Notes |
-|---|---|---:|---:|---:|---:|---:|---|
-| LangChain (Python) | `langchain-python` | ✅ | ✅ | ✅ | ✅ | ✅ | Strong default path |
-| LangChain (Node) | `langchain-node` | ✅ | ✅ | ✅ | ✅ | ✅ | Strong default path |
-| LangGraph | `langgraph-python` | ✅ | ✅ | ✅ | ✅ | ✅ | Good support; deeper graph semantics can improve over time |
-| CrewAI | `crewai-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | CLI-first support is solid |
-| AutoGen | `autogen-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | Multi-agent semantics can deepen further |
-| OpenAI Agents SDK | `openai-agents-sdk` | ✅ | ✅ | ✅ | ✅ | ✅ | Strong path for agent workflows |
-| LlamaIndex | `llamaindex-python` | ✅ | ✅ | ✅ | ✅ | ✅ | Good support |
-| Semantic Kernel | `semantic-kernel` | ✅ | ✅ | ✅ | ✅ | ✅ | Good support |
-| Claude Code | `claude-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | Useful for coding-agent evaluation |
-| Gemini CLI | `gemini-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | CLI-based path |
-| OpenClaw | `openclaw-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | First-class fit |
-| OpenHands | `openhands-cli` | ⚠️ | ⚠️ | ✅ | ✅ | ✅ | Experimental / manual install assumptions |
-| Generic CLI agent | `generic-cli` | ✅ | ✅ | ✅ | ✅ | ✅ | Fallback for basically anything shell-runnable |
-| Plain chatbot / LLM app | n/a | n/a | n/a | ✅ | Partial | Partial | Use `amc lite-score` + datasets/imported evals |
-
----
+See [the framework matrix](agent-framework-compatibility.md) for each SDK, its launcher, tested command and observed request count. [Signed capability receipts](ADAPTER_COMPATIBILITY.md) document what the current machine can prove about its adapter. [Harness controls](adapters/SUPPORT_MATRIX.md) depend on the exact hook and version. A successful model request cannot validate local actions or compliance.
 
 ## Provider / model endpoint compatibility
 
@@ -101,7 +84,8 @@ This matrix focuses on real adoption questions:
 
 ### If you already run an agent framework
 Use:
-- `amc wrap <adapter> -- ...`
+- Choose a launcher from the [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) and sign its profile with `amc adapters configure`.
+- `amc adapters run --agent default --adapter generic-cli -- python3 my_agent.py`
 - `amc quickscore`
 - `amc assurance run --all`
 - `amc trace inspect`

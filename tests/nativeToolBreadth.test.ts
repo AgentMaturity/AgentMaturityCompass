@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
@@ -14,7 +14,7 @@ import type { ToolExecution } from "../src/tools/toolTypes.js";
 import type { NativeReceipt, NativeReceiptRecorder } from "../src/tools/builtin/nativeToolBreadth/nativeReceipt.js";
 import { signRecord, writeSignedRecord } from "../src/tools/builtin/nativeToolBreadth/signedSessionRecords.js";
 import { webFetchTool } from "../src/tools/builtin/webFetchTool.js";
-import { webSearchTool } from "../src/tools/builtin/webSearchTool.js";
+import { searchWordsGuard, webSearchTool } from "../src/tools/builtin/webSearchTool.js";
 import { searxngSearchProvider } from "../src/tools/builtin/webSearchProviders.js";
 import { askUserTool, signAskUserAnswer, type AskUserAnswerer, type AskUserQuestion } from "../src/tools/builtin/askUserTool.js";
 import { readSessionTodo, renderSessionLists, todoTool } from "../src/tools/builtin/todoTool.js";
@@ -120,6 +120,24 @@ describe("web_search", () => {
     const { record, receipts } = receiptsTo(workspace);
     await expect(webSearchTool({ record }).body(exec("web_search", { query: "amc" }))).rejects.toThrow(/no search provider is configured/);
     expect(receipts.at(-1)).toMatchObject({ auditType: "NATIVE_WEB_SEARCH", decision: "deny" });
+  });
+
+  it("refuses words that look like a key before a person is asked", () => {
+    const key = `sk-ant-api03-${"a1B2".repeat(12)}`;
+    expect(searchWordsGuard(exec("web_search", { query: `why does ${key} not work` }))).toMatch(/looks like a key/);
+    expect(searchWordsGuard(exec("web_search", { queries: ["fine", key] }))).toMatch(/looks like a key/);
+    expect(searchWordsGuard(exec("web_search", { query: "how long is an API key" }))).toBeUndefined();
+    expect(searchWordsGuard(exec("web_fetch", { url: `https://example.org/?q=${key}` }))).toBeUndefined();
+  });
+
+  it("asks no search service for blank words, and an address in a question is an ordinary question", async () => {
+    const { record } = receiptsTo(workspace);
+    const asked: string[] = [];
+    const tool = webSearchTool({ record, provider: { id: "fixture", origin, search: async ({ query }) => { asked.push(query); return []; } } });
+    await expect(tool.body(exec("web_search", { query: "   " }))).rejects.toThrow();
+    expect(asked).toEqual([]);
+    await tool.body(exec("web_search", { query: "http://localhost:3000 refused to connect" }));
+    expect(asked).toEqual(["http://localhost:3000 refused to connect"]);
   });
 
   it("returns labelled results through the SearXNG provider, one request per query, with one allow receipt", async () => {
@@ -471,4 +489,18 @@ describe("amc agent-loop run flags (D45, DXC-24, DXC-25)", () => {
     expect(noTools.failures).toEqual([1]);
     expect(noTools.errors.join("\n")).toContain("add --tools workspace");
   });
+});
+
+it.each(["localhost refused the connection", "fd2b777ecdd9bed38a6defe454c6deac52771b11", "Donaudampfschifffahrtsgesellschaftskapitän"])("lets an ordinary search through for %s", async query => {
+  const { record } = receiptsTo(workspace), search = vi.fn(async () => []);
+  const call = exec("web_search", { query });
+  expect(searchWordsGuard(call)).toBeUndefined();
+  await webSearchTool({ record, provider: { id: "local", origin, search } }).body(call);
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ query }));
+});
+
+it("the search refusal keeps the question private", () => {
+  const key = "sk-ant-api03-" + "a1B2".repeat(12);
+  const refusal = searchWordsGuard(exec("web_search", { query: "Invoices for " + key }));
+  expect(refusal).toBe("something in these words looks like a key or a password. Nothing was sent.");
 });

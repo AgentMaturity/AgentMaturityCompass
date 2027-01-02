@@ -1,3 +1,4 @@
+import { submitFixtureLogin } from "./fixture-login.mjs";
 import assert from "node:assert/strict";
 
 const OPERATOR = "/api/v1/operator";
@@ -8,9 +9,8 @@ export class OperatorWorkflowPage {
   url(name) { return `${this.base}/console/${name}`; }
   async login(credentials) {
     await this.page.goto(`${this.base}/console/login`);
-    await this.page.locator("#loginUser").fill(credentials.username);
-    await this.page.locator("#loginPass").fill(credentials.password);
-    await this.page.locator("#loginBtn").click();
+    await submitFixtureLogin(this.page, credentials);
+    await this.page.waitForURL(url => !url.pathname.endsWith("/login"));
   }
   /** Opens the inbox; it must show items or an unavailable source, never an unqualified all clear. */
   async openInbox() {

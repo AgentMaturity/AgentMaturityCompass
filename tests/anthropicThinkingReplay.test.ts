@@ -88,7 +88,7 @@ function harness(script: HttpResponse[]) {
   session.startTurn({ trigger: "user" });
   session.recordUserMessage("Echo ping twice, then answer.");
   session.startStep();
-  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  const credentials = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   stores.push(credentials);
   const sent: HttpRequest[] = [];
   const transport: HttpTransport = async request => {

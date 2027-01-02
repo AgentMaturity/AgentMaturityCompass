@@ -8,16 +8,16 @@
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import * as YAML from "yaml";
 import { listAgents, loadAgentConfig } from "./registry.js";
 import { fleetRoot } from "./paths.js";
-import { openLedger } from "../ledger/ledger.js";
-import { parseEvidenceEvent } from "../diagnostic/gates.js";
+import { fleetActivity } from "./liveActivity.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { StartingFileKeptError } from "../utils/readWholeFile.js";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { capturePurposePublication, assertPurposePublicationCurrent } from "../keys/purposePublication.js";
@@ -118,29 +118,37 @@ function configPath(workspace: string): string {
   return join(fleetRoot(workspace), "trust-composition.yaml");
 }
 
+const startingConfig = (): TrustCompositionConfig => ({
+  schemaVersion: 1,
+  defaultInheritanceMode: "strict",
+  defaultWeight: 1,
+  blastRadiusThreshold: 0.3,
+  edges: [],
+});
+
 export function initTrustComposition(workspace: string): TrustCompositionConfig {
-  const config: TrustCompositionConfig = {
-    schemaVersion: 1,
-    defaultInheritanceMode: "strict",
-    defaultWeight: 1,
-    blastRadiusThreshold: 0.3,
-    edges: [],
-  };
+  const config = startingConfig();
+  const file = configPath(workspace), text = YAML.stringify(config);
+  if (pathExists(file) && readFileSync(file, "utf8") !== text) {
+    throw new StartingFileKeptError(relative(workspace, file), "See the delegations in it with `amc fleet trust-edges`.");
+  }
   ensureDir(fleetRoot(workspace));
-  writeFileAtomic(configPath(workspace), YAML.stringify(config), 0o644);
+  writeFileAtomic(file, text, 0o644);
   return config;
 }
 
+/** Without a file there are no delegations yet. Reading writes none. */
 export function loadTrustCompositionConfig(workspace: string): TrustCompositionConfig {
   const file = configPath(workspace);
   if (!pathExists(file)) {
-    return initTrustComposition(workspace);
+    return startingConfig();
   }
   const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
   return trustCompositionConfigSchema.parse(raw);
 }
 
 export function saveTrustCompositionConfig(workspace: string, config: TrustCompositionConfig): void {
+  ensureDir(fleetRoot(workspace));
   writeFileAtomic(configPath(workspace), YAML.stringify(config), 0o644);
 }
 
@@ -524,9 +532,7 @@ export function verifyCrossAgentReceipts(
   windowStartTs: number,
   windowEndTs: number,
 ): CrossAgentReceiptChain[] {
-  const ledger = openLedger(workspace);
-  const events = ledger.getEventsBetween(windowStartTs, windowEndTs).map(parseEvidenceEvent);
-  ledger.close();
+  const events = fleetActivity(workspace, windowStartTs, windowEndTs);
 
   const chains: CrossAgentReceiptChain[] = [];
 

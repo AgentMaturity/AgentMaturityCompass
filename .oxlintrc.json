@@ -1,10 +1,16 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript"],
+  "plugins": ["typescript", "import"],
   "categories": { "correctness": "off" },
   "rules": {
     "no-async-promise-executor": "error",
     "no-unsafe-finally": "error",
-    "typescript/no-implied-eval": "error"
-  }
+    "typescript/no-implied-eval": "error",
+    "import/named": "error"
+  },
+  "overrides": [{
+    "files": ["src/console/assets/**/*.js"],
+    "env": { "browser": true, "serviceworker": true },
+    "rules": { "no-undef": "error" }
+  }]
 }

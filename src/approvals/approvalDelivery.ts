@@ -234,7 +234,7 @@ export function buildApprovalDeliveryEnvelope(params: {
   } catch {
     throw new ApprovalDeliveryError("REQUEST_INTEGRITY_INVALID");
   }
-  if (!inbox.requestIntegrity.valid) {
+  if (!inbox.requestIntegrity.valid || inbox.request.agentId !== (params.agentId ?? "default")) {
     throw new ApprovalDeliveryError("REQUEST_INTEGRITY_INVALID");
   }
   if (!inbox.chainIntegrity.valid) {
@@ -351,7 +351,7 @@ export async function deliverApprovalLifecycle(params: {
     const event = {
       workspace: params.workspace,
       eventName,
-      agentId: "approval",
+      agentId,
       summary: summaryForLifecycle(envelope.lifecycle),
       details: envelope
     };

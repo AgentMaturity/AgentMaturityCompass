@@ -4,6 +4,7 @@ import type { Command } from "commander";
 import { listVerifiedUsers } from "../auth/authApi.js";
 import type { ApprovalDecisionRecord } from "../approvals/approvalSchemas.js";
 import { loadTrustContext } from "../trust/trustContext.js";
+import { toErrorMessage } from "../utils/errors.js";
 import { sha256Hex } from "../utils/hash.js";
 import { escapeTerminalControls } from "../utils/terminalEscape.js";
 import { readEsignatureRow } from "./esignLedger.js";
@@ -19,7 +20,7 @@ const out = (text: string) => console.log(escapeTerminalControls(text));
 const err = (text: string) => console.error(escapeTerminalControls(text));
 
 function fail(error: unknown, json?: boolean): void {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = toErrorMessage(error);
   if (json) console.log(JSON.stringify({ ok: false, error: message }, null, 2));
   else err(message);
   process.exitCode = 1;
@@ -105,7 +106,7 @@ function registerPolicy(esign: Command): void {
     else if (state.state === "absent") out("No esign policy is installed; no signature is required by this workspace.");
     else if (state.state === "invalid") err(`The esign policy is invalid: ${state.missing}`);
     else {
-      out(`esign policy sequence ${state.sequence}, sha256 ${state.policySha256}`);
+      out(`esign policy sequence ${state.sequence}, sha256 ${state.policySha256}, set ${state.by === "page" ? "in House rules" : "in a terminal"}`);
       for (const rule of state.policy.rules) out(`  ${rule.select}: decisions ${(rule.decisions ?? ["APPROVE_EXECUTE"]).join(", ")}; meanings ${(rule.meanings ?? ["any"]).join(", ")}; roles ${(rule.roles ?? ["request roles"]).join(", ")}`);
       out("Re-authentication: user name at sign-in and password re-entry at every signing.");
     }

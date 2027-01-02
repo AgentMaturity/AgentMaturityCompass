@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
@@ -12,7 +12,7 @@ import * as metrics from "../src/score/metricValidity.js";
 import * as files from "../src/utils/fs.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { initWorkspace } from "../src/workspace.js";
-import { writeSealedReport } from "./helpers/sealedRun.js";
+import { writeAnchoredRun } from "./helpers/sealedRun.js";
 
 vi.mock("node:crypto", async importOriginal => {
   const crypto = await importOriginal<typeof import("node:crypto")>();
@@ -26,10 +26,11 @@ test("diagnostic trends retain a sealed prior run without an unbounded path read
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
     const agentId = "default";
     const runs = getAgentPaths(workspace, agentId).runsDir;
-    const prior = { agentId, runId: "prior", ts: 1, layerScores: [] };
-    const file = writeSealedReport(workspace, runs, prior.runId, prior);
-    writeSealedReport(workspace, runs, "next", { ...prior, runId: "next" });
-    const expected = readdirSync(runs).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5));
+    const prior = { agentId, runId: "prior", ts: 1, windowStartTs: 0, windowEndTs: 1, status: "VALID" as const, layerScores: [] };
+    const file = writeAnchoredRun(workspace, runs, prior);
+    writeAnchoredRun(workspace, runs, { ...prior, runId: "next" });
+    writeAnchoredRun(workspace, runs, { ...prior, runId: "sealed-only" }, { anchor: false });
+    const expected = ["next", "prior"];
     const assurance = join(getAgentPaths(workspace, agentId).reportsDir, "assurance");
     mkdirSync(assurance, { recursive: true });
     writeFileSync(join(assurance, "unsigned.json"), JSON.stringify({ ts: Date.now() }));

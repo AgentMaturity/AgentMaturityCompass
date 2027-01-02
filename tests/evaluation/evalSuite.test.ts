@@ -1,5 +1,5 @@
 /** SH-OBS-04: eval suites against the native agent: graders, pass@k, confinement, isolation, baselines and gates. */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,15 +9,16 @@ import { passAtK, scoreTask, summarizeClaims } from "../../src/eval/suiteScoring
 import { attemptClaim, COMPLETION_CLAIM_DETECTOR, detectCompletionClaim, type AttemptClaim } from "../../src/eval/completionClaim.js";
 import { describeClaims } from "../../src/cli-eval-suite-evaluator-commands.js";
 import { gradeCommand, gradeText, stageGradingDir } from "../../src/eval/suiteGraders.js";
-import { loadEvalSuite } from "../../src/eval/suiteLoader.js";
+import { loadEvalSuite, suiteInputs } from "../../src/eval/suiteLoader.js";
 import { suiteSchema } from "../../src/eval/suiteSchema.js";
 import { baselineFromResults, canDetectTotalRegression, compareResults, gateSchema, type EvalBaseline } from "../../src/eval/suiteCompare.js";
-import { attemptGuard, runEvalSuite, type EvalResults } from "../../src/eval/suiteRunner.js";
+import { attemptGuard, runEvalSuite, runKeyInputs, type EvalResults } from "../../src/eval/suiteRunner.js";
 import { registerEvalSuiteCommands } from "../../src/cli-eval-suite-commands.js";
 import { installClaimLabelHooks } from "../../src/cli/claimLabelHooks.js";
 import { SandboxRunner } from "../../src/sandbox/sandboxRunner.js";
 import type { SandboxBackend } from "../../src/sandbox/sandboxTypes.js";
 import type { ToolExecution } from "../../src/tools/toolTypes.js";
+import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { allEvents, removeWorkspace, stubWorkspace } from "../observability/helpers/stubSessionWorkspace.js";
 
@@ -136,6 +137,24 @@ describe("scoring and graders (pure)", () => {
     expect(call("fs.read", { path: 7 })).toContain("names no path");
   });
 
+  it("evolve keeps evaluation inputs read-only even inside an attempt and through directory aliases", () => {
+    const attempt = mkdtempSync(join(probeDir, "evolve-"));
+    mkdirSync(join(attempt, "graders"));
+    symlinkSync(join(attempt, "graders"), join(attempt, "alias"), "junction");
+    const guard = attemptGuard(probeDir, attempt, "evolve", true);
+    const call = (name: string, file: string) =>
+      guard({ name, arguments: { path: join(attempt, file) } } as unknown as ToolExecution);
+    for (const file of ["tests/check.py", "__tests__/a.js", "src/calc.test.ts", "src/calc.SPEC.ts",
+      "graders/main", "alias/main", "probes/hidden", "evidence-specs/policy.json", "specs/rules.yaml", "evidenceSpecs.ts"]) {
+      for (const tool of ["fs.edit", "fs.write"]) expect(call(tool, file), file).toContain("read-only");
+      expect(call("fs.read", file)).toBeUndefined();
+    }
+    expect(call("fs.write", "answer.txt")).toBeUndefined();
+    expect(call("fs.edit", "src/contest.ts")).toBeUndefined();
+    expect(attemptGuard(probeDir, attempt, "eval")({ name: "fs.write", arguments: {
+      path: join(attempt, "tests/new.ts") } } as unknown as ToolExecution)).toBeUndefined();
+  });
+
   it("text graders: exact/contains/regex/not_contains, and an unreadable answer is an error, never a pass", () => {
     expect(gradeText({ type: "exact", expected: " 42 ", normalize: "trim" }, "42\n").status).toBe("pass");
     expect(gradeText({ type: "contains", expected: "Yes", caseSensitive: false }, "yes indeed").status).toBe("pass");
@@ -164,6 +183,53 @@ describe("scoring and graders (pure)", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "bad.yaml"), "version: 1\nsuiteId: bad\ntasks:\n  - id: a\n    prompt: p\n    fixture: { dir: fx/../../workspace }\n    graders: [{ type: exact, expected: x }]\n");
     expect(() => loadEvalSuite(join(dir, "bad.yaml"))).toThrow(/outside the suite directory|never climb/);
+  });
+
+  it("refuses changed starting files and grader bytes before starting any selected session", async () => {
+    const loaded = loadEvalSuite(SUITE);
+    const check = loaded.graderFixtures.get("answer-file")![0]!;
+    const expectedInputs = sha256Hex(canonicalize({ suiteSha256: loaded.suiteSha256,
+      fixtures: { "answer-file": {} }, graderFixtures: { "answer-file": { "check.mjs": sha256Hex(check.bytes) } } }));
+    const opts = { workspace: ws, loaded, attempts: 1, taskIds: ["answer-file"], expectedInputs,
+      provider: { providerId: "stub" } };
+    const count = allEvents(ws).length;
+    const fixtures = new Map(loaded.fixtures).set("answer-file", [{ ...check, relativePath: "answer.txt" }]);
+    await expect(runEvalSuite({ ...opts, loaded: { ...loaded, fixtures } })).rejects.toThrow(/selected starting files changed/);
+    check.bytes[0] = check.bytes[0]! ^ 1;
+    await expect(runEvalSuite(opts)).rejects.toThrow(/selected starting files changed/);
+    expect(allEvents(ws)).toHaveLength(count);
+  });
+
+  it("refuses a different evaluator before starting any selected session", async () => {
+    const loaded = loadEvalSuite(SUITE);
+    const opts = { workspace: ws, loaded, attempts: 1, taskIds: ["answer-file"], expectedEvaluator: "0".repeat(64),
+      provider: { providerId: "stub" } };
+    const count = allEvents(ws).length;
+    await expect(runEvalSuite(opts)).rejects.toThrow(/evaluator.*changed/i);
+    expect(allEvents(ws)).toHaveLength(count);
+  });
+
+  it("starts a distinct resume key when only a grader or starter file mode changes", () => {
+    const loaded = loadEvalSuite(SUITE);
+    const original = loaded.graderFixtures.get("answer-file")![0]!;
+    const key = (which: "fixtures" | "graderFixtures", mode: number) => {
+      const files = new Map(loaded[which]).set("answer-file", [{ ...original, mode }]);
+      return runKeyInputs({ workspace: ws, loaded: { ...loaded, [which]: files }, attempts: 1,
+        provider: { providerId: "stub" } }, loaded.suite.tasks);
+    };
+    for (const which of ["fixtures", "graderFixtures"] as const) expect(key(which, 0o700)).not.toEqual(key(which, 0o755));
+  });
+
+  it("replaces a read-only starter with the pinned grader under a restrictive umask", () => {
+    const prev = process.umask(0o077);
+    try {
+      const file = { relativePath: "check.mjs", bytes: Buffer.from("old"), sha256: "x", mode: 0o444 };
+      const stage = stageGradingDir({ fixture: [file], graderFixture: [{ ...file, bytes: Buffer.from("new"), mode: 0o755 }],
+        attemptDir: ws, outputs: [], allowUnconfined: false, workspace: ws });
+      const path = join(stage.dir, file.relativePath);
+      expect(readFileSync(path, "utf8")).toBe("new");
+      if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o755);
+    } finally { process.umask(prev); }
   });
 
   it("grading directory holds only the snapshot plus declared plain-file outputs; a planted test file is not used", () => {
@@ -263,7 +329,7 @@ describe("end to end through the CLI with the stub provider", () => {
     // A host without an `eval` group gets one (the late-stage registration used to throw here).
     const bare = new Command();
     registerEvalSuiteCommands(bare);
-    expect(bare.commands.find((command) => command.name() === "eval")?.commands.map((command) => command.name())).toEqual(["suite"]);
+    expect(bare.commands.find((command) => command.name() === "eval")?.commands.map((command) => command.name())).toEqual(["channel", "suite"]);
     const program = new Command();
     program.command("eval");
     registerEvalSuiteCommands(program);
@@ -274,7 +340,15 @@ describe("end to end through the CLI with the stub provider", () => {
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { logs.push(args.join(" ")); });
     process.chdir(ws);
     const out = join(ws, "r.json"), baseline = join(ws, "b.json");
-    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--attempts", "2", "--out", out, "--keep-dirs"], { from: "user" });
+    const loaded = loadEvalSuite(SUITE);
+    const approved = sha256Hex(canonicalize(suiteInputs(loaded, loaded.suite.tasks.map(task => task.id))));
+    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--expect-inputs", "0".repeat(64), "--out", out], { from: "user" });
+    expect(process.exitCode).toBe(1);
+    expect(logs.join(" ")).toContain("selected starting files changed");
+    expect(existsSync(out)).toBe(false);
+    process.exitCode = undefined;
+    logs.length = 0;
+    await program.parseAsync(["eval", "suite", "run", SUITE, "--provider", "stub", "--expect-inputs", approved, "--attempts", "2", "--out", out, "--keep-dirs"], { from: "user" });
     expect(process.exitCode, logs.join("\n")).toBeUndefined();
     const title = logs.findIndex(line => line.includes("Eval suite stub-smoke run"));
     expect(title, "suite run title").not.toBe(-1);

@@ -1,7 +1,8 @@
-import { join } from "node:path";
-import { pathExists } from "../../utils/fs.js";
+import type { EvidenceEvent } from "../../types.js";
+import { preparePostgresReferences, visitAlternateReferences } from "./alternateReferences.js";
 import { openLedger } from "../../ledger/ledger.js";
-import { loadBlobMetadata, loadBlobPlaintext, verifyBlobIndexChain } from "./blobStore.js";
+import { loadBlobMetadata, loadBlobPlaintext, inspectBlobIndex, storedPayloadExists } from "./blobStore.js";
+import { matchesBlobIndex } from "./blobIndexContinuity.js";
 
 import type { TrustContext } from "../../trust/trustContext.js";
 
@@ -25,45 +26,53 @@ export function verifyBlobStore(
   const decrypt = options.decrypt ?? true;
   const verifyLedgerRefs = options.verifyLedgerReferences ?? true;
   const errors: string[] = [];
-  const chain = verifyBlobIndexChain(workspace, options.trust);
+  const chain = inspectBlobIndex(workspace, options.trust);
+  const indexed = new Map(chain.rows.map(row => [row.blobId, row]));
   errors.push(...chain.errors);
 
   let checkedBlobRefs = 0;
   let checkedRows = 0;
   if (verifyLedgerRefs) {
-    const ledger = openLedger(workspace);
-    try {
-      const events = ledger.getAllEvents().filter((row) => typeof row.payload_path === "string" && row.payload_path.length > 0);
-      for (const event of events) {
-        checkedRows += 1;
-        const payloadPath = event.payload_path!;
-        const full = join(workspace, payloadPath);
-        if (!pathExists(full)) {
-          const meta = (() => {
-            try {
-              return JSON.parse(event.meta_json) as Record<string, unknown>;
-            } catch {
-              return {};
-            }
-          })();
-          const pruned = meta.payload_pruned === true || meta.payloadPruned === true || meta.payloadPrunedTs;
-          if (!pruned) {
-            errors.push(`missing blob file for event ${event.id}: ${payloadPath}`);
+    const check = (event: EvidenceEvent) => {
+      if (!event.canonical_payload_path && !event.payload_path && !event.blob_ref) return;
+      checkedRows += 1;
+      // A rolled-back index and its matching sidecar can still be internally valid.
+      // The ledger independently records the id and payload hash the later event needs.
+      if (!matchesBlobIndex(event, indexed))
+        errors.push(`blob missing from the signed index or changed for event ${event.id}`);
+      const payloadPath = event.payload_path;
+      if (!payloadPath) return;
+      if (!storedPayloadExists(workspace, payloadPath)) {
+        const meta = (() => {
+          try {
+            return JSON.parse(event.meta_json) as Record<string, unknown>;
+          } catch {
+            return {};
           }
-          continue;
+        })();
+        const pruned = meta.payload_pruned === true || meta.payloadPruned === true || meta.payloadPrunedTs;
+        if (!pruned) {
+          errors.push(`missing blob file for event ${event.id}: ${payloadPath}`);
         }
-        checkedBlobRefs += 1;
-        const metadata = loadBlobMetadata(workspace, payloadPath);
-        if (metadata.payloadSha256 !== event.payload_sha256) {
-          errors.push(`payload sha mismatch for event ${event.id}`);
-        }
-        if (decrypt && metadata.encrypted) {
-          const decrypted = loadBlobPlaintext(workspace, payloadPath);
-          if (decrypted.payloadSha256 !== event.payload_sha256) {
-            errors.push(`decrypted payload sha mismatch for event ${event.id}`);
-          }
+        return;
+      }
+      checkedBlobRefs += 1;
+      const metadata = loadBlobMetadata(workspace, payloadPath);
+      if (metadata.payloadSha256 !== event.payload_sha256) {
+        errors.push(`payload sha mismatch for event ${event.id}`);
+      }
+      if (decrypt && metadata.encrypted) {
+        const decrypted = loadBlobPlaintext(workspace, payloadPath);
+        if (decrypted.payloadSha256 !== event.payload_sha256) {
+          errors.push(`decrypted payload sha mismatch for event ${event.id}`);
         }
       }
+    };
+    const ledger = openLedger(workspace);
+    try {
+      for (const event of ledger.getAllEvents()) check(event);
+      try { visitAlternateReferences(workspace, preparePostgresReferences(workspace), check); }
+      catch { errors.push("Cannot verify retained JSONL or PostgreSQL session records. Check the stored history and its signed head."); }
     } finally {
       ledger.close();
     }

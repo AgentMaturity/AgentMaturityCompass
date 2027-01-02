@@ -54,7 +54,7 @@ Code: `src/exports/oscal/` (`oscalIds.ts`, `oscalCatalog.ts`, `oscalProfile.ts`,
 AMC writes a control-result file for export only through `writeSignedControlResults(workspace, path, results)`
 (`src/catalog/evidence/signedResults.ts`). It writes the results as JSON and signs the sha256 of exactly the bytes
 written as `CONTROL_RESULT` through the workspace signing policy (`signDigestWithPolicy`), in `<file>.sig`
-(`digestSha256`, `signature`, `signedTs`, `signer`, `envelope`). It is blocked in agent mode (`control results sign`)
+(`digestSha256`, `signature`, `signedTs`, `signer`, `envelope`). It is blocked in agent mode (the refusal names `catalog compile`)
 and refuses a path under `.amc/`. No CLI command writes a results file yet: a new command path waits for the P0-01
 freeze to lift.
 
@@ -162,7 +162,7 @@ no applicable control writes no profile, because `include-controls` needs at lea
 | `assessment-results.uuid` (`oscal-ar-oscal-ar:assessment-results`) | `oscalUuid("assessment-results", digest of the plan digest and the results' digests)` |
 | `metadata.title`, `version`, `last-modified`, `props`, `remarks` | fixed title, that digest, the latest `evaluatedAt`, `plan-digest` and `results-sha256` (the sha256 of the signed results file), the notice on claims and on the results signature |
 | `import-ap.href`, `remarks` (`oscal-ar-oscal-ar:import-ap`) | `#<plan resource uuid>`: AMC has no OSCAL assessment plan, so this points at the compiled plan in back-matter and says so |
-| `results[].uuid`, `title`, `description`, `start`, `end`, `props` (`oscal-ar-oscal-ar:result`) | one result per assessment window: `oscalUuid("result", "<planDigest>|<start>|<end>")`, the window, `plan-digest` |
+| `results[].uuid`, `title`, `description`, `start`, `end`, `props` (`oscal-ar-oscal-ar:result`) | one result per assessment window: `oscalUuid("result", "<planDigest>\|<start>\|<end>")`, the window, `plan-digest` |
 | `reviewed-controls.control-selections[].include-controls[].control-id` (`oscal-ar-oscal-assessment-common:reviewed-controls`) | the control ids with a result in that window |
 | `observations[].uuid`, `title`, `description`, `props`, `methods`, `relevant-evidence[]`, `collected` (`oscal-ar-oscal-assessment-common:observation`) | one per control result: `oscalUuid("observation", resultDigest)`, control id with result and claim kind, the result's reasons, the props below, `EXAMINE`, the admitted and rejected evidence refs, `evaluatedAt` |
 | `relevant-evidence[].description`, `props`, `remarks` | kind, id, producer and tier or rejection; props `evidence-kind`, `evidence-id`, `evidence-sha256`, `admission`, `producer`, `trust-tier`, `rejection-reason`; rejection detail. Evidence content is never embedded. |

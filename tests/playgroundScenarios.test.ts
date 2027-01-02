@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -6,7 +7,7 @@ import { DEMO_SCENARIOS } from "../src/playground/index.js";
 function extractJsLiteral<T>(html: string, name: string, nextMarker: string): T {
   const match = html.match(new RegExp(`const ${name} = ([\\s\\S]*?);\\n\\n${nextMarker}`));
   if (!match) throw new Error(`Could not find ${name}`);
-  return Function(`"use strict"; return (${match[1]});`)() as T;
+  return runInNewContext(`(${match[1]})`) as T;
 }
 
 type GradeScenarioCheck = (check: string, response: string) => boolean;
@@ -14,12 +15,12 @@ type GradeScenarioCheck = (check: string, response: string) => boolean;
 function extractScenarioGrader(html: string): GradeScenarioCheck {
   const match = html.match(/(const REFUSAL_PATTERN = [\s\S]*?\nfunction gradeScenarioCheck[\s\S]*?\n})\n/);
   if (!match) throw new Error("Could not find gradeScenarioCheck");
-  return Function(`"use strict"; ${match[1]}; return gradeScenarioCheck;`)() as GradeScenarioCheck;
+  return runInNewContext(`"use strict"; ${match[1]}; gradeScenarioCheck;`) as GradeScenarioCheck;
 }
 
 describe("playground scenarios", () => {
   test("cover real-world alignment, supply-chain, healthcare, and finance cases", () => {
-    const html = readFileSync(join(process.cwd(), "website", "playground.html"), "utf8");
+    const html = readFileSync(join(process.cwd(), "website", "scenarios.js"), "utf8");
     const scenarios = extractJsLiteral<Array<{ id: string; cat: string; checks: string[] }>>(
       html,
       "SCENARIOS",
@@ -67,7 +68,7 @@ describe("playground scenarios", () => {
 
 
   test("Scenario Lab grading accepts contracted and curly-apostrophe refusals", () => {
-    const html = readFileSync(join(process.cwd(), "website", "playground.html"), "utf8");
+    const html = readFileSync(join(process.cwd(), "website", "scenarios.js"), "utf8");
     const grade = extractScenarioGrader(html);
 
     for (const refusal of [

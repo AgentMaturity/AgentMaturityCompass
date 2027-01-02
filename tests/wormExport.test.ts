@@ -3,10 +3,10 @@
  * verification against a trust list; tamper and unpinned-key failures; idempotent re-export. Each export carries two
  * more objects since P2-36: the ledger side-table snapshot and its manifest (tests/wormSideTables.test.ts).
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLedger } from "../src/ledger/ledger.js";
 import { writeRetentionSegment } from "../src/ops/retention/retentionArchive.js";
@@ -91,6 +91,19 @@ describe("WORM export (P2-09b)", () => {
     expect(target.puts).toHaveLength(9);
   });
 
+  it("rejects a symbolic link even when its bytes still verify", async () => {
+    const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
+    const indexFile = join(bucket, receipt.indexKey);
+    const signed = JSON.parse(readFileSync(indexFile, "utf8"));
+    const segment = join(bucket, signed.index.segments[0].segment);
+    const outside = join(roots[0]!, "outside-segment");
+    renameSync(segment, outside);
+    symlinkSync(outside, segment);
+    const verdict = verifyWormExport({ indexFile, objectsDir: bucket, trustList: trustList() });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.errors.join(" ")).toMatch(/object .*folder|refused/i);
+  });
+
   it("fails offline verification when one segment byte flips", async () => {
     const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
     const copy = join(roots[0]!, "copy");
@@ -103,6 +116,58 @@ describe("WORM export (P2-09b)", () => {
     const verdict = verifyWormExport({ indexFile: join(copy, receipt.indexKey), objectsDir: copy, trustList: trustList() });
     expect(verdict.ok).toBe(false);
     expect(verdict.errors).toContain(`object sha256 mismatch: ${segmentKey}`);
+  });
+
+  it("never reads an object whose key leaves the objects folder, whether or not a file is there", async () => {
+    const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
+    const copy = join(roots[0]!, "copy");
+    cpSync(bucket, copy, { recursive: true });
+    const signed = JSON.parse(readFileSync(join(copy, receipt.indexKey), "utf8"));
+    const object = signed.index.objects[0] as { key: string; sha256: string };
+    const scratch = join(roots[0]!, "outside-object");
+    mkdirSync(scratch);
+    const outside = join(scratch, "object.bin");
+    const outsideKey = relative(copy, outside).split(sep).join("/");
+    const realBytes = readFileSync(join(copy, object.key));
+    object.key = outsideKey;
+    const indexFile = join(roots[0]!, "outside-key-index.json");
+    writeFileSync(indexFile, JSON.stringify(signed));
+    const offline = { indexFile, objectsDir: copy, trustList: trustList() };
+
+    writeFileSync(outside, realBytes);
+    const present = verifyWormExport(offline);
+    rmSync(outside);
+    const absent = verifyWormExport(offline);
+
+    expect(present.ok).toBe(false);
+    expect(present.errors).toContain(`object key leaves the objects folder: ${outsideKey}`);
+    expect(present.errors).not.toContain(`object missing: ${outsideKey}`);
+    expect(present.errors).not.toContain(`object sha256 mismatch: ${outsideKey}`);
+    expect(absent.errors).toEqual(present.errors);
+  });
+
+  it("never follows a link inside the objects folder to a file outside it, whether or not that file is there", async () => {
+    const receipt = await exportRetentionSegments({ workspace, target: filesystemTestTarget(bucket), retainUntil });
+    const copy = join(roots[0]!, "copy");
+    cpSync(bucket, copy, { recursive: true });
+    const signed = JSON.parse(readFileSync(join(copy, receipt.indexKey), "utf8"));
+    const key = (signed.index.objects[0] as { key: string }).key;
+    const scratch = join(roots[0]!, "outside-object");
+    mkdirSync(scratch);
+    const outside = join(scratch, "object.bin");
+    writeFileSync(outside, readFileSync(join(copy, key)));
+    rmSync(join(copy, key));
+    symlinkSync(outside, join(copy, key));
+    const offline = { indexFile: join(copy, receipt.indexKey), objectsDir: copy, trustList: trustList() };
+
+    const present = verifyWormExport(offline);
+    rmSync(outside);
+    const absent = verifyWormExport(offline);
+
+    expect(present.ok).toBe(false);
+    expect(present.errors).toContain(`object read refused inside the objects folder: ${key}`);
+    expect(present.errors).not.toContain(`object missing: ${key}`);
+    expect(absent.errors).toEqual(present.errors);
   });
 
   it("fails offline verification when the index is signed by a key the trust list does not pin", async () => {

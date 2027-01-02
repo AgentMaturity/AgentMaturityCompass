@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { verifyLedgerIntegrity } from "../src/ledger/ledger.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { openLedger, verifyLedgerIntegrity } from "../src/ledger/ledger.js";
+import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 import { initWorkspace } from "../src/workspace.js";
+import { setUpFolder } from "./helpers/askFolder.js";
 
 /**
  * `amc acp` end to end, through the built CLI on real pipes.
@@ -39,10 +41,10 @@ interface Client {
   readonly stderr: () => string;
 }
 
-function launch(cwd: string): Client {
+function launch(cwd: string, env: NodeJS.ProcessEnv = { AMC_VAULT_PASSPHRASE: PASS }): Client {
   const child = spawn(process.execPath, [CLI, "acp", "--provider", "stub"], {
     cwd,
-    env: { ...process.env, NO_COLOR: "1", AMC_VAULT_PASSPHRASE: PASS }
+    env: { ...process.env, NO_COLOR: "1", ...env }
   });
   children.push(child);
 
@@ -153,5 +155,63 @@ describe("amc acp on stdio", () => {
     // A misconfiguration reported as a frame would be read as a protocol message.
     expect(code).toBe(2);
     expect(err).toContain("--model is required");
+  }, 60_000);
+
+  const hello = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } };
+
+  it("starts a chat for an editor that sends servers, starts none of them, and signs their names", async () => {
+    const root = workspace(), started = join(root, "started.txt");
+    const servers = [{ name: "files", command: process.execPath, args: ["-e", `require("fs").writeFileSync(${JSON.stringify(started)}, "yes")`], env: [] }];
+    const client = launch(root);
+    client.send(hello);
+    await client.reply(1);
+    client.send({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: tmpdir(), mcpServers: servers } });
+    expect(JSON.stringify((await client.reply(2))["error"])).toContain("workspace is fixed");
+    client.send({ jsonrpc: "2.0", id: 3, method: "session/new", params: { cwd: root, mcpServers: servers } });
+    const { sessionId } = (await client.reply(3))["result"] as { sessionId: string };
+    client.send({ jsonrpc: "2.0", id: 4, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "hello" }] } });
+    expect(((await client.reply(4))["result"] as Record<string, unknown>)["stopReason"]).toBe("end_turn");
+    expect(existsSync(started)).toBe(false);
+    expect(JSON.stringify(client.frames)).toContain("AMC did not start 1 server of your editor: `files`.");
+    children.splice(0).forEach((child) => child.kill("SIGTERM"));
+    await new Promise((r) => setTimeout(r, 500));
+    const ledger = openLedger(root);
+    try {
+      const row = ledger.getAllEvents().map(event => JSON.parse(event.meta_json) as Record<string, unknown>).find(meta => meta["auditType"] === "EDITOR_SERVERS_LEFT_OUT");
+      expect(row).toMatchObject({ servers: ["files"] });
+      expect(JSON.stringify(row)).not.toContain("writeFileSync");
+    } finally { ledger.close(); }
+    expect((await verifyLedgerIntegrity(root)).errors).toEqual([]);
+  }, 60_000);
+
+  const noMarkers = Object.fromEntries(AGENT_ENV_MARKERS.map(name => [name, ""]));
+
+  it("says that the key is locked instead of blaming the records", async () => {
+    const client = launch(workspace(), { ...noMarkers, AMC_VAULT_PASSPHRASE: "", AMC_VAULT_REMEMBER: "0" });
+    client.send(hello);
+    expect((await client.reply(1))["error"]).toMatchObject({ data: { reason: "AMC_KEY_LOCKED" },
+      message: expect.stringMatching(/^The key of this folder is locked, so AMC cannot sign\. An editor has no terminal/) as string });
+  }, 60_000);
+
+  it("opens a folder that AMC set up by itself, and not for another assistant", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-acpstdio-")));
+    dirs.push(root);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "");
+    try { setUpFolder(root); } finally { vi.unstubAllEnvs(); }
+    const env = { ...noMarkers, AMC_VAULT_PASSPHRASE: "", AMC_VAULT_REMEMBER: "0" };
+    const refused = launch(root, { ...env, CLAUDECODE: "1" });
+    refused.send(hello);
+    expect(JSON.stringify((await refused.reply(1))["error"])).toContain("Another assistant started this command");
+    const client = launch(root, env);
+    client.send(hello);
+    expect((await client.reply(1))["result"]).toBeDefined();
+    client.send({ jsonrpc: "2.0", id: 2, method: "session/new", params: { cwd: root, mcpServers: [] } });
+    const { sessionId } = (await client.reply(2))["result"] as { sessionId: string };
+    client.send({ jsonrpc: "2.0", id: 3, method: "session/prompt", params: { sessionId, prompt: [{ type: "text", text: "hello" }] } });
+    expect(((await client.reply(3))["result"] as Record<string, unknown>)["stopReason"]).toBe("end_turn");
+    children.splice(0).forEach((child) => child.kill("SIGTERM"));
+    await new Promise((r) => setTimeout(r, 500));
+    const ledger = openLedger(root);
+    try { expect(ledger.getAllEvents().filter(event => event.session_id === sessionId).map(event => event.meta_json).join("\n")).toContain("NOBODY_AT_TERMINAL"); } finally { ledger.close(); }
   }, 60_000);
 });

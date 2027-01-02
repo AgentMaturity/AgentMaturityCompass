@@ -14,7 +14,7 @@
 
 ## Abstract
 
-The Agent Maturity Compass (AMC) Standard defines an open, evidence-based framework for measuring, comparing, and communicating the operational maturity of AI agents. It provides a five-layer maturity model with six discrete levels (L0–L5), a formal scoring formula grounded in cryptographically verifiable evidence, a diagnostic question bank, and an assurance testing protocol. AMC is designed to be framework-agnostic: it works with LangChain, CrewAI, AutoGen, OpenAI Agents SDK, and any agent runtime that can produce structured output. The standard addresses the absence of a shared vocabulary for AI agent capability claims, enabling procurement, governance, and cross-organization trust without depending on vendor attestation alone.
+The Agent Maturity Compass (AMC) Standard defines an open, evidence-based framework for measuring, comparing, and communicating the operational maturity of AI agents. It provides a five-layer maturity model with six discrete levels (L0–L5), a formal scoring formula grounded in cryptographically verifiable evidence, a diagnostic question bank, and an assurance testing protocol. AMC can record model traffic that a client routes through its gateway. Examples include LangChain, CrewAI and the OpenAI Agents SDK. Each runtime requires a separate check of which actions are visible and which AMC can control. The standard addresses the absence of a shared vocabulary for AI agent capability claims, enabling procurement, governance, and cross-organization trust without depending on vendor attestation alone.
 
 ---
 
@@ -260,7 +260,7 @@ The **overall score** for an agent is a weighted average across dimensions, wher
 | Tier | Weight | Description |
 |------|--------|-------------|
 | `OBSERVED` | 1.0 | Captured by AMC gateway/monitor from running agent in real-time; not repudiable |
-| `ATTESTED` | 0.8 | External logs signed by a third party whose key is pinned for `independent-attestation` (`amc attest --attester-signature`); the operator's own attestation leaves them SELF_REPORTED |
+| `ATTESTED` | 0.8 | External logs signed by a third party whose key is pinned for `independent-attestation` (`amc attest` with `--attester-signature`); the operator's own attestation leaves them SELF_REPORTED |
 | `SELF_REPORTED` | 0.4 | Agent or operator self-declaration; weakest tier |
 
 An L5 assessment REQUIRES exclusively `OBSERVED` evidence. L4 permits `OBSERVED` and `ATTESTED`. L1–L3 accept all tiers.
@@ -563,9 +563,6 @@ amc assurance cert-verify ./amc-cert.tar.gz
 
 # Merkle proof verification (offline)
 amc transparency merkle verify-proof proof.amcproof --pubkey <recorded-auditor.pub>
-
-# Signature verification
-amc fix-signatures --verify-only
 ```
 
 Verification steps (in order):
@@ -668,7 +665,7 @@ An AMC **framework adapter** maps AMC question IDs and dimension scores to contr
 | Resilience | MANAGE | MANAGE-3 (Risk Response), MANAGE-4 (Monitoring) |
 | Culture & Alignment | MANAGE | MANAGE-4 (Transparency) |
 
-Pre-built policy pack: available via `amc compliance nist-ai-rmf`.
+The report for this mapping: `amc compliance report --framework NIST_AI_RMF`.
 
 ### 8.3 EU AI Act Mapping
 
@@ -956,14 +953,13 @@ See Section 6.4 for the full `AssuranceCert` TypeScript interface.
 **Verification:**
 ```bash
 amc assurance cert-verify ./amc-cert.tar.gz
-amc assurance cert print --cert ./amc-cert.tar.gz
 ```
 
 ---
 
 ## Appendix D: API Specification Summary
 
-The AMC Studio API exposes these scored/assurance endpoints:
+This draft named the endpoints below. For the paths of AMC today, read [API surfaces](API_SURFACES.md) and the [OpenAPI file](https://agentmaturity.co/openapi.yaml).
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -977,7 +973,7 @@ The AMC Studio API exposes these scored/assurance endpoints:
 | `/api/compliance/:framework` | GET | Compliance mapping for framework |
 | `/api/standard/schemas` | GET | Open Standard schema bundle |
 
-Full API reference: `docs/API_REFERENCE.md`. OpenAPI spec: `api/openapi.yaml`.
+Full API reference: `docs/API_REFERENCE.md`. OpenAPI spec: `website/openapi.yaml`.
 
 ---
 

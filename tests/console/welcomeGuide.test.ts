@@ -1,7 +1,4 @@
-/**
- * The "How AMC works" guide and Home's plain-language help. A first-time user met jargon chips, a dense
- * command-center hero and no word on what AMC does; the guide explains it in three short steps, opened from the top bar.
- */
+/** The three panels in the "How AMC works" guide and Home's plain-language help. */
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
@@ -17,7 +14,7 @@ const allCopy = () => [
 
 describe("welcome guide steps", () => {
   test("three steps in the agreed order", () => {
-    expect(GUIDE_STEPS.map((step) => step.title)).toEqual(["What AMC is", "How it works, in three moves", "Words you will see"]);
+    expect(GUIDE_STEPS.map((step) => step.title)).toEqual(["What AMC does", "The tools of AMC", "Words you will see"]);
   });
 
   test("each step shows its place, Back is disabled on the first, the last says Finish", () => {
@@ -33,10 +30,20 @@ describe("welcome guide steps", () => {
     expect(guideStepHtml(-3)).toBe(first);
   });
 
-  test("the guide no longer carries start buttons: Home's hero card is the one place to start", () => {
+  test("the guide explains the tools and leaves start buttons to Home", () => {
     const copy = GUIDE_STEPS.map((_, index) => guideStepHtml(index)).join("\n");
     expect(copy).not.toContain("data-guide-start");
-    expect(guideStepHtml(1)).toContain('"Try a demo task"');
+    expect(guideStepHtml(1)).toContain("<strong>Shield.</strong> Does it hold when somebody tries to trick it?");
+  });
+
+  test("How AMC works explains the four steps, approval and what a signature establishes", () => {
+    const text = GUIDE_STEPS.map(step => step.body).join(" ");
+    expect(guideStepHtml(0)).toMatch(/Ask an AI that you choose.*See where your words go.*Get a signed record.*Make an agent/s);
+    for (const term of ["A4 asks you about a job", "You test it, and it works only after your yes.", "Score", "Enforce",
+      "example, self-reported, observed or reviewed", "A trusted key lets you check who signed a record and whether it changed. You still need to check the facts."]) {
+      expect.soft(text).toContain(term);
+    }
+    expect(text).not.toContain("Every action goes into");
   });
 
   test("the glossary names the seven words", () => {
@@ -60,8 +67,9 @@ describe("plain-language help", () => {
     expect(activationHelpHtml({ id: "connected_agent", status: "COMPLETE" }, "a")).not.toContain("What to do:");
     expect(activationHelpHtml({ id: "signed_proof", status: "BLOCKED" }, "a")).toContain("amc doctor --strict --json");
     expect(activationHelpHtml({ id: "unknown", status: "WAITING" }, "a")).toBe("");
-    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a b")).toContain("./native-tasks?agent=a%20b");
-    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a")).toContain("a task on the stand-in model does not");
+    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a b")).toContain("./chat?agent=a%20b");
+    expect(activationHelpHtml({ id: "observed_action", status: "WAITING" }, "a")).toContain("A console task counts once its turn completes and is sealed, on the stand-in model too");
+    expect(activationHelpHtml({ id: "observed_action", status: "COMPLETE" }, "a")).not.toContain("real action");
   });
 
   test("every banner label has a tooltip and the help list names them", () => {

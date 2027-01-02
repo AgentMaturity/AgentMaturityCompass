@@ -8,7 +8,7 @@ import { passportBadgeAttemptForApiAsync } from "./passportApi.js";
 import { passportPolicyForApiAsync, passportPolicyApplyForApiAsync, passportCreateForApiAsync, passportExportLatestAttemptForApiAsync } from "./passportApi.js";
 import { dirname, join, resolve } from "node:path";
 import YAML from "yaml";
-import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import {
   passportBadgeForApi,
   passportCacheLatestForApi,
@@ -37,7 +37,7 @@ function parseJsonOrYaml(raw: string): unknown {
 function renderBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"]): string {
   // Every passport is signed by the workspace about its own agent: the badge says so beside the status.
   const status = `${passport.status.label === "INFORMATIONAL" ? "INFO" : passport.status.label} self-issued`;
-  const maturity = typeof passport.maturity.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
+  const maturity = typeof passport.maturity.overall === "number" ? `${passport.maturity.overall.toFixed(1)}/5` : "no level yet";
   const assurance = typeof passport.checkpoints.lastAssuranceCert.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
     : "UNKNOWN";
@@ -59,7 +59,7 @@ function renderBadge(passport: ReturnType<typeof inspectPassportArtifact>["passp
   const value = typeof passport.valueDimensions.valueScore === "number"
     ? String(Math.round(passport.valueDimensions.valueScore))
     : "UNKNOWN";
-  return `AMC ${status} • maturity=${maturity}/5 • assurance=${assurance} • risks=${riskSummary} • value=${value} • ts=${new Date(passport.generatedTs).toISOString()}`;
+  return `AMC ${status} • maturity=${maturity} • assurance=${assurance} • risks=${riskSummary} • value=${value} • ts=${new Date(passport.generatedTs).toISOString()}`;
 }
 
 function escapePdfText(input: string): string {
@@ -249,12 +249,12 @@ function presentPassportShare(params: PassportShareRequest, passport: ReturnType
     `Status: ${passportStatusWords(passport.status.label)}`,
     `Evidence mix: ${passportEvidenceMixWords(passport)}`,
     "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.",
-    `Maturity Overall: ${passport.maturity.overall ?? "UNKNOWN"}`,
-    `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "UNKNOWN"}`,
-    `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "UNKNOWN"}`,
-    `Culture: ${passport.maturity.byFiveLayers.culture ?? "UNKNOWN"}`,
-    `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "UNKNOWN"}`,
-    `Skills: ${passport.maturity.byFiveLayers.skills ?? "UNKNOWN"}`,
+    `Maturity Overall: ${passport.maturity.overall ?? "No level yet"}`,
+    `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "No level yet"}`,
+    `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "No level yet"}`,
+    `Culture: ${passport.maturity.byFiveLayers.culture ?? "No level yet"}`,
+    `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "No level yet"}`,
+    `Skills: ${passport.maturity.byFiveLayers.skills ?? "No level yet"}`,
     `Public URL: ${publicUrl}`,
     `Verify URL: ${verificationUrl}`,
     `QR URL: ${qr.qrCodeUrl}`
@@ -360,30 +360,23 @@ export async function passportCompareCliAsync(params: Parameters<typeof passport
   }
 }
 
-/** Fixed registered owner gate for these maintained leaves; it adds no mode key or caller-selected policy. */
-function assertPassportCliOwner(workspace: string, command: "passport init" | "passport policy apply" | "passport create"): void {
-  try { assertOwnerMode(workspace, "control results sign"); }
-  catch (cause) {
-    if (cause instanceof Error && cause.message === "Command 'control results sign' is blocked in agent mode. Switch to owner mode with: amc mode owner")
-      throw new Error(`Command '${command}' is blocked in agent mode. Switch to owner mode with: amc mode owner`, { cause });
-    throw cause;
-  }
-}
 export async function passportInitCliAsync(workspace: string) {
-  const beforePublish = () => assertPassportCliOwner(workspace, "passport init"); beforePublish();
+  const beforePublish = () => assertOwnerMode(workspace, "passport init"); beforePublish();
   return passportPolicyForApiAsync(workspace, { beforePublish });
 }
 export async function passportPolicyApplyCliAsync(params: Parameters<typeof passportPolicyApplyCli>[0]) {
-  assertPassportCliOwner(params.workspace, "passport policy apply");
+  assertOwnerMode(params.workspace, "passport policy apply");
   const input = { ...params }, file = resolve(input.file), before = captureOrgFiles([file]), bytes = orgPairBytes(before, file);
   if (bytes === null) throw new Error("passport policy input file is missing");
   const policy = parseJsonOrYaml(bytes.toString("utf8")), sameTarget = file === resolve(passportPolicyPath(input.workspace));
-  const beforePublish = () => { assertPassportCliOwner(input.workspace, "passport policy apply"); if (!sameTarget) assertOrgPairsCurrent(before); };
+  const beforePublish = () => { assertOwnerMode(input.workspace, "passport policy apply"); if (!sameTarget) assertOrgPairsCurrent(before); };
   beforePublish(); assertOrgPairsCurrent(before);
   return passportPolicyApplyForApiAsync({ workspace: input.workspace, policy }, { beforePublish, assertInputsCurrent() { assertOrgPairsCurrent(before); } });
 }
 export async function passportCreateCliAsync(params: Parameters<typeof passportCreateCli>[0]) {
-  const input = { ...params }, beforePublish = () => assertPassportCliOwner(input.workspace, "passport create"); beforePublish();
+  const input = { ...params }, beforePublish = () => assertOwnerMode(input.workspace, "passport create"); beforePublish();
+  // AMC signs the usual rules for passports when it starts for the browser. A folder in which it never did has none, so they are signed here first.
+  if (!pathExists(passportPolicyPath(input.workspace))) await passportPolicyForApiAsync(input.workspace, { beforePublish });
   return passportCreateForApiAsync({ workspace: input.workspace, scopeType: input.scope.toUpperCase(), scopeId: input.id, outFile: resolve(input.workspace, input.outFile) }, { beforePublish });
 }
 

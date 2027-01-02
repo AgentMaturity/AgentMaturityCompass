@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
+import { oversightRecordPath } from "../src/incidents/oversightRecord.js";
+import { activateKillSwitch } from "../src/runtime/killSwitch.js";
 import { handleApiRoute } from "../src/api/index.js";
 import { handleIncidentRoute } from "../src/api/incidentRouter.js";
 import { listDomainIds } from "../src/domains/domainRegistry.js";
@@ -82,6 +84,34 @@ afterEach(() => {
 });
 
 describe("incident API routes", () => {
+  test("all agents, a stop and its report, named people and only verified reviews", async () => {
+    const workspace = newWorkspace();
+    process.chdir(workspace);
+    const path = "/api/v1/incidents";
+    const stop = await activateKillSwitch({ workspace, scope: { kind: "workspace", id: "workspace" },
+      mode: "stop_all", reason: "check", issuedBy: "ann", incidentId: null });
+    const a = (await callIncidentRoute("POST", path, path, { agentId: "a", title: "Missing", description: "No records" }, "bob")).json.data;
+    await callIncidentRoute("POST", path, path, { agentId: "b", title: "Late" }, "ann");
+    const rows = (await callIncidentRoute("GET", path, path + "?agent=*")).json.data.incidents;
+    expect(rows).toHaveLength(3);
+    const triggerId = "kill_switch:" + stop.killId;
+    const linked = rows.filter((row: { triggerId: string }) => row.triggerId === triggerId);
+    expect(linked).toHaveLength(1);
+    const report = path + "/" + linked[0].incidentId;
+    expect((await callIncidentRoute("GET", report, report)).json.data).toMatchObject({ triggerId, triggerType: "GOVERNANCE_VIOLATION" });
+    const detail = path + "/" + a.incidentId, review = detail + "/oversight";
+    const words = { decision: "CLOSED", rationale: "Checked again" };
+    expect((await callIncidentRoute("POST", review, review, words, "cam")).state.statusCode).toBe(201);
+    await callIncidentRoute("PATCH", detail, detail, { resolution: "Returned" }, "dan");
+    expect((await callIncidentRoute("GET", path, path + "?agent=*&status=open")).json.data.count).toBe(2);
+    const read = async () => (await callIncidentRoute("GET", detail, detail)).json.data;
+    expect(await read()).toMatchObject({ openedBy: "bob", description: "No records", closedBy: "dan",
+      reviews: expect.arrayContaining([expect.objectContaining({ ...words, reviewerId: "cam" })]), rejectedReviews: 0 });
+    const file = oversightRecordPath(workspace, a.incidentId);
+    writeFileSync(file, readFileSync(file, "utf8").replace("Checked again", "Changed"));
+    expect(await read()).toMatchObject({ rejectedReviews: 1, reviews: expect.not.arrayContaining([expect.objectContaining({ reviewerId: "cam" })]) });
+  }, 60_000);
+
   test("GET /api/v1/incidents returns empty list for new workspace", async () => {
     const workspace = newWorkspace();
     process.chdir(workspace);
@@ -143,6 +173,8 @@ describe("incident API routes", () => {
     });
     const id = created.json.data.incidentId as string;
 
+    const empty = await callIncidentRoute("PATCH", `/api/v1/incidents/${id}`, `/api/v1/incidents/${id}`, { resolution: "  " });
+    expect(empty.state.statusCode).toBe(400);
     const patched = await callIncidentRoute("PATCH", `/api/v1/incidents/${id}`, `/api/v1/incidents/${id}`, {
       resolution: "patched policy and redeployed"
     });
@@ -150,6 +182,9 @@ describe("incident API routes", () => {
     expect(patched.json.ok).toBe(true);
     expect(patched.json.data.state).toBe("RESOLVED");
     expect(patched.json.data.transitions.length).toBe(1);
+    const again = await callIncidentRoute("PATCH", `/api/v1/incidents/${id}`, `/api/v1/incidents/${id}`, { resolution: "again" });
+    expect(again.state.statusCode).toBe(409);
+    expect(again.json.code).toBe("INCIDENT_ALREADY_CLOSED");
   });
 
   test("PATCH /api/v1/incidents/:id with evidenceId creates causal edge", async () => {

@@ -89,6 +89,7 @@ export function renderMatrix(matrix) {
     "  `unknown (declared supported)` means the adapter declares more than this suite proves; other tests may cover it.",
     "  `unknown (test failed)` means the claiming test failed in the run that produced this file.",
     "- `not run`: the claiming test did not run.",
+    "- `validated-output` tests the runtime's structured method. It offers one native function with the caller's object schema, validates the reply locally and allows one retry. Each attempt can incur charges. It never runs a model-suggested action. The test makes no claim about vendor-side constrained decoding.",
     `- Live provider: ${matrix.liveProvider}. No cell was checked against a real provider or model; that needs credentials.`,
     "- The stub route is excluded: it is a synthetic demonstration, never a real-model result.",
     "",

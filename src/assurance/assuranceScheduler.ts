@@ -102,16 +102,17 @@ export async function assuranceSchedulerSetEnabledAsync(params: { workspace: str
 }
 
 export async function assuranceSchedulerRunNow(input: {
-  workspace: string; scopeType?: "WORKSPACE" | "NODE" | "AGENT"; scopeId?: string; selectedPack?: "all" | string;
+  workspace: string; scopeType?: "AGENT"; scopeId?: string; selectedPack?: "all" | string;
 }, options: OrgPairsOptions = {}) {
   const params = { ...input }; options = { ...options };
+  if (params.scopeType !== undefined && params.scopeType !== "AGENT") throw new Error("Select one agent for each assurance run.");
   const attempt = schedulerAttempt(params.workspace, options), { selected: current, policyInput } = attempt;
   const policy = policyInput.parsePolicy()!, selected = params.selectedPack ?? "all", completed: string[] = [];
   let stage = "run", report: Awaited<ReturnType<typeof runAssurance>> | null = null, certificateFailure: unknown = null;
   let cert: Awaited<ReturnType<typeof issueAssuranceCertificate>> | null = null;
   try {
     attempt.preparing();
-    report = await runAssurance({ workspace: params.workspace, agentId: params.scopeType === "AGENT" ? params.scopeId : undefined,
+    report = await runAssurance({ workspace: params.workspace, agentId: params.scopeId,
       packId: selected === "all" ? undefined : selected, runAll: selected === "all", mode: "sandbox",
       window: `${Math.max(1, policy.assurancePolicy.cadence.defaultRunHours)}h` }, { beforePublish: attempt.preparing });
     completed.push("run"); stage = "certificate"; attempt.preparing();
@@ -165,7 +166,7 @@ export async function assuranceSchedulerTick(input: { workspace: string; workspa
   assertOrgPairsCurrent(current.snapshot);
   let result: Awaited<ReturnType<typeof assuranceSchedulerRunNow>>;
   try {
-    result = await assuranceSchedulerRunNow({ workspace: params.workspace, scopeType: "WORKSPACE", selectedPack: "all" },
+    result = await assuranceSchedulerRunNow({ workspace: params.workspace, scopeType: "AGENT", selectedPack: "all" },
       { beforePublish, assertInputsCurrent: () => { options.assertInputsCurrent?.(); assertOrgPairsCurrent(current.snapshot); } });
   } catch (error) {
     // The run recorded its own abort; one failure per cadence, under a fixed code, never the error's text.

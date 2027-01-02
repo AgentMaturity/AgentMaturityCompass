@@ -51,9 +51,9 @@ function sign(root: string, changes: Partial<SignedTool> = {}): SignedTool {
   initToolsConfig(root, config);
   return shell;
 }
-function compose(root: string) {
+function compose(root: string, hooks: Pick<Parameters<typeof createNativeSandboxBash>[0], "onOutput" | "recordEgress" | "closesSites"> = {}) {
   const receipts: SandboxOutcome[] = [];
-  const tool = createNativeSandboxBash({ workspace: root, record: (_execution, outcome) => receipts.push(outcome) });
+  const tool = createNativeSandboxBash({ ...hooks, workspace: root, record: (_execution, outcome) => receipts.push(outcome) });
   const registry = new ToolRegistry();
   registry.define(tool);
   registry.guard("tool-allowlist", toolhubAllowlistGuard(root, execution => registry.visible(execution.agentId).get(execution.name)));
@@ -112,7 +112,7 @@ describe("signed native shell mount policy", () => {
     expect(backend.run).not.toHaveBeenCalled();
   });
 
-  it("rechecks a workdir changed during sandbox policy preparation (DXC-01)", async () => {
+  it.each(["symlink", "file"])("rechecks a workdir replaced by a %s during sandbox policy preparation (DXC-01)", async replacement => {
     const root = setup(); sign(root);
     const directory = join(root, "workspace", "sub");
     mkdirSync(directory);
@@ -120,12 +120,14 @@ describe("signed native shell mount policy", () => {
     const policy = vi.spyOn(sandboxPolicy, "nativeShellSandboxPolicy").mockImplementation((...args) => {
       const value = original(...args);
       renameSync(directory, `${directory}-moved`);
-      symlinkSync(tmpdir(), directory);
+      if (replacement === "symlink") symlinkSync(tmpdir(), directory);
+      else writeFileSync(directory, "plain file");
       return value;
     });
     try {
       const result = await compose(root).pipeline.execute({ ...call(), arguments: { command: "printf reviewed", workdir: "workspace/sub" } });
       expect(result.ok).toBe(false);
+      if (replacement === "file") expect(result.output).toContain("workdir changed during admission");
       expect(backend.run).not.toHaveBeenCalled();
     } finally { policy.mockRestore(); }
   });
@@ -265,4 +267,150 @@ describe("the requirement follows the actual confined body", () => {
     await expect(tool.body(execution)).rejects.toThrow("signed policy admission");
     expect(backend.run).not.toHaveBeenCalled();
   });
+});
+
+it("a chat with closed sites keeps the output and egress record tied to the same execution", async () => {
+  const root = setup();
+  sign(root);
+  const onOutput = vi.fn(), recordEgress = vi.fn();
+  const composed = compose(root, { onOutput, recordEgress, closesSites: () => true });
+  expect((await composed.pipeline.execute(call())).ok).toBe(true);
+  const policy = backend.run.mock.calls[0]![2];
+  expect(policy.egressNarrowing).toContainEqual([]);
+  const refusal = { decision: "deny" as const, reason: "closed", host: "example.org", port: 443 };
+  policy.onOutput!("stdout", "checked");
+  policy.onEgress!(refusal);
+  expect(onOutput).toHaveBeenCalledWith(expect.objectContaining({ name: "bash" }), "stdout", "checked");
+  expect(recordEgress).toHaveBeenCalledWith(onOutput.mock.calls[0]![0], refusal);
+});
+
+it("the shell stops when its final command validation refuses dispatch", async () => {
+  const root = setup();
+  sign(root);
+  const composed = compose(root);
+  const validators = await import("../src/toolhub/toolhubValidators.js");
+  const validate = validators.validateToolRequest;
+  let calls = 0;
+  const spy = vi.spyOn(validators, "validateToolRequest").mockImplementation(input => {
+    if (++calls === 1) return validate(input);
+    return { ok: false, reason: "command closed" };
+  });
+  try {
+    const result = await composed.pipeline.execute(call());
+    expect(result.ok).toBe(false);
+    expect(composed.receipts).toMatchObject([{ notStarted: true, failure: { reason: expect.stringContaining("command closed") } }]);
+    expect(backend.run).not.toHaveBeenCalled();
+  } finally { spy.mockRestore(); }
+});
+
+it.each([
+  ["amc_secret_command_values", "AMC keeps"], ["AMC_HOME", "AMC keeps"],
+  ["PATH", "changes how programs start"], ["HOME", "changes how programs start"], ["LD_PRELOAD", "changes how programs start"],
+  ["NODE_OPTIONS", "changes how programs start"], ["DYLD_INSERT_LIBRARIES", "changes how programs start"],
+  ["OPENAI_API_KEY", "AI company"], ["anthropic_api_key", "AI company"], ["MY_GROQ_TOKEN", "AI company"],
+  ["DATABASE_URL=wrong", "name alone"]
+])("the signed fence refuses %s", async (name, why) => {
+  const { nameRefusal } = await import("../src/sandbox/commandNames.js");
+  expect(nameRefusal(name)).toContain(why);
+  expect(toolsConfigSchema.safeParse({ tools: { ...defaultToolsConfig().tools, version: 4, allowedTools: [
+    { name: "bash", actionClass: "WRITE_HIGH", nativeSandbox: { kind: "os-native", writableDirectories: ["."], environmentNames: [name] } }
+  ] } }).success).toBe(false);
+});
+
+function signedNames(root: string, remote = false): void {
+  const { tools } = defaultToolsConfig();
+  const nativeSandbox = { kind: "os-native" as const, writableDirectories: ["workspace/allowed"], environmentNames: ["PROJECT_TEST_VALUE", "PROJECT_SHORT"],
+    ...(remote ? { remote: { backend: "noop-refuse" } } : {}) };
+  initToolsConfig(root, { tools: { ...tools, version: 4, allowedTools: tools.allowedTools.map(tool => tool.name === "bash" ? { ...tool, nativeSandbox } : tool) } });
+}
+
+it("a command on another machine gets no local values", () => {
+  const root = setup();
+  vi.stubEnv("PROJECT_TEST_VALUE", "eight123");
+  signedNames(root, true);
+  expect(nativeShellSandboxPolicy(root, 1000).toolNames).toBeUndefined();
+});
+
+it("the program of a page chat gets only signed names with values", async () => {
+  const { taskConnections } = await import("../src/studio/nativeTaskConnections.js");
+  const root = setup(), value = "eight123";
+  const child = (env: NodeJS.ProcessEnv) => taskConnections(root, env, { amcHome: root, file: join(root, "creds.yaml") }, () => 2).childEnvironment("stub");
+  const env = { PROJECT_TEST_VALUE: value, OTHER_NAME: "not given" };
+  sign(root);
+  expect(child(env).AMC_SECRET_COMMAND_VALUES).toBeUndefined();
+  signedNames(root);
+  expect(child({}).AMC_SECRET_COMMAND_VALUES).toBeUndefined();
+  const passed = child(env);
+  expect(passed.PROJECT_TEST_VALUE).toBeUndefined();
+  expect(JSON.parse(passed.AMC_SECRET_COMMAND_VALUES!)).toEqual({ PROJECT_TEST_VALUE: value });
+  vi.stubEnv("AMC_SECRET_COMMAND_VALUES", passed.AMC_SECRET_COMMAND_VALUES);
+  expect(nativeShellSandboxPolicy(root, 1000).toolNames).toEqual({ PROJECT_TEST_VALUE: value });
+});
+
+it("a command hides values from eight characters on in its output and the background stream", async () => {
+  const { OutputCollector } = await import("../src/exec/outputCollector.js");
+  const root = setup(), seen: string[] = [];
+  signedNames(root);
+  vi.stubEnv("PROJECT_TEST_VALUE", "eight123");
+  vi.stubEnv("PROJECT_SHORT", "short12");
+  const run = backend.run.getMockImplementation()!;
+  backend.run.mockImplementationOnce(async (argv, cwd, policy) => {
+    const out = new OutputCollector(1024, policy.scrubValues ?? [], text => policy.onOutput?.("stdout", text), policy.namedValues);
+    out.push(Buffer.from(`${policy.toolNames?.PROJECT_SHORT} ${policy.toolNames?.PROJECT_TEST_VALUE?.slice(0, 4)}`));
+    out.push(Buffer.from(policy.toolNames?.PROJECT_TEST_VALUE?.slice(4) ?? ""));
+    out.end();
+    return { ...await run(argv, cwd, policy), stdout: out.snapshot().text };
+  });
+  const task = compose(root, { onOutput: (_execution, _stream, text) => { seen.push(text); } });
+  const result = await task.pipeline.execute(call());
+  expect(seen.join("")).toBe("short12 [amc:redacted]");
+  expect(result.output).toContain("short12 [amc:redacted]");
+  expect(result.output).not.toContain("eight123");
+});
+
+it.each([
+  ["1password", true, false],
+  ["bitwarden", false, true],
+  ["own", true, true],
+  ["pass", false, false],
+  ["keychain", false, false]
+] as const)("a page chat using %s separates the password program's session from command values", async (from, op, bw) => {
+  const { LocalCredentialsService } = await import("../src/credentials/localCredentialsService.js");
+  const { taskConnections } = await import("../src/studio/nativeTaskConnections.js");
+  const root = setup();
+  signedNames(root);
+  const env = { PROJECT_TEST_VALUE: "eight123", OP_SESSION: "op-fixture", BW_SESSION: "bw-fixture" };
+  const program = vi.spyOn(LocalCredentialsService.prototype, "program").mockReturnValue({ from, argv: ["fixture"] });
+  try {
+    const chat = taskConnections(root, env, { amcHome: root, file: join(root, "creds.yaml") }, () => 2048);
+    const child = chat.childEnvironment("openai");
+    expect(program).toHaveBeenCalled();
+    expect(child.OP_SESSION).toBe(op ? env.OP_SESSION : undefined);
+    expect(child.BW_SESSION).toBe(bw ? env.BW_SESSION : undefined);
+    expect(child.PROJECT_TEST_VALUE).toBeUndefined();
+    expect(JSON.parse(child.AMC_SECRET_COMMAND_VALUES!)).toEqual({ PROJECT_TEST_VALUE: env.PROJECT_TEST_VALUE });
+  } finally { program.mockRestore(); }
+});
+
+it.each([true, false])("a signed command value cannot supply an AI key when the store is open (%s)", async open => {
+  const { taskConnections } = await import("../src/studio/nativeTaskConnections.js");
+  const root = setup();
+  signedNames(root);
+  const env = { HOME: root, PROJECT_TEST_VALUE: "eight123", ...(open ? { AMC_VAULT_PASSPHRASE: "native-sandbox-policy-fixture" } : {}) };
+  const chat = taskConnections(root, env, { amcHome: root, file: join(root, "creds.yaml") }, () => 2048);
+  const refusal = await chat.keyRefusal({ provider: "openai", agentId: "default" });
+  expect(refusal.code).toBe(open ? "NATIVE_CREDENTIAL_MISSING" : "NATIVE_CREDENTIAL_LOCKED");
+  expect(refusal.message).not.toContain("eight123");
+});
+
+it("only a trusted local fence names values absent from its list", async () => {
+  const { notGiven } = await import("../src/rules/fenceLimits.js");
+  const root = setup(), names = ["PROJECT_TEST_VALUE", "OTHER_NAME"];
+  signedNames(root);
+  expect(notGiven(root, names)).toEqual(["OTHER_NAME"]);
+  signedNames(root, true);
+  expect(notGiven(root, names)).toEqual([]);
+  signedNames(root);
+  writeFileSync(join(root, ".amc", "tools.yaml"), "tools: broken\n");
+  expect(notGiven(root, names)).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync, chmodSync, realpathSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { detectAdapter } from "../src/adapters/adapterDetection.js";
 import { PROVIDER_KEY_ENV_NAMES } from "../src/utils/providerKeys.js";
 import type { AdapterDefinition } from "../src/adapters/adapterTypes.js";
@@ -21,6 +21,7 @@ import { builtInAdapterCapabilities } from "../src/adapters/adapterCapabilities.
  */
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) {
     const dir = dirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -33,7 +34,11 @@ function fakeCliOnPath(name: string): { dir: string; outFile: string } {
   dirs.push(dir);
   const outFile = join(dir, "seen-env.txt");
   const script = join(dir, name);
-  writeFileSync(script, `#!/bin/sh\nenv > ${JSON.stringify(outFile)}\necho "1.2.3"\n`, "utf8");
+  writeFileSync(script, `#!/usr/bin/env node
+const keys = Object.keys(process.env).map(key => key + "=");
+require("node:fs").writeFileSync(${JSON.stringify(outFile)}, keys.join("\\n"));
+console.log("1.2.3");
+`, "utf8");
   chmodSync(script, 0o755);
   return { dir, outFile };
 }
@@ -73,6 +78,8 @@ describe("the adapter version probe is fenced", () => {
 
   it("hands no provider API key to the binary it probes", () => {
     const { dir, outFile } = fakeCliOnPath("amc-fake-agent");
+    vi.stubEnv("AMC_TOKEN", "fixture-parent-token");
+    vi.stubEnv("RECIPE_OWNER_CREDENTIAL", "fixture-account-key");
     const priorPath = process.env["PATH"];
     const priorKey = process.env["ANTHROPIC_API_KEY"];
     process.env["PATH"] = `${dir}:${priorPath ?? ""}`;
@@ -86,7 +93,8 @@ describe("the adapter version probe is fenced", () => {
       for (const key of PROVIDER_KEY_ENV_NAMES) {
         expect(seen, `${key} must not reach an unvetted binary`).not.toContain(`${key}=`);
       }
-      expect(seen).not.toContain("sk-ant-must-not-escape");
+      expect(seen).not.toContain("RECIPE_OWNER_CREDENTIAL=");
+      expect(seen).not.toContain("AMC_TOKEN=");
     } finally {
       if (priorPath === undefined) delete process.env["PATH"]; else process.env["PATH"] = priorPath;
       if (priorKey === undefined) delete process.env["ANTHROPIC_API_KEY"]; else process.env["ANTHROPIC_API_KEY"] = priorKey;

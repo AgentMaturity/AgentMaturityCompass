@@ -3,7 +3,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, describe, expect, test } from "vitest";
+import { Command } from "commander";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { registerObservabilityCommands } from "../src/cli-observability-commands.js";
+import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { ensureAgentDirs, getAgentPaths } from "../src/fleet/paths.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { handleApiRoute } from "../src/api/index.js";
@@ -87,15 +90,16 @@ function writeRun(
   agentId: string,
   runId: string,
   ts: number,
-  finalLevels: number[],
-  evidenceEventIds: string[]
+  finalLevels: Array<number | undefined>, // undefined: the report has the question without a level
+  evidenceEventIds: string[],
+  integrityIndex: number | undefined = 0.9
 ): void {
   const paths = getAgentPaths(workspace, agentId);
   ensureAgentDirs(paths);
   const payload = {
     runId,
     ts,
-    integrityIndex: 0.9,
+    integrityIndex,
     trustLabel: "HIGH TRUST",
     questionScores: finalLevels.map((level, index) => ({
       questionId: `AMC-${index + 1}.1`,
@@ -106,7 +110,15 @@ function writeRun(
   writeFileAtomic(join(paths.runsDir, `${runId}.json`), `${JSON.stringify(payload, null, 2)}\n`);
 }
 
+async function timelineOf(workspace: string, agentId: string) {
+  const { res, state } = mockRes();
+  await handleApiRoute(`/api/v1/agents/${agentId}/timeline`, "GET", mockReq("GET", `/api/v1/agents/${agentId}/timeline`), res, workspace);
+  expect(state.statusCode).toBe(200);
+  return (JSON.parse(state.body) as { data: { scoreSeries: unknown[]; timeline: unknown[]; anomalies: unknown[]; summary: { runCount: number } } }).data;
+}
+
 afterEach(() => {
+  vi.restoreAllMocks();
   process.chdir(originalCwd);
   while (roots.length > 0) {
     const root = roots.pop();
@@ -245,5 +257,69 @@ describe("agent timeline API route", () => {
     const types = body.data.anomalies.map((row) => row.type);
     expect(types).toContain("TRUST_TIER_REGRESSION");
     expect(types).toContain("SCORE_VOLATILITY_SPIKE");
+  });
+
+  test("a run without question levels has no score, and the next change counts from the last measured run", async () => {
+    const workspace = newWorkspace();
+    process.chdir(workspace);
+    const minute = (n: number) => 1_700_000_000_000 + n * 60_000;
+    writeRun(workspace, "agent-gaps", "first", minute(1), [2, 4], []);
+    writeRun(workspace, "agent-gaps", "empty", minute(2), [], [], NaN); // JSON has no NaN: the report holds null
+    writeRun(workspace, "agent-gaps", "unread", minute(3), [undefined], []);
+    writeRun(workspace, "agent-gaps", "partly", minute(4), [undefined, 4], []);
+    writeRun(workspace, "agent-gaps", "zero", minute(5), [0], []);
+    // A steady score stays steady when one run between two others was not measured.
+    for (let n = 1; n <= 9; n += 1) writeRun(workspace, "agent-steady", `run-${n}`, minute(n), n === 7 ? [] : [3], []);
+
+    const gaps = await timelineOf(workspace, "agent-gaps");
+    const expected = [
+      { runId: "first", scorePercent: 60, deltaPercent: null, integrityIndex: 0.9 },
+      { runId: "empty", scorePercent: null, deltaPercent: null, integrityIndex: null },
+      { runId: "unread", scorePercent: null, deltaPercent: null, integrityIndex: 0.9 },
+      { runId: "partly", scorePercent: 80, deltaPercent: 20, integrityIndex: 0.9 },
+      { runId: "zero", scorePercent: 0, deltaPercent: -80, integrityIndex: 0.9 }
+    ];
+    expect(gaps.scoreSeries).toMatchObject(expected.map((point, index) => ({ ...point, score: [3, null, null, 4, 0][index] })));
+    expect(gaps.timeline).toMatchObject(expected.map((point) => ({ ...point, kind: "score_change" })));
+    expect(await timelineOf(workspace, "agent-steady")).toMatchObject({ anomalies: [], summary: { runCount: 9 } });
+  });
+
+  test("a real run that accepted no evidence has no score, moves no other run and raises no alarm", async () => {
+    const workspace = newWorkspace();
+    process.chdir(workspace);
+    const empty = await runDiagnostic({ workspace, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });
+    expect(empty).toMatchObject({ evidenceCoverage: 0, integrityIndex: 0 });
+    expect(new Set(empty.questionScores.map((row) => row.finalLevel))).toEqual(new Set([0]));
+    const notMeasured = { runId: empty.runId, scorePercent: null, deltaPercent: null, integrityIndex: null };
+    const alone = await timelineOf(workspace, "default");
+    expect(alone.scoreSeries).toMatchObject([{ ...notMeasured, score: null }]);
+    expect(alone.timeline).toContainEqual(expect.objectContaining({ ...notMeasured, kind: "score_change" }));
+
+    writeRun(workspace, "default", "after", empty.ts + 60_000, [2], []);
+    expect((await timelineOf(workspace, "default")).scoreSeries).toMatchObject([notMeasured, { runId: "after", scorePercent: 40, deltaPercent: null }]);
+
+    for (let n = 1; n <= 9; n += 1) writeRun(workspace, "default", `before-${n}`, empty.ts - n * 60_000, [2], []);
+    const steady = await timelineOf(workspace, "default");
+    expect(steady.scoreSeries.slice(-2)).toMatchObject([notMeasured, { runId: "after", scorePercent: 40, deltaPercent: 0 }]);
+    expect(steady.anomalies).toEqual([]);
+  }, 120_000);
+});
+
+describe("amc observe timeline", () => {
+  test("shows the percentage of each run and says which run was not measured", async () => {
+    const workspace = newWorkspace();
+    process.chdir(workspace);
+    writeRun(workspace, "agent-cli", "measured", 1_700_000_000_000, [3], []);
+    writeRun(workspace, "agent-cli", "empty", 1_700_000_060_000, [], []);
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: unknown = "") => { lines.push(String(line)); });
+    const program = new Command().exitOverride();
+    registerObservabilityCommands(program, () => undefined);
+    await program.parseAsync(["observe", "timeline", "--agent", "agent-cli"], { from: "user" });
+    expect(lines).toContain(`    2023-11-14T22:13:20  ${"█".repeat(12)} 60.0%  (measured)`);
+    expect(lines).toContain("    2023-11-14T22:14:20  not measured  (empty)");
+    // Only an event with a severity shows one.
+    expect(lines.filter((line) => line.startsWith("    2023-11-14T22:13:20  score_change"))).toHaveLength(1);
+    expect(lines.join("\n")).not.toContain("undefined");
   });
 });

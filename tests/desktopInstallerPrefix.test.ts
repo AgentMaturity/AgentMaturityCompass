@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 
 // A read-only global npm folder (EACCES, exit 243, no hint) stopped non-root Linux installs (D7). root can write anywhere.
@@ -24,6 +25,10 @@ function sandbox(): { dir: string; bin: string; log: string } {
   return { dir, bin, log };
 }
 
+function renderInstaller(template: string, tarballDigest: string): string {
+  return runInNewContext(`\`${template}\``, { tarballName: "amc.tgz", tarballDigest, nodeMajor: 20 }) as string;
+}
+
 /** The archive's install.sh, generated from the packager's own template literal (the desktopLauncherRuntime seam). */
 function archiveInstaller(dir: string): string {
   const template = readFileSync(resolve("scripts/package-desktop-installers.mjs"), "utf8")
@@ -32,7 +37,7 @@ function archiveInstaller(dir: string): string {
   writeFileSync(join(dir, "amc.tgz"), "packaged amc");
   const digest = createHash("sha256").update("packaged amc").digest("hex");
   const path = join(dir, "install.sh");
-  writeFileSync(path, new Function("tarballName", "tarballDigest", "nodeMajor", `return \`${template}\`;`)("amc.tgz", digest, 20), { mode: 0o755 });
+  writeFileSync(path, renderInstaller(template!, digest), { mode: 0o755 });
   return path;
 }
 
@@ -77,7 +82,7 @@ it("install.ps1 checks Node.js against the same rule and names the one it found"
   const template = readFileSync(resolve("scripts/package-desktop-installers.mjs"), "utf8")
     .match(/function writeWindowsInstaller\(targetDir, tarballName, tarballDigest\) \{\n {2}const script = `([\s\S]*?)`;\n/)?.[1];
   expect(template).toBeDefined();
-  const ps1 = new Function("tarballName", "tarballDigest", "nodeMajor", `return \`${template}\`;`)("amc.tgz", "a".repeat(64), 20) as string;
+  const ps1 = renderInstaller(template!, "a".repeat(64));
   expect(ps1).toContain('-split "\\.")[0]');
   expect(ps1).toContain("if ($NodeMajor -lt 20) {");
   expect(ps1).toContain("the one found on this computer is Node.js $NodeVersion ($($Node.Source))");

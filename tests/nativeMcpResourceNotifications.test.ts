@@ -24,7 +24,7 @@ function response(status: number, value: unknown = null, sse = false, legacy = t
 const frame = (message: unknown) => `event: message\ndata: ${JSON.stringify(message)}\n\n`;
 function harness(mode: "legacy" | "stateless") {
   const calls: { method: string; rpc?: string }[] = [];
-  const transport = new NativeMcpHttpTransport({ transport: "streamable-http", id: "fixture", url: ENDPOINT, origin: ORIGIN,
+  const transport = new NativeMcpHttpTransport({ workspace: process.env.AMC_GUARD_RECEIPTS_WORKSPACE!, transport: "streamable-http", id: "fixture", url: ENDPOINT, origin: ORIGIN,
     timeoutMs: 5000, notificationLifetimeMs: 60_000 }, 5000);
   const client = new Client({ name: "resource-notice-fixture", version: "1" }, { capabilities: {} });
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {

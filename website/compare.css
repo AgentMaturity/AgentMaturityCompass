@@ -40,7 +40,7 @@ body.clean-theme {
   --compare-card: #ffffff;
   --compare-text: #101820;
   --compare-muted: #4b5b53;
-  --compare-dim: #68766f;
+  --compare-dim: var(--ink-3);
   --compare-accent: #176d35;
   --compare-accent-muted: #176d35;
   --compare-border: rgba(16, 24, 32, 0.14);

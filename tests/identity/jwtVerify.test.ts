@@ -203,7 +203,7 @@ async function withFixture(label: string, body: (f: Fixture) => Promise<void> | 
     try {
       if (listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       await Promise.all(socketClosePromises);
-      if (listening && (!closed || server.listening || sockets.size !== 0)) throw new Error("owned HTTP server closure uncertain");
+      if (listening && (!closed || server.listening || sockets.size !== 0)) addCleanupError(new Error("owned HTTP server closure uncertain"));
     } catch (error) { addCleanupError(error); }
     try {
       // Recheck after natural close/socket drain, including events emitted during cleanup.

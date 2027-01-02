@@ -267,13 +267,12 @@ function collectBenchDataWithInputs(params: BenchCollectionInput, window: Return
   const latestForecast = loadVerifiedForecastArtifact(params.workspace, scope);
   const evidenceGateReasons: string[] = signals.ignoredInputs.map((input) => `UNVERIFIED_INPUT_IGNORED:${input}`);
   if (latestForecast === null && pathExists(forecastScopeLatestPath(params.workspace, scope))) evidenceGateReasons.push("UNVERIFIED_INPUT_IGNORED:latest forecast");
-  // No run in the lookback measured the evidence mix or an integrity index: null (not evaluated), not the bundle's 0.
-  const measuredRuns = signals.runRefs.length > 0;
-  const evidenceCoverage = measuredRuns ? { observedShare: Number(signals.evidence.observedShare.toFixed(6)),
+  // No run in the lookback measured the evidence mix (its shares sum to 0): null (not evaluated), not the bundle's 0.
+  const evidenceCoverage = signals.evidence.observedShare + signals.evidence.attestedShare + signals.evidence.selfReportedShare > 0 ? { observedShare: Number(signals.evidence.observedShare.toFixed(6)),
     attestedShare: Number(signals.evidence.attestedShare.toFixed(6)),
     selfReportedShare: Number(signals.evidence.selfReportedShare.toFixed(6)) } : null;
   const observedShare = evidenceCoverage?.observedShare ?? null;
-  const integrityIndex = measuredRuns ? Number(signals.evidence.latestIntegrityIndex.toFixed(6)) : null;
+  const integrityIndex = round6(signals.evidence.latestIntegrityIndex);
   const correlationRatio = round6(signals.evidence.latestCorrelationRatio);
   const observedRuns = signals.evidence.observedRuns; // a real count: 0 runs is a measurement
   const runRefs = signals.runRefs;

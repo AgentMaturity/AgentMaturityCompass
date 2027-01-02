@@ -159,6 +159,20 @@ function workspaceWithAdapterTraces(includeInvalid: boolean): {
 }
 
 describe("the ratio moves in both directions", () => {
+  it("a self-reported copy of a valid trace cannot lift the observation ratio", () => {
+    const { events, monitorPublicKeys } = workspaceWithAdapterTraces(false);
+    const reports = events.map(row => {
+      if (row.event_type !== "agent_stdout") return row;
+      const meta = { ...row.meta, source: "bridge-report", trustTier: "SELF_REPORTED" };
+      return { ...row, trustTier: "SELF_REPORTED" as const, meta, meta_json: JSON.stringify(meta) };
+    });
+    const metrics = correlateTracesAgainstEvidence({ events: reports, monitorPublicKeys, expectedAgentId: "default" });
+    expect(metrics.validReceipts).toBe(0);
+    expect(metrics.correlationRatio).toBeNull();
+    const replay = reports.map(row => ({ ...row, trustTier: "OBSERVED" as const }));
+    expect(correlateTracesAgainstEvidence({ events: replay, monitorPublicKeys, expectedAgentId: "default" }).totalTraces).toBe(0);
+  });
+
   it("lifts an adapter-observed workspace off a structural zero", () => {
     const { events, monitorPublicKeys } = workspaceWithAdapterTraces(false);
 

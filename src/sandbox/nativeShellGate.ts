@@ -35,7 +35,7 @@ export interface NativeShellReadiness {
 }
 
 const NOT_HONOURED = "runtime.shell.allowUnconfined is not honoured: a workspace can sign its own config, so a file in the repository cannot grant an unconfined shell. Pass --unsafe-unconfined-shell, or start Studio with AMC_UNSAFE_UNCONFINED_SHELL=1.";
-const WINDOWS_REFUSAL = "The native shell is not available on Windows. AMC has no confined Windows runner yet; the unsafe flag does not apply on Windows.";
+export const WINDOWS_REFUSAL = "The native shell is not available on Windows. The unsafe flag cannot enable it. For shell tools, try Linux with Bubblewrap under WSL 2. This setup is unqualified.";
 
 export function decideNativeShell(input: {
   readonly platform: NodeJS.Platform;

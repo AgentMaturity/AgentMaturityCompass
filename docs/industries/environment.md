@@ -192,7 +192,7 @@ D-14/D-10's two experts, independent human/legal sign-offs, a partner per domain
 | C49 | Unverifiable allowlist denies | `src/tools/guards/policyGuards.ts` | `An unverifiable allowlist is not an empty allowlist.` |
 | C50 | Deny-by-default for unlisted tools | `src/tools/guards/policyGuards.ts` | `snapshot.config.tools.denyByDefault` |
 | C51 | Native sandbox admission | `src/sandbox/nativeSandboxBinding.ts` | `export function admitNativeSandboxPolicy` |
-| C52 | Admission requires Linux, or macOS for a kind other than linux-bwrap | `src/sandbox/nativeSandboxBinding.ts` | `return process.platform === "linux" || (process.platform === "darwin"` |
+| C52 | Admission requires Linux, or macOS for a kind other than linux-bwrap | `src/sandbox/nativeSandboxBinding.ts` | `return process.platform === "linux" \|\| (process.platform === "darwin"` |
 | C53 | bubblewrap backend | `src/sandbox/bwrapBackend.ts` | `export function bwrapBackend` |
 | C54 | seatbelt backend | `src/sandbox/seatbeltBackend.ts` | `export function seatbeltBackend` |
 | C55 | Docker sandbox argument builder | `src/sandbox/sandbox.ts` | `export function buildSandboxDockerArgs` |
@@ -221,7 +221,7 @@ D-14/D-10's two experts, independent human/legal sign-offs, a partner per domain
 | C78 | compliance command and comply alias | `src/cli.ts` | `program.command("compliance").alias("comply")` |
 | C79 | Compliance report writer | `src/compliance/complianceReport.ts` | `export function writeComplianceReport` |
 | C80 | Not-legal-advice line | `src/compliance/complianceReport.ts` | `This appendix is not legal advice.` |
-| C81 | Binder create command | `src/cli.ts` | `Create deterministic signed .amcaudit artifact` |
+| C81 | Binder create command | `src/cli.ts` | `Save a signed .amcaudit report and its separate AMC2 check code` |
 | C82 | Binder create implementation | `src/audit/auditCli.ts` | `export function auditBinderCreateCli` |
 | C83 | Binder signing | `src/audit/binderSigner.ts` | `export function signBinderJson` |
 | C84 | Export formats | `src/audit/enterpriseAuditExport.ts` | `export type EnterpriseAuditExportFormat` |

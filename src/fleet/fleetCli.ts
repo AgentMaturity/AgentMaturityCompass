@@ -1,7 +1,8 @@
-/** What `amc fleet status --inventory|--freeze`, `amc fleet tag --owner`, `amc fleet trust-receipts` and `amc agent add --from-observed` print. */
+/** What `amc fleet status --inventory|--freeze`, `amc fleet tag`, `amc fleet trust-receipts` and `amc agent add --from-observed` print. */
 import chalk from "chalk";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
-import { FREEZE_SCOPE_NOTE, TIME_OVERLAP_NOTE, addObservedAgent, describeTimeOverlap, fleetWindowMs, freezeAgentNow, setAgentOwner } from "./fleetActions.js";
+import { FREEZE_SCOPE_NOTE, TIME_OVERLAP_NOTE, addObservedAgent, allowedOwner, describeTimeOverlap, fleetWindowMs, freezeAgentNow, setAgentOwner } from "./fleetActions.js";
+import { tagFleetAgentEnvironment } from "./governance.js";
 import { buildFleetInventory } from "./inventory.js";
 import { fleetInventoryCsv, renderFleetInventoryText } from "./inventoryRender.js";
 import { listDelegationEdges, verifyCrossAgentReceipts } from "./trustComposition.js";
@@ -32,14 +33,17 @@ export async function fleetStatusExtras(workspace: string, opts: FleetStatusOpti
   return true;
 }
 
-/** `amc fleet tag --owner`: sets the owner when one is given. */
-export function fleetTagOwner(workspace: string, agentId: string, opts: { env?: string; owner?: string }): void {
+/** `amc fleet tag`: the owner, the environment, or both in one write, so that a refusal leaves the agent as it was. */
+export function fleetTag(workspace: string, agentId: string, opts: { env?: string; owner?: string }): void {
   if (opts.env === undefined && opts.owner === undefined) throw new Error('Give --env <dev|staging|production>, --owner "<name>", or both.');
-  if (opts.owner === undefined) return;
-  const owned = setAgentOwner(workspace, agentId, opts.owner);
-  console.log(chalk.green(`Agent ${owned.agentId} is now owned by ${escapeTerminalControls(owned.owner)}`));
-  console.log(`Config: ${owned.configPath}`);
-  console.log(`Signature: ${owned.sigPath}`);
+  const owner = opts.owner === undefined ? undefined : allowedOwner(workspace, opts.owner);
+  const tagged = opts.env === undefined ? null : tagFleetAgentEnvironment({ workspace, agentId, environment: opts.env, owner });
+  const saved = tagged ?? setAgentOwner(workspace, agentId, owner!);
+  if (owner !== undefined) console.log(chalk.green(`Agent ${saved.agentId} is now owned by ${escapeTerminalControls(owner)}`));
+  if (tagged) console.log(chalk.green(`Agent ${tagged.agentId} tagged as ${tagged.environment}`));
+  console.log(`Config: ${saved.configPath}`);
+  console.log(`Signature: ${saved.sigPath}`);
+  if (tagged?.appliedPolicyId) console.log(`Applied policy: ${tagged.appliedPolicyId}`);
 }
 
 export function fleetTrustReceipts(workspace: string, window: string, now = Date.now()): void {

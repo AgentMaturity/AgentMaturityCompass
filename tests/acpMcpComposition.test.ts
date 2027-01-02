@@ -1,5 +1,6 @@
+import { canonicalize } from "../src/utils/json.js";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -11,6 +12,7 @@ import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import * as mcp from "../src/mcp/nativeMcpClient.js";
+import { MCP_NEEDS_ENV } from "../src/mcp/mcpNeeds.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { STUB_PROVIDER_ID } from "../src/agent/stubProvider.js";
@@ -62,7 +64,7 @@ async function fixture() {
   return { workspace, paths, pins };
 }
 
-interface Frame { id?: number; result?: { sessionId?: string }; error?: { message?: string } }
+interface Frame { id?: number; result?: { sessionId?: string }; error?: { message?: string; data?: unknown } }
 function client(f: Awaited<ReturnType<typeof fixture>>, patch: Partial<AcpStdioInit> = {}) {
   const stdin = new EventEmitter();
   const frames: Frame[] = [];
@@ -169,3 +171,58 @@ test("ACP composition and policy identities bind every config pin, and the scala
   const scalar = client(f, { mcpConfig: f.paths[0], mcpConfigSha256: f.pins[0] });
   expect((await scalar.open()).error).toBeUndefined();
 }, 30_000);
+
+test("a server that AMC's page lets fail is left out with a signed row, and one that is needed ends the start", async () => {
+  const f = await fixture(), broken = "console.error('Error: no notes here'); process.exit(1)";
+  const config = JSON.parse(readFileSync(f.paths[1]!, "utf8")) as { server: { args: string[] } };
+  writeFileSync(f.paths[1]!, JSON.stringify({ ...config, server: { ...config.server, args: ["-e", broken] } }));
+  f.pins[1] = sha256Hex(readFileSync(f.paths[1]!));
+  const mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "may-fail" }));
+  const c = client(f), opened = await c.open();
+  expect(opened.error).toBeUndefined();
+  const { registry } = mount.mock.calls[0]![0].toolset;
+  expect(["first", "second"].map(id => registry.visible("default").has(mcp.nativeMcpToolName(id, "lookup")))).toEqual([true, false]);
+  await c.handle.close();
+  const ledger = openLedger(f.workspace);
+  try {
+    const rows = ledger.getAllEvents().filter(event => event.session_id === opened.result!.sessionId && event.meta_json.includes("NATIVE_MCP_PIN")).map(event => JSON.parse(event.meta_json) as object);
+    expect(rows).toEqual([expect.objectContaining({ serverId: "second", status: "left-out", reason: "did not start" })]);
+    expect(JSON.stringify(ledger.getAllEvents())).not.toContain("no notes here");
+  } finally { ledger.close(); }
+
+  vi.stubEnv(MCP_NEEDS_ENV, JSON.stringify({ first: "may-fail", second: "must" }));
+  const refused = await client(f).open();
+  expect(refused.error).toMatchObject({ message: "second did not start, and you said that the chat needs it.", data: { reason: "mcp-server-needed" } });
+}, 60_000);
+
+test("an open editor checks the personal list for every new, loaded and copied session", async () => {
+  const f = await fixture(), home = join(f.workspace, "empty-home");
+  mkdirSync(home, { mode: 0o700 });
+  mkdirSync(join(home, "mcp"), { mode: 0o700 });
+  mkdirSync(join(home, "state/mcp-use"), { recursive: true, mode: 0o700 });
+  linkSync(f.paths[0]!, join(home, "mcp/first.json"));
+  const peer = client(f, { keepChats: true });
+  const opened = await peer.open();
+  expect(opened.error).toBeUndefined();
+  const sessionId = opened.result!.sessionId!;
+  expect((await peer.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "Record this answer" }] })).error).toBeUndefined();
+  await peer.handle.close();
+  const next = client(f, { keepChats: true }), mount = vi.spyOn(mcp, "mountNativeMcpServerForSession");
+  expect((await next.call("initialize", { protocolVersion: 1, clientCapabilities: {} })).error).toBeUndefined();
+  mount.mockClear();
+  const path = join(home, "state/mcp-use/this-computer.json");
+  for (const reason of ["mcp-off-everywhere", "mcp-use-unreadable"]) {
+    const off = { type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:first"] };
+    writeFileSync(path, reason === "mcp-off-everywhere" ? canonicalize(off) : "{", { mode: 0o600 });
+    for (const method of ["session/new", "session/load", "session/fork"]) {
+      const frame = await next.call(method, { cwd: f.workspace, mcpServers: [], ...(method === "session/new" ? {} : { sessionId }) });
+      expect(frame.error).toMatchObject({ code: -32003, data: { reason } });
+      expect(frame.error?.message).toContain(reason === "mcp-off-everywhere" ? "amc mcp on user:first --everywhere" : "cannot read");
+    }
+    expect(mount).not.toHaveBeenCalled();
+  }
+  writeFileSync(path, canonicalize({ type: "amc.mcp-use", version: 1, folders: {} }));
+  expect((await next.call("session/new", { cwd: f.workspace, mcpServers: [] })).error).toBeUndefined();
+  expect(mount).toHaveBeenCalledTimes(2);
+}, 60_000);

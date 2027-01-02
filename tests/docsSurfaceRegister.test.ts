@@ -34,8 +34,10 @@ describe("docs surface register (G18)", () => {
   test("PAIRING.md carries the merged LAN and PWA guidance with the registered flag", () => {
     const pairing = readFileSync(join(root, "docs/PAIRING.md"), "utf8");
     expect(pairing).toContain("## LAN Mode");
-    expect(pairing).toContain("## Installable Console (PWA)");
-    expect(pairing).not.toContain("--ttl 10m");
+    expect(pairing).toContain('<a id="installable-console-pwa"></a>\n\n## Installable app (PWA)');
+    // `--ttl 10m` makes a code for a person; a code for a program takes `--ttl-min`.
+    expect(pairing).toContain('amc pair create --agent-name "my-agent" --ttl-min 10');
+    expect(pairing).not.toMatch(/--agent-name[^\n]*--ttl 10m/);
   });
 
   test("the docs process documents the local preview build step", () => {

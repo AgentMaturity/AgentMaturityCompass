@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { apiError, apiSuccess, bodyJson, pathParam, queryParam } from "./apiHelpers.js";
+import { apiError, apiRequestError, apiSuccess, bodyJson, pathParam, queryParam } from "./apiHelpers.js";
 import type { InferenceObjective, InferenceStrategyInput } from "../enforce/inferenceStrategy.js";
 
 export async function handleStrategyRoute(
@@ -19,7 +19,7 @@ export async function handleStrategyRoute(
       const runs = listInferenceStrategyRuns({ workspace, agentId, limit: Number.isFinite(limit) && limit > 0 ? limit : 10 });
       apiSuccess(res, { agentId, runs, total: runs.length });
     } catch (error) {
-      apiError(res, 500, error instanceof Error ? error.message : "Could not list strategy runs");
+      apiRequestError(res, error, "Could not list strategy runs", 500);
     }
     return true;
   }
@@ -47,7 +47,7 @@ export async function handleStrategyRoute(
         policyApproval: body.policyApproval
       }), 201);
     } catch (error) {
-      apiError(res, 422, error instanceof Error ? error.message : "Strategy comparison failed");
+      apiRequestError(res, error, "Strategy comparison failed", 422);
     }
     return true;
   }
@@ -59,7 +59,7 @@ export async function handleStrategyRoute(
       const { loadInferenceStrategyRun } = await import("../enforce/inferenceStrategy.js");
       apiSuccess(res, loadInferenceStrategyRun({ workspace, agentId, selector: decodeURIComponent(showParams.selector!) }));
     } catch (error) {
-      apiError(res, 404, error instanceof Error ? error.message : "Strategy run not found");
+      apiRequestError(res, error, "Strategy run not found", 404);
     }
     return true;
   }
@@ -75,7 +75,7 @@ export async function handleStrategyRoute(
         selector: decodeURIComponent(rollbackParams.selector!)
       }));
     } catch (error) {
-      apiError(res, 404, error instanceof Error ? error.message : "Strategy rollback failed");
+      apiRequestError(res, error, "Strategy rollback failed", 404);
     }
     return true;
   }

@@ -52,7 +52,7 @@ async function call(ws: string, url: string, method = "GET"): Promise<Answer> {
   return { status, headers, text, body: text.startsWith("{") ? JSON.parse(text) : { ok: false } };
 }
 
-const ROUTES = ["/evolve/runs", "/evolve/runs/x", "/harness/agents/default", "/harness/diff", "/rewind/sessions/x", "/esign", "/memory/held",
+const ROUTES = ["/waiting", "/evolve/runs", "/evolve/runs/x", "/harness/agents/default", "/harness/diff", "/rewind/sessions/x", "/esign", "/memory/held",
   "/validation/packages", "/validation/packages/evidence-a.json", "/monitoring/agents/default", "/monitoring/agents/default/post-market"]
   .map((path) => `/api/v1/console${path}`);
 

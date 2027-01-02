@@ -168,8 +168,11 @@ describe("native recorded provider and request-cache presentation", () => {
       { ...result, requestCache: { ...result.requestCache, eligibleRequests: 2 } },
       { ...result, cache: { ...result.cache, eligibleRequests: 2 } },
       { ...result, requestReports: [] },
-      { ...result, requestReports: [{ ...result.requestReports![0], model: "https://private.invalid" }] }
+      { ...result, requestReports: [{ ...result.requestReports![0], model: "https://private.invalid" }] },
+      { ...result, requestReports: [{ ...result.requestReports![0], outcome: "later" }] },
+      { ...result, requestReports: [{ ...result.requestReports![0], outcome: "pending" }] }
     ]) expect(renderNativeRunUsage(value)).toContain("identity and request cache-hit rate: unavailable");
+    expect(renderNativeRunUsage({ ...result, completeRequests: 2 })).toContain("malformed usage projection");
   });
 
   it("rejects duplicated request references in a serialized projection even when aggregate counts agree", () => {

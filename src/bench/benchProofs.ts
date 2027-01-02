@@ -65,10 +65,12 @@ function loadJsonIfExists(path: string): unknown | null {
 export function buildBenchProofs(params: {
   workspace: string;
   includeEventKinds: string[];
+  includeEventHashes?: readonly string[];
   maxProofs?: number;
 }): BenchProofBundle {
   const entries = readTransparencyEntries(params.workspace)
-    .filter((entry) => params.includeEventKinds.includes(entry.type))
+    .filter((entry) => params.includeEventKinds.includes(entry.type)
+      && (params.includeEventHashes === undefined || params.includeEventHashes.includes(entry.hash)))
     .sort((a, b) => b.ts - a.ts);
   const limit = Math.max(0, params.maxProofs ?? 30);
   const selected = entries.slice(0, limit);

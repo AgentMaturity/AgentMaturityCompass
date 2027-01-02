@@ -17,6 +17,8 @@ export function renderOrgNodeReportMarkdown(scorecard: OrgScorecard, nodeId: str
   const layerLines = node.layerScores.map((layer) => `- ${layer.layerName}: median=${layer.median.toFixed(3)} trimmed=${layer.trimmedMean.toFixed(3)}`);
   const gapLines = node.topGapQuestions.map((gap) => `- ${gap.questionId}: current ${gap.currentMedian.toFixed(2)} vs target ${gap.targetMedian.toFixed(2)} (gap ${gap.gap.toFixed(2)})`);
   const riskLines = node.topSystemicRisks.map((risk) => `- ${risk.id}: ${risk.score0to100.toFixed(2)}`);
+  const { observedRatio, attestedRatio, selfReportedRatio } = node.evidenceCoverage;
+  const measured = observedRatio + attestedRatio + selfReportedRatio > 0; // no member's run accepted evidence
 
   return [
     heading(`ORG Scorecard — ${node.name} (${node.nodeId})`),
@@ -24,10 +26,10 @@ export function renderOrgNodeReportMarkdown(scorecard: OrgScorecard, nodeId: str
     `- Window: ${new Date(scorecard.window.windowStartTs).toISOString()} .. ${new Date(scorecard.window.windowEndTs).toISOString()}`,
     `- Headline (weighted median): ${node.headline.median.toFixed(3)}`,
     `- Headline (weighted trimmed mean): ${node.headline.trimmedMean.toFixed(3)}`,
-    `- IntegrityIndex: ${node.integrityIndex.toFixed(3)}`,
+    `- IntegrityIndex: ${measured ? node.integrityIndex.toFixed(3) : "not measured"}`,
     `- Trust Label: ${node.trustLabel}`,
     `- Agent count: ${node.countAgentsIncluded}`,
-    `- OBSERVED coverage: ${(node.evidenceCoverage.observedRatio * 100).toFixed(1)}%`,
+    `- OBSERVED coverage: ${measured ? `${(observedRatio * 100).toFixed(1)}%` : "not measured"}`,
     `- Median correlation ratio: ${node.evidenceCoverage.medianCorrelationRatio.toFixed(3)}`,
     "",
     "## Layer Scores",

@@ -1,8 +1,7 @@
 import { pathExists } from "../utils/fs.js";
 import {
-  loadApprovalPolicy,
+  loadApprovalPolicy, loadVerifiedApprovalPolicy,
   approvalPolicyPath,
-  verifyApprovalPolicySignature,
 } from "../approvals/approvalPolicyEngine.js";
 import type { ApprovalPolicy } from "../approvals/approvalPolicySchema.js";
 import {
@@ -62,6 +61,7 @@ export interface ProjectedControl {
   label: string;
   scope: string;
   when: string[];
+  approval?: { required: number; rolesAllowed: string[]; distinctUsers: boolean; ttlMinutes: number };
   requestedAction: ProjectedControlAction;
   effectiveAction: ProjectedControlAction;
   status: ProjectedControlStatus;
@@ -404,12 +404,14 @@ function actionFamily(workspace: string): ControlFamilyProjection {
 
 function approvalFamily(workspace: string): ControlFamilyProjection {
   const configured = pathExists(approvalPolicyPath(workspace));
-  const verification = verifyApprovalPolicySignature(workspace);
+  let verification: { valid: boolean; reason: string | null } = { valid: false, reason: null };
   let policy: ApprovalPolicy | null = null;
   let parseFailed = false;
   if (configured) {
     try {
-      policy = loadApprovalPolicy(workspace);
+      const checked = loadVerifiedApprovalPolicy(workspace);
+      verification = { valid: checked.verdict === "valid", reason: checked.reason };
+      policy = checked.policy ?? loadApprovalPolicy(workspace);
     } catch {
       parseFailed = true;
     }
@@ -452,12 +454,15 @@ function approvalFamily(workspace: string): ControlFamilyProjection {
               `allowed roles: ${rule.rolesAllowed.join(", ")}`,
               rule.requireDistinctUsers ? "distinct users required" : "same user may satisfy the configured quorum",
               `approval expires after ${rule.ttlMinutes} minutes`,
+              ...(rule.ownYesFor?.length ? [`one own yes is enough in a chat for: ${rule.ownYesFor.join(", ")}`] : []),
               ...Object.entries(rule.requireAssurancePacks ?? {})
                 .sort(([left], [right]) => left.localeCompare(right))
                 .map(([packId, requirement]) => `${packId} assurance score at least ${requirement.minScore} with at most ${requirement.maxSucceeded} succeeded attacks`),
             ];
         return {
           controlId: `approval:${actionClass}`,
+          ...(rule && integrity === "trusted" ? { approval: { required: rule.requiredApprovals, rolesAllowed: rule.rolesAllowed,
+            distinctUsers: rule.requireDistinctUsers, ttlMinutes: rule.ttlMinutes } } : {}),
           label: `${ACTION_CLASS_TITLES[actionClass]} approval`,
           scope: `action class ${actionClass}`,
           when,

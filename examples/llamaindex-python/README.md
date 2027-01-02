@@ -1,46 +1,17 @@
-# LlamaIndex Python + AMC
+# LlamaIndex through AMC
 
-A LlamaIndex RAG pipeline that routes all LLM and embedding calls through the AMC Gateway.
+The example looks up fictional notes in memory. You can inspect the model request with its supplied context. The gateway cannot independently confirm how that context was selected.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Creates a vector index from sample documents about AMC
-- Queries the index with natural language questions
-- AMC captures both LLM completion and embedding API calls
+## LlamaIndex
 
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key
-
-## Install
+[Read the program](../llamaindex-python/main.py). The local protocol check recorded one model request and one response.
 
 ```bash
-cd examples/llamaindex-python
-pip install -r requirements.txt
+python3 -m pip install -r "$AMC_EXAMPLES/llamaindex-python/requirements.txt"
+amc adapters configure --agent default --adapter llamaindex-python --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter llamaindex-python -- python3 "$AMC_EXAMPLES/llamaindex-python/main.py"
 ```
 
-## Run with AMC
-
-```bash
-amc up
-amc wrap llamaindex-python -- python main.py
-```
-
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== LlamaIndex RAG Pipeline ===
-Building vector index...
-Querying: 'How does AMC score agents?'
-Response: AMC scores agents based on observed behavior...
-[AMC] All LLM and embedding calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-LlamaIndex's `OpenAI` LLM and `OpenAIEmbedding` clients read `OPENAI_BASE_URL` from the environment. AMC's `llamaindex-python` adapter sets this to the gateway — both completion and embedding calls are captured.
-
-The adapter definition is in `src/adapters/builtins/llamaindexPython.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

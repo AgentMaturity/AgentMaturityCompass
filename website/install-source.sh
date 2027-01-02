@@ -75,7 +75,7 @@ amc_source_install() {
   PATH="$(dirname "$node_found"):$PATH"; export PATH
 
   say ""
-  say "amc_ source install"
+  say "AMC, built from source"
   say "Fetching $repo ($ref)"
   mkdir -p "$prefix/builds"
   work="$prefix/builds/.partial-$$"
@@ -179,7 +179,16 @@ amc_source_install() {
   say ""
   say "AMC $version is installed from commit $commit ($repo)."
   say "It is in $prefix. To remove it, delete that folder and the marked line in your shell profile."
-  say "Next step: open a new terminal (or run: export PATH=\"$prefix/bin:\$PATH\"), go to your project folder and type: amc"
+  if [ -t 1 ] && ( : </dev/tty ) 2>/dev/null; then
+    printf '%s ' 'Start AMC now and chat in this terminal? (Y/n)'
+    if IFS= read -r answer </dev/tty; then
+      case "$answer" in
+        ""|y|Y|yes|Yes|YES) (cd "$HOME" && "$prefix/bin/amc" </dev/tty) || say "To try again, type amc." ;;
+      esac
+    fi
+  else
+    say "Next step: open a new terminal (or run: export PATH=\"$prefix/bin:\$PATH\"), go to your project folder and type: amc"
+  fi
 }
 
 amc_source_install "$@"

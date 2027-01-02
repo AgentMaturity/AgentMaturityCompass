@@ -15,6 +15,9 @@ const LEASED_HOOK_ROUTES: ReadonlyMap<string, LeasedRoute> = new Map<string, Lea
   [SESSION_HOOK_PATH, handleSessionHookHttp],
 ]);
 
+/** Use the dispatch table directly when checking API coverage. */
+export const leasedHookPaths = (): string[] => [...LEASED_HOOK_ROUTES.keys()];
+
 /** The paths this module answers. */
 export const isLeasedHookPath = (pathname: string): boolean => LEASED_HOOK_ROUTES.has(pathname);
 

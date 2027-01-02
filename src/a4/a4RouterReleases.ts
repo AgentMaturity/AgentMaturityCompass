@@ -19,6 +19,7 @@ import { revokedLeaseIdSet } from "../leases/leaseStore.js";
 import { readAndVerifyArtifactFileSignature } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { deploymentBodySchema, deploymentViews, PLAN_PATH, recordDeployment } from "./a4Deploy.js";
+import { deploymentChecks } from "./a4Preflight.js";
 import { verifyBodySchema, verifyDeployment } from "./a4DeployVerify.js";
 import { verifiedA4Digest } from "./a4Evidence.js";
 import { loadA4State } from "./a4Gates.js";
@@ -130,7 +131,7 @@ export async function handleA4ReleaseRoute(route: A4Route, projectId: string, ta
   if (read === null) {
     apiSuccess(route.res, { projectId, releases: views.map((view) => ({ releaseId: view.releaseId, revisionNo: view.revisionNo, version: view.version,
       packageDigest: view.packageDigest, target: (view.deploymentTarget as { kind: string }).kind, previousReleaseId: view.previousReleaseId, baseReleaseId: view.baseReleaseId,
-      leases: view.leases, envelopeValid: view.envelopeValid, createdAt: view.createdAt })), claim: unboundClaim(projectId, "releases", false) });
+      safetyTest: view.safetyTest, leases: view.leases, envelopeValid: view.envelopeValid, createdAt: view.createdAt })), claim: unboundClaim(projectId, "releases", false) });
     return true;
   }
   const view = views.find((candidate) => candidate.releaseId === read[1]);
@@ -209,6 +210,7 @@ function releaseViews(store: A4Store, projectId: string, state: A4ReadinessState
       return null;
     }
   };
+  const { safetyTest } = deploymentChecks(store.workspace, state.project.agent_id);
   return rows.a4_releases.map((row) => {
     const bytes = String(row.surfaces_json);
     const envelope = JSON.parse(String(row.envelope_json ?? "null")) as SignedDigest | null;
@@ -239,6 +241,7 @@ function releaseViews(store: A4Store, projectId: string, state: A4ReadinessState
       ? (link.body.record as { transparency?: { releaseId?: unknown; reason?: unknown } } | undefined)?.transparency : undefined)
       .find((candidate) => candidate?.releaseId === record.releaseId);
     return { ...record, transparencyEntryId: entryId,
+      safetyTest: safetyTest && safetyTest.runEndTs >= Date.parse(record.createdAt) ? safetyTest : null,
       transparency: { reason: entryId !== null ? null : entries === null ? "TRANSPARENCY_LOG_UNREADABLE"
         : recorded === undefined ? "TRANSPARENCY_PENDING: the release effect has not finished" : typeof recorded.reason === "string" ? recorded.reason : "TRANSPARENCY_NOT_APPENDED" },
       envelopeValid: envelope !== null && envelope.digestSha256 === sha256Hex(bytes)

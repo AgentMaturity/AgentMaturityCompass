@@ -24,15 +24,17 @@ Each requirement runs through the catalog evidence evaluator (`evaluateControl`,
 Per requirement:
 - `requires_evidence_event`: sufficient on control-bound runtime evidence; otherwise not evaluated. Admitted allow and deny records for one tool call id are `contradictory`, and a requirement met only by self-reported records never passes.
 - `requires_assurance_pack`: reads only sealed assurance reports that verify against the workspace auditor key, whose run passed its own ledger integrity check (`status: VALID`, `verificationPassed: true`) and that measured something; a hand-written, unsealed or integrity-failed report is not evaluated (`untrusted`). A pack whose scenarios were all inconclusive is not evaluated, and so is a passing pack with any inconclusive scenario (a partial measurement cannot pass). A sealed run below `minScore` or above `maxSucceeded` fails.
-- `requires_no_audit`: a denied audit type from the agent or the `system` session fails. With no AMC runtime activity for the agent in the window it is not evaluated: absence of violations proves nothing. A denied audit type that was not admitted (an import, for example) still blocks a pass.
+- `requires_no_audit`: a denied audit type from the agent or the `system` session fails, and so does a policy finding that a diagnostic run read from the agent's own signed rows. With no AMC runtime activity for the agent in the window it is not evaluated: absence of violations proves nothing. A denied audit type that was not admitted (an import, for example) still blocks a pass.
 
 Per category: any failed requirement fails it (`MISSING`); a pass needs every requirement to pass; otherwise it is `NOT_EVALUATED`. Its claim kind is the weakest of its requirements', and its evidence the worst. Missing or invalid map signatures make every category `NOT_EVALUATED` with evidence `untrusted`.
 
-Applicability: no compiled plan records yet whether a control applies to this deployment (P1-10), so applicability is `unresolved` and a category with sufficient evidence is still `NOT_EVALUATED`. Only a failure is evaluated until then.
+**No category can pass in this version.** The report does not read a compiled plan, so it does not know which controls apply to you: applicability is always `unresolved`, and a category with complete evidence is still `NOT_EVALUATED`. A failure is still shown as a failure. Compiling or activating a plan does not change this report.
+
+**A violation is the same in the report and in the export.** `amc run` reads the recorded text of an agent and writes a `POLICY_VIOLATION` finding when it matches a policy pattern. The finding names no agent; the signed rows it was read from do. The report, the validation package and the GRC export attribute it through those rows, by one rule. Until 23 December 2026 the export counted such a finding and the report did not, so a category that names `POLICY_VIOLATION` (SOC 2 Privacy, GDPR Art. 5 purpose limitation and others) can now read `MISSING` where it read `NOT_EVALUATED` before. Saved reports are not changed.
 
 Coverage: only an observed or independently reviewed pass earns credit (a self-reported pass counts as not evaluated); `PARTIAL` and `UNKNOWN` earn nothing, and `NOT_EVALUATED` earns 0 and stays in the denominator. `coverage.score` is `null` when no category was evaluated, and the CLI prints `Coverage: not evaluated (0 of N categories passed or failed)`. A report is evidence of conformity, not a certification.
 
-## Built-in Framework Families
+## Examples of built-in framework families
 - `SOC2` (Trust Services categories)
 - `NIST_AI_RMF` (Govern/Map/Measure/Manage)
 - `ISO_27001` (high-level control families)
@@ -50,5 +52,31 @@ AMC intentionally avoids legal-claim language and does not infer unseen controls
 - `amc compliance fleet --framework SOC2 --window 30d --out .amc/reports/fleet-compliance.json`
 - `amc compliance diff <reportA.json> <reportB.json>`
 
-## Console
-Use `/console/compliance` to view per-agent and fleet coverage with trust-tier breakdown.
+## Review evidence in Studio
+
+1. Open **Compliance** in Studio. Choose your framework, a station and a time period. Select **All stations** for the full set of mapped checks.
+2. Select **Show evidence**. Confirm that the report names the agent and framework you chose. The workspace comparison uses the same filters and cutoff time.
+3. Open a check for the reason, evidence references and what to collect next. A gap means a measured check failed. **Needs evidence** means AMC could not assess it. **No score yet** means no check was evaluated.
+4. If there are no mapped checks, broaden the filter. An empty list says nothing about your obligations. Ask a qualified reviewer which instruments apply to the task and jurisdiction.
+
+Station tags group checks for navigation. They do not decide legal applicability. Mappings remain experimental. A verified signature protects the record and identifies its signer. The signer and a reviewer can still be wrong.
+
+## Reporting API
+
+The Studio read routes accept one value per filter. Get the available names and station IDs from `GET /compliance/verify`. Try `GET /compliance/report?framework=HIPAA&station=health&window=14d&agentId=default`. Omit the station to include every mapped check. When the window is omitted, the report defaults to 14 days and the fleet route defaults to 30 days. Omit the framework to use SOC 2. AMC refuses unknown names. To compare the fleet, pass the same framework, station and window to `GET /compliance/fleet` and copy the report’s `windowEndTs` into the query. Its value is the last included millisecond. Studio hides a comparison if either end of the period differs.
+
+The event percentages cover this agent across all stations and frameworks in the period. The self-reported tier includes records that lack a verified chain. It does not identify who wrote a record.
+
+Send options for report, fleet and comparison requests in the JSON body. A query string with options is rejected. For a new file, send `POST /api/v1/compliance/report` with a relative workspace path. Pick a fresh name for each report.
+
+```json
+{
+  "framework": "HIPAA",
+  "station": "health",
+  "agentId": "default",
+  "window": "14d",
+  "outFile": "out/health-review.json"
+}
+```
+
+Use `.md` for Markdown or `.json` for JSON. The API cannot replace an existing file. The comparison endpoint accepts two regular, unlinked JSON report files inside the workspace, each at most 16 MiB. Protected workspace folders stay private.

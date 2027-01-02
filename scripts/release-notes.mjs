@@ -25,7 +25,7 @@ export function readChangesets(root) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(readFileSync(join(dir, file), "utf8"));
     const level = match && new RegExp(`["']?${PACKAGE}["']?\\s*:\\s*["']?(major|minor|patch)\\b`).exec(match[1])?.[1];
     if (!level) throw new Error(`.changeset/${file} names no ${PACKAGE} bump in its front matter`);
-    return { slug: file.slice(0, -3), level, body: match[2].trim() };
+    return { slug: file.slice(0, -3), level, body: match[2].replace(/^freeze-exception:.*$/gm, "").trim() };
   });
 }
 
@@ -68,7 +68,7 @@ export function summaryOf(body, max) {
 export function renderBlocks(changesets) {
   const list = (level, max) => {
     const lines = changesets.filter((changeset) => changeset.level === level)
-      .map((changeset) => `- ${summaryOf(changeset.body, max)} (\`${changeset.slug}\`)`);
+      .map((changeset) => `- ${summaryOf(changeset.body, max)} <!-- (\`${changeset.slug}\`) -->`);
     return lines.length ? lines.join("\n") : "- None.";
   };
   const count = (level) => changesets.filter((changeset) => changeset.level === level).length;
@@ -164,6 +164,9 @@ export function generateReleaseNotes(root, version, changesets = readChangesets(
   const before = exists ? readFileSync(path, "utf8") : "";
   const after = applyBlocks(before || trainNotes(version, changesets), renderBlocks(changesets));
   const problems = [
+    ...changesets.filter(({ level, body }) => level !== "major" &&
+      /(?:^[ \t]*(?:[-*+][ \t]+)?|[.!?]\s+)(?:this is a breaking change\b|breaking(?: change)?:)/im.test(body))
+      .map(({ slug }) => `changeset \`${slug}\` declares a breaking change and needs a major bump with migration steps`),
     ...uncoveredBreaking(after, changesets).map((slug) => `breaking changeset \`${slug}\` is not cited in the Migration section`),
     ...findTruthClaims(relative, after).map((claim) => `line ${claim.line}: banned claim word "${claim.match}": ${claim.context}`),
     ...pageLineProblems(root, changesets)

@@ -8,6 +8,7 @@ import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
 import type { EpisodeRecord } from "../lifecycle/episodeRecord.js";
 import type { DiagnosticReport } from "../types.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
 import { failingStepOf, mastLabelFor, type MastLabel } from "./mastLabels.js";
 
@@ -352,7 +353,7 @@ function traceFailureIndexesDir(workspace: string, agentId?: string): string {
 }
 
 function traceFailureIndexPath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(traceFailureIndexesDir(workspace, agentId), `${runId}.json`);
+  return containedPath(traceFailureIndexesDir(workspace, agentId), "the trace failure indexes folder", `${runId}.json`);
 }
 
 export function buildTraceFailureIndex(input: BuildTraceFailureIndexInput): TraceFailureIndex {

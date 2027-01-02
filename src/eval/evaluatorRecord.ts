@@ -17,6 +17,7 @@ import type { HarnessRecord } from "../harness/harnessRecord.js";
 import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { resultInputsDigest, type SuiteInputs } from "./suiteLoader.js";
 import { appendSealedEvalAudit, sealedSessionIds } from "./evalAudit.js";
 import type { AttemptAnswer, AttemptInputs } from "./attemptFacts.js";
 import type { AttemptClaim } from "./completionClaim.js";
@@ -93,7 +94,7 @@ export function recordEvaluation(workspace: string, runId: string, suiteSha256: 
   return section;
 }
 
-interface ResultsView {
+interface ResultsView extends SuiteInputs {
   readonly runId?: unknown;
   readonly evaluator?: EvaluatorSection;
   readonly tasks?: ReadonlyArray<{ readonly taskId: string; readonly attempts: ReadonlyArray<Record<string, unknown>> }>;
@@ -137,6 +138,9 @@ export function verifyEvaluatedResults(workspace: string, resultsJson: string): 
   const recorded = audits.find(({ row, meta }) => row.session_id === runSession && meta.auditType === "EVAL_SUITE_RUN" && meta.resultsSha256 === sha256Hex(resultsJson));
   if (recorded === undefined) problems.push("results-not-recorded");
   else if (!sealed.has(runSession)) problems.push("run-session-not-sealed");
+  if (recorded?.meta.inputsSha256 !== undefined && (!results.tasks || !results.fixtures || !results.graderFixtures ||
+      recorded.meta.inputsSha256 !== resultInputsDigest(results)))
+    problems.push("suite-inputs-mismatch");
   if (results.evaluator === undefined) return { ok: problems.length === 0, legacy: true, problems };
   const section = results.evaluator;
   if (!section.sessionId.startsWith(SESSION_PREFIX) || !sealed.has(section.sessionId)) problems.push("evaluator-session-not-sealed");

@@ -147,6 +147,12 @@ export interface SessionEventStore {
    */
   sealSession(sessionId: string): SessionStoreSeal;
 
+  /**
+   * What `work` writes reaches readers in one commit, or not at all. A session's last event and its seal belong
+   * together: a reader that met one without the other would refuse the whole history. Absent on a backend without such a commit.
+   */
+  together?<T>(work: () => T): T;
+
   /** Release the backend's resources. Further calls throw. */
   close(): void;
 }

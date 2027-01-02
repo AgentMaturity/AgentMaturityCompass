@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { createCloseFence } from "../src/gateway/gatewayClose.js";
 import { startGateway } from "../src/gateway/server.js";
+import { configureCircuitBreaker, getCircuitBreakerPolicy } from "../src/ops/circuitBreaker.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { lockVault } from "../src/vault/vault.js";
@@ -215,4 +216,32 @@ test("close() ends an open CONNECT tunnel within the bound and records it before
     const session = ledger.getAllSessions().find((row) => row.session_id === gateway.gatewaySessionId)!;
     expect(session.session_final_event_hash).toBe(rows.at(-1)!.hash);
   } finally { ledger.close(); }
+});
+
+test("the circuit deadline cancels the outstanding request before an idle socket timeout", { timeout: 60_000 }, async () => {
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-gateway-deadline");
+  vi.stubEnv("AMC_GATEWAY_UPSTREAM_TIMEOUT_MS", "30000");
+  const root = mkdtempSync(join(tmpdir(), "amc-gateway-deadline-"));
+  cleanups.push(() => { lockVault(root); rmSync(root, { recursive: true, force: true }); });
+  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
+  const previous = getCircuitBreakerPolicy();
+  cleanups.push(() => { configureCircuitBreaker(previous); });
+  configureCircuitBreaker({ ...previous, globalTimeoutMs: 750 });
+  let calls = 0;
+  let aborted = false;
+  const upstream = createServer((req, res) => {
+    calls++;
+    req.resume();
+    res.once("close", () => { aborted = !res.writableEnded; });
+  });
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>(resolve => { upstream.closeAllConnections(); upstream.close(() => resolve()); }));
+  initGatewayConfig(root, gatewayConfig((upstream.address() as { port: number }).port));
+  const gateway = await startGateway({ workspace: root, logger: { log() {}, error() {} } });
+  cleanups.push(() => gateway.close());
+  const lease = issueLeaseForCli({ workspace: root, agentId: "default", ttl: "60m", scopes: "gateway:llm", routes: "/test",
+    models: "m", rpm: 100, tpm: 100000, maxCostUsdPerDay: null }).token;
+  expect(await post(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, lease)).toBe(504);
+  await vi.waitFor(() => expect(aborted).toBe(true), { timeout: 1500 });
+  expect(calls).toBe(1);
 });

@@ -1,8 +1,14 @@
 /* AMC Service Worker — fresh release shells online, offline fallback for cached assets */
-const CACHE_NAME = 'amc-v12';
+const CACHE_NAME = 'amc-v13';
 const STATIC_ASSETS = [
   'style.css',
-  'particles.js',
+  'look/site.css',
+  'look/theme.js',
+  'look/site.js',
+  'look/base.css',
+  'look/tokens.css',
+  'look/outside.css',
+  'look/light.js',
   'i18n.js',
   'manifest.json',
   'favicon.ico',

@@ -15,7 +15,7 @@ import { NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE, nativeCs
 import { writeControlError, writeControlJson } from "../src/utils/controlHttpResponses.js";
 import { initWorkspace } from "../src/workspace.js";
 import { createHostUser, createWorkspaceRecord, grantMembership, initHostDb, revokeMembershipRole } from "../src/workspaces/hostDb.js";
-import { issueHostSessionToken } from "../src/workspaces/hostAuth.js";
+import { issueTrackedHostSession } from "../src/workspaces/hostSessionLink.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import { landedText } from "./helpers/landedSource.js";
@@ -85,8 +85,8 @@ beforeAll(async () => {
   member = createHostUser({ hostDir, username: "http-member", password: "owned-member-fixture", isHostAdmin: false });
   const outsider = createHostUser({ hostDir, username: "http-outsider", password: "owned-outsider-fixture", isHostAdmin: false });
   grantMembership({ hostDir, username: member.username, workspaceId: "alpha", role: "OPERATOR" });
-  memberCookie = "amc_host_session=" + issueHostSessionToken({ hostDir, userId: member.userId, username: member.username, isHostAdmin: false }).token;
-  outsiderCookie = "amc_host_session=" + issueHostSessionToken({ hostDir, userId: outsider.userId, username: outsider.username, isHostAdmin: false }).token;
+  memberCookie = "amc_host_session=" + issueTrackedHostSession({ hostDir, userId: member.userId, username: member.username, isHostAdmin: false }).token;
+  outsiderCookie = "amc_host_session=" + issueTrackedHostSession({ hostDir, userId: outsider.userId, username: outsider.username, isHostAdmin: false }).token;
   const session = createTrackedSession({ workspace, userId: member.userId, username: member.username, roles: ["OPERATOR"], ttlMs: 30 * 60_000, authSource: "WORKSPACE_ROUTER" });
   workspaceCookie = "amc_session=" + session.token;
   nativeProof = nativeCsrfTokenForSession(session.payload);
@@ -166,11 +166,9 @@ const bridgeCases: Array<[string, string, string, string, number, () => Record<s
   ["unknown public path", "/outside", "GET", "", 404, () => ({})],
   ["unknown bridge path", "/bridge/unknown", "POST", "{}", 404, () => ({})],
   ["method refusal before body parsing", "/bridge/lease/verify", "GET", "{", 405, () => ({})],
-  ["invalid JSON", "/bridge/lease/verify", "POST", "{", 400, () => ({})],
   ["null token body", "/bridge/lease/verify", "POST", "null", 400, () => ({})],
   ["wrong token type", "/bridge/lease/verify", "POST", '{"token":42}', 400, () => ({})],
   ["body limit", "/bridge/lease/verify", "POST", " ".repeat(4097), 413, () => ({})],
-  ["invalid signature", "/bridge/lease/verify", "POST", '{"token":"invalid.invalid"}', 401, () => ({})],
   ["authentication before invalid hook body", "/bridge/hooks/control/v1", "POST", "{", 401, () => ({ "x-amc-hook-provider": "claude-code" })],
   ["provider header before authentication", "/bridge/hooks/control/v1", "POST", "{", 400, () => ({})],
   ["scope refusal", "/bridge/hooks/control/v1", "POST", "{}", 403, () => ({ "x-amc-hook-provider": "claude-code", "x-amc-lease": ordinaryLease })],
@@ -182,6 +180,16 @@ const bridgeCases: Array<[string, string, string, string, number, () => Record<s
 describe("actual public bridge HTTP parity", () => {
   it.each(bridgeCases)("%s", async (_name, path, method, body, status, headers) => {
     expect((await parity(bridgeUrls, path, method, body, headers())).status).toBe(status);
+  });
+  it.each([
+    ["{", 400, { error: "invalid lease request" }],
+    ['{"token":"invalid.invalid"}', 401, { ok: false, valid: false, error: "invalid lease" }]
+  ] as const)("keeps lease error status but removes parser details for %s", async (raw, status, safe) => {
+    const path = "/bridge/lease/verify";
+    const before = await wire(bridgeUrls[0]!, path, "POST", raw, {});
+    const after = await wire(bridgeUrls[1]!, path, "POST", raw, {});
+    expect(before.status).toBe(status);
+    expect(after).toMatchObject({ status, body: JSON.stringify(safe) });
   });
   it("keeps health bytes with the same measured application clock input", async () => {
     expect((await parity(bridgeUrls, "/bridge/health")).status).toBe(200);
@@ -207,13 +215,17 @@ const routerCases: Array<[string, string, string, string, number, () => Record<s
   ["login JSON parse error", "/host/api/login", "POST", "{", 400, () => ({})],
   ["login body limit", "/host/api/login", "POST", " ".repeat(257), 413, () => ({})],
   ["native authentication", "/w/alpha/api/v1/native-tasks", "POST", "{", 401, () => ({})],
-  ["invalid workspace native error", "/w/x/readyz", "GET", "", 500, () => ({})],
   ["default alias query redirect", "/api/status?agentId=default", "GET", "", 307, () => ({})],
   ["not found", "/unmatched", "GET", "", 404, () => ({})]
 ];
 describe("actual public workspace router HTTP parity", () => {
   it.each(routerCases)("%s", async (_name, path, method, body, status, headers) => {
     expect((await parity(routerUrls, path, method, body, headers())).status).toBe(status);
+  });
+  it("a workspace id of the wrong form gets a sentence, where the frozen router only failed", async () => {
+    expect((await wire(routerUrls[0]!, "/w/x/readyz", "GET", "", {})).status).toBe(500);
+    const current = await wire(routerUrls[1]!, "/w/x/readyz", "GET", "", {});
+    expect(current.status).toBe(400); expect(current.body).toContain("That is not a workspace id.");
   });
   it("tenant membership refusal remains independent of response sharing", async () => {
     const result = await parity(routerUrls, "/w/beta/console", "GET", "", { cookie: memberCookie });
@@ -227,17 +239,30 @@ describe("actual public workspace router HTTP parity", () => {
     const result = await parity(routerUrls, "/w/alpha/api/v1/native-tasks", "POST", "{", { cookie: workspaceCookie, origin: "https://attacker.invalid" });
     expect(result.status).toBe(403); expect(JSON.parse(result.body).code).toBe("NATIVE_ORIGIN_DENIED");
   });
-  it("passes an authenticated native read through both full routers", async () => {
-    const result = await parity(routerUrls, "/w/alpha/api/v1/native-tasks/options?agentId=default", "GET", "", { cookie: workspaceCookie });
+  // The frozen host has no router secret. Since host isolation it can no longer launch
+  // a standalone inner Studio. Compare the two different contracts here and preserve
+  // exact parity everywhere above that boundary, including all pre-proxy refusals.
+  const throughHost = async (path: string, method: string, body: string, headers: Record<string, string>) => {
+    const archived = await wire(routerUrls[0]!, path, method, body, headers);
+    expect(archived).toMatchObject({ status: 500, body: '{"error":"internal server error"}',
+      headers: { "content-type": "application/json" } });
+    const current = await wire(routerUrls[1]!, path, method, body, headers);
+    expect(current.headers).toMatchObject({ "content-type": "application/json", "x-request-id": "<request-id>" });
+    return current;
+  };
+  it("passes an authenticated native read only through the hosting router", async () => {
+    const result = await throughHost("/w/alpha/api/v1/native-tasks/options?agentId=default", "GET", "", { cookie: workspaceCookie });
     expect(result.status).toBe(200);
+    expect(JSON.parse(result.body)).toMatchObject({ ok: true, data: { agentId: "default", demo: false, providers: expect.any(Array) } });
   });
   it("preserves native invalid JSON after actual signed human browser admission", async () => {
-    const responses = [];
-    for (const url of routerUrls) responses.push(await wire(url, "/w/alpha/api/v1/native-tasks", "POST", "{", {
+    const result = await throughHost("/w/alpha/api/v1/native-tasks", "POST", "{", {
       cookie: workspaceCookie, origin: browserOrigin, host: new URL(browserOrigin).host, [NATIVE_CSRF_HEADER]: nativeProof, [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE
-    }));
-    expect(responses[1]).toEqual(responses[0]); expect(responses[1].status).toBe(400);
+    });
+    expect(result.headers).toMatchObject({ "access-control-allow-origin": browserOrigin, "access-control-allow-credentials": "true" });
+    expect(result).toMatchObject({ status: 400, body: '{"ok":false,"error":"Native request body must be JSON.","code":"NATIVE_INPUT_INVALID"}' });
   });
+
   it("refuses a tracked session after its real host membership is revoked", async () => {
     revokeMembershipRole({ hostDir, username: member.username, workspaceId: "alpha", role: "OPERATOR" });
     const result = await parity(routerUrls, "/w/alpha/api/status", "GET", "", { cookie: workspaceCookie });

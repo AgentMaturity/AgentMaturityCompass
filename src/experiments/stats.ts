@@ -1,4 +1,5 @@
-function seeded(seed: number): () => number {
+/** xorshift32 over the seed, values in [0, 1); scripts/gen-bench-sets.mts draws the AMC-Bench task sets with it. */
+export function seeded(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s ^= s << 13;

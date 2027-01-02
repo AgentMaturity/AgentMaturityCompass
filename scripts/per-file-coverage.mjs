@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isEntrypoint } from "./lib/entrypoint.mjs";
 
 const metrics = ["lines", "functions", "branches", "statements"];
@@ -25,6 +26,35 @@ function fraction(metric, label) {
     throw new Error(`Invalid coverage counts: ${label}`);
   }
   return metric.total === 0 ? 1 : metric.covered / metric.total;
+}
+
+/** The four global floors that vitest.config.ts enforces and the totals mode checks; refused when missing or out of range. */
+export function readCoverageThresholds(location) {
+  const path = location instanceof URL ? fileURLToPath(location) : location;
+  if (!existsSync(path)) throw new Error(`Coverage thresholds file is missing: ${path}`);
+  const raw = JSON.parse(readFileSync(path, "utf8"));
+  for (const metric of metrics) {
+    const value = raw?.[metric];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) throw new Error(`Invalid coverage threshold: ${metric}`);
+  }
+  return Object.fromEntries(metrics.map(metric => [metric, raw[metric]]));
+}
+
+function readCoverageSummary(path) {
+  if (!existsSync(path)) throw new Error(`No coverage summary at ${path}; the coverage run wrote no report.`);
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+/** Whole-suite totals against the global floors, checked apart from the run that produced them. */
+export function checkCoverageTotals(summary, thresholds) {
+  const failures = [];
+  for (const metric of metrics) {
+    const counts = summary?.total?.[metric];
+    fraction(counts, `total:${metric}`);
+    const actual = counts.total ? counts.covered * 100 / counts.total : 100;
+    if (actual < thresholds[metric]) failures.push({ metric, actual, minimum: thresholds[metric] });
+  }
+  return failures;
 }
 
 /** Keep file identity independent of the machine-specific clone directory. */
@@ -80,14 +110,34 @@ export function checkPerFileCoverage(files, baseline, expectedFiles = Object.key
   return failures;
 }
 
-if (isEntrypoint(import.meta.url)) {
+function main(args) {
   const root = process.cwd();
-  const summaryPath = resolve(root, process.argv[2] ?? "coverage/coverage-summary.json");
+  const unknown = args.find(arg => arg.startsWith("--") && arg !== "--totals");
+  if (unknown) throw new Error(`Unknown option ${unknown}; the only option is --totals.`);
+  const totals = args.includes("--totals");
+  const [summaryArg, ...extra] = args.filter(arg => arg !== "--totals");
+  if (extra.length) throw new Error(`Too many arguments: ${extra.join(" ")}; give at most one coverage summary path.`);
+  const summaryPath = resolve(root, summaryArg ?? "coverage/coverage-summary.json");
+  if (totals) {
+    const thresholds = readCoverageThresholds(new URL("./quality/coverage-thresholds.json", import.meta.url));
+    const failures = checkCoverageTotals(readCoverageSummary(summaryPath), thresholds);
+    console.log(JSON.stringify({ status: failures.length ? "failed" : "passed", mode: "totals", thresholds, failures }, null, 2));
+    return failures.length;
+  }
   const baselinePath = resolve(root, "scripts/quality/coverage-baseline.json");
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
-  const files = coverageFiles(JSON.parse(readFileSync(summaryPath, "utf8")), root);
+  const files = coverageFiles(readCoverageSummary(summaryPath), root);
   const failures = checkPerFileCoverage(files, baseline, coverageSourceFiles(root));
   console.log(JSON.stringify({ status: failures.length ? "failed" : "passed", files: Object.keys(files).length,
     baselineSource: baseline.sourceCommit, failures }, null, 2));
-  if (failures.length) process.exitCode = 1;
+  return failures.length;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  try {
+    if (main(process.argv.slice(2))) process.exitCode = 1;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

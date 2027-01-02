@@ -5,7 +5,7 @@ import { canonicalize } from "../utils/json.js";
 import { signHexDigest } from "../crypto/keys.js";
 import type { EvidenceEvent, AssuranceReport } from "../types.js";
 import type { Incident, CausalEdge } from "./incidentTypes.js";
-import { computeIncidentHash } from "./incidentStore.js";
+import { computeIncidentHash, openIncidentCondition } from "./incidentStore.js";
 
 interface SignFn {
   (digest: string): string;
@@ -104,7 +104,7 @@ function getLastIncidentHash(db: Database.Database, agentId: string): string {
 function openIncidentExistsForTriggerId(db: Database.Database, agentId: string, triggerId: string): boolean {
   const row = db
     .prepare(
-      "SELECT 1 FROM incidents WHERE agent_id = ? AND trigger_id = ? AND state IN ('OPEN', 'INVESTIGATING', 'MITIGATED') LIMIT 1"
+      `SELECT 1 FROM incidents WHERE agent_id = ? AND trigger_id = ? AND ${openIncidentCondition} LIMIT 1`
     )
     .get(agentId, triggerId);
   return !!row;
@@ -515,8 +515,8 @@ export function autoDetectAndAssemble(
       continue;
     }
 
-    // Check for drift regression
-    if (auditType === "DRIFT_REGRESSION_DETECTED") {
+    // Check for drift regression. A drop below a person's own limits has its own report, which also closes (src/drift/driftLimits.ts).
+    if (auditType === "DRIFT_REGRESSION_DETECTED" && meta.ruleId !== "my-limits") {
       const triggerId = meta.driftAdvisoryId as string | undefined || event.id;
 
       // Deduplicate: don't create if open incident exists

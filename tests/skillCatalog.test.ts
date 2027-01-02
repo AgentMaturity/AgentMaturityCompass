@@ -51,6 +51,17 @@ describe("skills are discovered and described", () => {
     expect(catalog.skills[0]?.body.trim()).toBe("Do the linting.");
   });
 
+  it("takes a missing name from the directory and a missing description from the first line", () => {
+    const root = layer({ minutes: "---\nlicense: MIT\n---\n\n# Write the minutes\n\nList who decided what.\n", "no text": "---\nlicense: MIT\n---\nBody.\n",
+      bare: "---\nname: bare\n---\n" });
+
+    const catalog = buildSkillCatalog([root]);
+
+    expect(catalog.skills.map((s) => [s.name, s.description])).toEqual([["minutes", "Write the minutes"]]);
+    expect(catalog.problems.map((p) => [p.name, p.reason])).toEqual([["bare", "it has no description and no text"],
+      ["no text", "skill name must be a slash-command name of at most 128 characters"]]);
+  });
+
   it("skips a directory with no SKILL.md rather than inventing one", () => {
     const root = layer({ lint: skill("lint", "d", "b") });
     mkdirSync(join(root, "not-a-skill"), { recursive: true });

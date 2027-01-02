@@ -10,7 +10,7 @@ import {
   updateCorrectionVerification,
 } from "../src/corrections/correctionStore.js";
 import { insertClaim } from "../src/claims/claimStore.js";
-import { sweepStaleClaims } from "../src/claims/claimExpiry.js";
+import { sweepStaleClaims } from "../src/claims/sqliteClaimExpiry.js";
 import type { Claim } from "../src/claims/claimTypes.js";
 import type { CorrectionEvent } from "../src/corrections/correctionTypes.js";
 

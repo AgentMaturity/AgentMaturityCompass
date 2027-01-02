@@ -130,7 +130,8 @@ describe("signed native chat composition admission", () => {
     const root = workspace();
     savePresets(root, [reviewer({ delegate: { enabled: true, provider: "in-process", scope: ["READ_ONLY"], maxDepth: 2, stopConditions: ["max-turns:3"] } })]);
     const profile = resolveNativeChatProfile({ workspace: root, preset: "reviewer", delegate: false, tools: "none" });
-    expect(profile.effectiveOptions).toMatchObject({ delegate: false, tools: "none", approveTools: "READ_ONLY" });
+    expect(profile.effectiveOptions).toMatchObject({ delegate: false, tools: "none", approveTools: "READ_ONLY", helpers: "none" });
+    expect(resolveNativeChatProfile({ workspace: root, preset: "reviewer" }).effectiveOptions).toMatchObject({ delegate: true, helpers: "none" });
     expect(profile.effectiveOptions.delegateStop).toBeUndefined();
     expect(profile.effectiveOptions.delegateScope).toBeUndefined();
     expect(profile.effectiveOptions.maxDelegationDepth).toBeUndefined();

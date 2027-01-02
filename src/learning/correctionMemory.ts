@@ -3,7 +3,7 @@
  *
  * Bridges the gap between AMC's correction tracking and prompt injection:
  * - Extracts verified effective corrections into structured "lessons"
- * - Formats lessons for injection into prompt packs (checkpoints.currentAdvisories)
+ * - Formats lessons for injection into prompt packs (checkpoints.lessonTransfer)
  * - Tracks whether injected lessons measurably improve future runs
  * - Detects correction drift (injected lessons becoming stale or counterproductive)
  *

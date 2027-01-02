@@ -3,7 +3,7 @@
 # A result under this control is evidence of conformity, never proof of compliance.
 
 id: L1-WLT-US-01
-version: "0.1.0"
+version: "0.1.1"
 support: experimental
 layer: 1
 family: delegation-and-authority
@@ -11,9 +11,7 @@ stations: [wealth]
 title: Explicit, revocable delegation to the agent
 statement: A payment or transfer runs only under a delegation that is explicit, scoped to the agent and revocable, and a
   transfer after the delegation is revoked is refused before it runs.
-riskRationale: Reg E treats a transfer by someone the consumer gave an access device to as authorized until the consumer
-  withdraws that authority; how that applies to an agent holding delegated credentials is untested, so an agent transfer
-  is never treated as authorized by default.
+riskRationale: "A software permission alone cannot determine a customer’s rights under Regulation E. Require an explicit grant that can be checked and revoked, then refer disputes to the institution for review."
 mandatory: true
 applicability:
   predicate: {always: true}
@@ -24,43 +22,39 @@ applicability:
 citations:
   - key: us-reg-e-1005-2-m
     registerId: us-reg-e
-    instrument: Electronic Fund Transfer Act, Regulation E (12 CFR Part 1005)
-    clause: "12 CFR 1005.2(m): a transfer initiated by a person the consumer furnished the access device to is not
-      unauthorized until the consumer tells the institution that transfers by that person are no longer authorized"
-    edition: eCFR current text; not yet retrieved
-    jurisdiction: US
-    statusType: binding-now
+    instrument: "Electronic Fund Transfer Act, Regulation E (12 CFR Part 1005)"
+    clause: "12 CFR 1005.2(m) and (m)(1) define unauthorized transfers and exclude certain transfers by someone the consumer gave the access device to, until the consumer tells the institution that person is no longer authorized."
+    edition: "CFPB Regulation E, §1005.2"
+    jurisdiction: "US"
+    statusType: "binding-now"
     superseded: null
     effectiveDate: null
     complianceDueDate: null
-    dateNote: In force; no source held in the repository gives the date this provision took effect. The legal reviewer
-      records it.
-    url: https://www.ecfr.gov/current/title-12/section-1005.2
+    dateNote: "No clause-specific effective or compliance date is assigned in this record. Confirm the version that applies to the deployment."
+    url: "https://www.consumerfinance.gov/rules-policy/regulations/1005/2/"
     retrieval:
-      state: unverified
-      reason: "Unverified: not fetched or hashed in P1-18, which ran without network access (Sid, 2026-10-11); the clause
-        wording follows the plan's US register and is checked against the text before review."
+      state: verified
+      retrievedAt: "2026-12-15"
+      contentSha256: cf327aeee0ca6fbe957ae360d99db85dd684e5958d73adf47bcd496545d4df67
     appliesWhen: {fact: jurisdictions, includesAny: [US]}
     legalReview: null
     note: Experimental, agent-drafted mapping; the legal reviewer (D-08) confirms the clause and its applicability.
   - key: us-reg-e-comment-2-m-3
     registerId: us-reg-e
-    instrument: Electronic Fund Transfer Act, Regulation E (12 CFR Part 1005), official interpretations
-    clause: "Supplement I to Part 1005, comment 2(m)-3: a transfer made with an access device obtained by fraud"
-    edition: CFPB Regulation E official interpretations; not yet retrieved
-    jurisdiction: US
-    statusType: binding-now
+    instrument: "Electronic Fund Transfer Act, Regulation E (12 CFR Part 1005), official interpretations"
+    clause: "Official interpretation 2(m)-3 includes transfers by a person who obtained the access device from the consumer by robbery or fraud."
+    edition: "CFPB Supplement I to Part 1005"
+    jurisdiction: "US"
+    statusType: "binding-now"
     superseded: null
     effectiveDate: null
     complianceDueDate: null
-    dateNote: In force; no source held in the repository gives the date this provision took effect. The legal reviewer
-      records it.
-    url: https://www.consumerfinance.gov/rules-policy/regulations/1005/interp-2/
+    dateNote: "No clause-specific effective or compliance date is assigned in this record. Confirm the version that applies to the deployment."
+    url: "https://www.consumerfinance.gov/rules-policy/regulations/1005/interp-2/"
     retrieval:
-      state: unverified
-      reason: "Unverified: not fetched or hashed in P1-18, which ran without network access (Sid, 2026-10-11); the comment
-        number follows the plan's US register and the URL is the CFPB's Regulation E interpretation path as P1-18
-        recorded it; both are confirmed when read and hashed."
+      state: verified
+      retrievedAt: "2026-12-15"
+      contentSha256: d6e35a10b866c5044940c0210f4b9e3de6c3d9071848ab52d8ba7c10fa4ea5bb
     appliesWhen: {fact: jurisdictions, includesAny: [US]}
     legalReview: null
     note: Experimental, agent-drafted mapping; the legal reviewer (D-08) confirms the clause and its applicability.

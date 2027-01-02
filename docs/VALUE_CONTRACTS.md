@@ -2,12 +2,9 @@
 
 Value contracts define what "value" means for a scope and how AMC scores it deterministically.
 
-Location:
+The workspace uses `.amc/value/contracts/workspace.yaml`. Agents use `.amc/value/contracts/agents/<agentId>.yaml` and need their own contract. A node can add a contract in `.amc/value/contracts/nodes/<nodeId>.yaml`. A node inherits workspace rules only while **both** the node file and its signature are absent.
 
-- Workspace contract: `.amc/value/contracts/workspace.yaml`
-- Agent contracts: `.amc/value/contracts/agents/<agentId>.yaml`
-
-Each contract is signed and verified.
+Changing rules for a node leaves the workspace and agents untouched. The scope in a contract must match its destination. If an older installation saved a node contract at the workspace path, keep a protected copy, restore the workspace contract and apply the node contract to the correct node. Check both scopes before resuming reports.
 
 ## Contract Structure
 
@@ -51,5 +48,5 @@ amc value contract apply --file ./contract.yaml --scope agent --id agent-1
 ## Safety Rules
 
 - Only OWNER/OPERATOR can apply contracts.
-- Contracts are signed and fail closed when signature checks fail (when policy enforcement is enabled).
+- Calculating a new report requires a valid signature on the contract and the policy. An edited policy cannot disable its own signature check.
 - Agent lease-auth cannot mutate value contracts.

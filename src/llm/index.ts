@@ -110,6 +110,7 @@ export { openaiChatEncoderV4 } from "./request/openaiChatEncoderV4.js";
 export { anthropicMessagesEncoderV3 } from "./request/anthropicMessagesEncoderV3.js";
 export { anthropicMessagesEncoderV4 } from "./request/anthropicMessagesEncoderV4.js";
 export { openaiResponsesEncoderV2 } from "./request/openaiResponsesEncoderV2.js";
+export { openaiResponsesEncoderV5 } from "./request/openaiResponsesEncoderV5.js";
 export { openaiResponsesEncoderV3 } from "./request/openaiResponsesEncoderV3.js";
 export { deepseekChatEncoder } from "./request/deepseekChatEncoder.js";
 export { BUILT_IN_REQUEST_ENCODERS } from "./request/builtInEncoders.js";
@@ -186,6 +187,7 @@ export {
   type LlmRuntimeInit,
   PreparedCall
 } from "./adapter/llmRuntime.js";
+export type { StructuredResult } from "./adapter/structuredOutput.js";
 export {
   LlmRecordingError,
   type SettledStream,
@@ -219,7 +221,7 @@ export { type GatewayAdapterOptions, gatewayAdapter } from "./providers/gatewayA
 export { OPENAI_RESPONSES_ADAPTER_ID, openaiResponsesAdapter } from "./providers/openaiResponsesAdapter.js";
 export { OPENAI_RESPONSES_ENCODER_ID, openaiResponsesEncoder } from "./request/openaiResponsesEncoder.js";
 export {
-  CAPABILITY_NAMES, ANTHROPIC_CAPABILITIES, OPENAI_CHAT_CAPABILITIES, OPENAI_CHAT_TEXT_CAPABILITIES, OPENAI_RESPONSES_CAPABILITIES, OPENAI_RESPONSES_TEXT_CAPABILITIES, DEEPSEEK_CAPABILITIES, GEMINI_CAPABILITIES, OLLAMA_CAPABILITIES, STUB_CAPABILITIES,
+  CAPABILITY_NAMES, ANTHROPIC_CAPABILITIES, OPENAI_CHAT_CAPABILITIES, OPENAI_CHAT_TEXT_CAPABILITIES, OPENAI_RESPONSES_CAPABILITIES, OPENAI_RESPONSES_REASONING_CAPABILITIES, OPENAI_RESPONSES_TEXT_CAPABILITIES, DEEPSEEK_CAPABILITIES, GEMINI_CAPABILITIES, OLLAMA_CAPABILITIES, STUB_CAPABILITIES,
   LlmCapabilityError, assertRequestCapabilities, assertRequiredCapabilities, snapshotCapabilities,
   type ProviderCapability, type CapabilitySupport, type ProviderCapabilities
 } from "./adapter/providerCapabilities.js";

@@ -1,6 +1,6 @@
 import { assertOwnerMode } from "../mode/mode.js";
 import { captureRunHashAuthority } from "../ledger/runHashSignature.js";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 import YAML from "yaml";
 import { readContainedOrNull } from "../utils/containedFs.js";
 import { outcomeContractSchema } from "./outcomeContractSchema.js";
@@ -10,7 +10,8 @@ import { signWithPurposeKey } from "../keys/purposeProviders.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { vaultStatus } from "../vault/vault.js";
 import { parseWindowToMs } from "../utils/time.js";
-import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { ensureDir, readUtf8 } from "../utils/fs.js";
+import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
 import { getSigningKey, signHexDigest, verifyHexDigestAny } from "../crypto/keys.js";
 import { sha256Hex } from "../utils/hash.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -25,13 +26,8 @@ import {
 } from "./outcomeContractEngine.js";
 import { diffOutcomeReports, fleetOutcomeReport, loadOutcomeReport, runOutcomeReport, runOutcomeReportAsync } from "./outcomeReport.js";
 
-/** Reuse the registered manual-control signing owner gate; the outcome label is error context only. */
 export function assertOutcomesAttestOwnerMode(workspace: string): void {
-  try { assertOwnerMode(workspace, "control results sign"); }
-  catch (cause) {
-    if (!(cause instanceof Error) || cause.message !== "Command 'control results sign' is blocked in agent mode. Switch to owner mode with: amc mode owner") throw cause;
-    throw new Error("Command 'outcomes attest' is blocked in agent mode. Switch to owner mode with: amc mode owner", { cause });
-  }
+  assertOwnerMode(workspace, "outcomes attest");
 }
 
 function parseValue(value: string): number | string | boolean {
@@ -70,6 +66,14 @@ export async function outcomesInitCliAsync(params: { workspace: string; agentId?
   return initOutcomeContractAsync(params.workspace, params.agentId, params.archetype);
 }
 
+function workLabels(report: ReturnType<typeof runOutcomeReport>["report"]): string[] {
+  const work = report.observedWork;
+  const checked = work?.status === "checked" && work.model && work.sample
+    ? `Signed checks · model runs ${work.model.passed} passed and ${work.model.didNotPass} did not pass. Sample runs ${work.sample.passed} passed and ${work.sample.didNotPass} did not pass. Journaled actions ${work.actions.length}.`
+    : work?.status === "none" ? "No signed checks or action receipts in this period." : "Signed counts unavailable.";
+  return [checked, `Self-reported values · ${report.reportedInputs?.length ?? 0}. See the report for source records.`];
+}
+
 export function outcomesReportCli(params: { workspace: string; agentId?: string; window: string; outFile?: string }): {
   jsonPath: string;
   mdPath: string;
@@ -77,6 +81,7 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
   economicSignificanceIndex: number;
   trustLabel: string;
   reportId: string;
+  workLabels: string[];
 } {
   const out = runOutcomeReport({
     workspace: params.workspace,
@@ -84,20 +89,23 @@ export function outcomesReportCli(params: { workspace: string; agentId?: string;
     window: params.window,
     outFile: params.outFile
   });
+  return reportSummary(out);
+}
+
+function reportSummary(out: ReturnType<typeof runOutcomeReport>) {
   return {
     jsonPath: out.jsonPath,
     mdPath: out.mdPath,
     valueScore: out.report.valueScore,
     economicSignificanceIndex: out.report.economicSignificanceIndex,
     trustLabel: out.report.trustLabel,
-    reportId: out.report.reportId
+    reportId: out.report.reportId, workLabels: workLabels(out.report)
   };
 }
 
-export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof outcomesReportCli>> {
+export async function outcomesReportCliAsync(params: Parameters<typeof outcomesReportCli>[0], options: Parameters<typeof runOutcomeReportAsync>[1] = {}): Promise<ReturnType<typeof outcomesReportCli>> {
   const out = await runOutcomeReportAsync(params, options);
-  return { jsonPath: out.jsonPath, mdPath: out.mdPath, valueScore: out.report.valueScore,
-    economicSignificanceIndex: out.report.economicSignificanceIndex, trustLabel: out.report.trustLabel, reportId: out.report.reportId };
+  return reportSummary(out);
 }
 
 export function outcomesFleetReportCli(params: { workspace: string; window: string; outFile?: string }): {
@@ -120,7 +128,13 @@ export function outcomesFleetReportCli(params: { workspace: string; window: stri
     ...report.agents.map((row) => `- ${row.agentId}: ValueScore=${row.valueScore.toFixed(2)} EconomicSignificanceIndex=${row.economicSignificanceIndex.toFixed(2)} (${row.trustLabel})`),
     ""
   ].join("\n");
-  writeFileAtomic(params.outFile, output, 0o644);
+  ensureDir(dirname(params.outFile));
+  try {
+    writeFileAtomicSync(params.outFile, output, { createOnly: true, mode: 0o644 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("A fleet report file already exists. Choose a new name.");
+    throw error;
+  }
   return {
     outFile: params.outFile,
     agentCount: report.agents.length

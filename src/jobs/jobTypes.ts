@@ -22,7 +22,7 @@
 
 export type JobId = string;
 
-export type JobStatus = "running" | "stopping" | "settled";
+export type JobStatus = "waiting for a yes" | "running" | "stopping" | "settled";
 export type JobCleanup = "pending" | "confirmed" | "unknown";
 
 /** Trusted loop metadata; never supplied in model arguments. */
@@ -64,7 +64,9 @@ export interface JobSpec {
   readonly label: string;
   readonly ownerStep?: JobOwnerStep;
   /** Abort requests cleanup; the result or separate cleanup promise must prove it. */
-  readonly run: (signal: AbortSignal, output: (text: string) => void) => Promise<JobResult>;
+  readonly run: (signal: AbortSignal, output: (text: string) => void, began: () => void) => Promise<JobResult>;
+  /** A person is asked first. The job counts as waiting until `run` calls `began`. */
+  readonly waitsForYes?: boolean;
   /** A separate physical cleanup acknowledgment, independent of logical settlement. */
   readonly cleanup?: Promise<boolean>;
   readonly timeoutMs?: number;

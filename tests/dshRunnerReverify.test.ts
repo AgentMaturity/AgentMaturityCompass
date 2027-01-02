@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { adaptersConfigureCli } from "../src/adapters/adapterCli.js";
 import { runAdapterCommand } from "../src/adapters/adapterRunner.js";
-import { openLedger } from "../src/ledger/ledger.js";
+import { Ledger, openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
 
 const hooks = vi.hoisted(() => ({ afterPrepare: undefined as (() => void) | undefined }));
@@ -69,10 +69,46 @@ describe("AMC-1520 adapterRunner.ts — DSH launch files are re-verified at spaw
     expect(verifyLedgerIntegrity(workspace)).toMatchObject({ ok: true, errors: [] });
     const ledger = openLedger(workspace);
     try {
-      const exited = ledger.getAllEvents().filter((event) => event.event_type === "agent_process_exited");
-      expect(exited).toHaveLength(1);
-      expect(JSON.parse(exited[0]!.meta_json)).toMatchObject({ spawnObserved: false, refused: "dsh_launch_changed" });
+      const events = ledger.getAllEvents();
+      expect(events.some(row => row.event_type.startsWith("agent_process_"))).toBe(false);
+      const refusal = events.filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "ADAPTER_LAUNCH_REFUSED");
+      expect(refusal).toHaveLength(1);
+      expect(JSON.parse(refusal[0]!.meta_json)).toMatchObject({ spawnObserved: false, refused: "dsh_launch_changed" });
     } finally { ledger.close(); }
+  });
+  test.each(["agent_process_started", "agent_stdout"])("a failed %s write stops the command and fails the run", async eventType => {
+    const write = Ledger.prototype.appendEvidence;
+    const writer = vi.spyOn(Ledger.prototype, "appendEvidence").mockImplementation(function (this: Ledger, input) {
+      if (input.eventType === eventType) throw Error("fixture recorder unavailable");
+      return write.call(this, input);
+    });
+    try {
+      await expect(run()).rejects.toThrow("fixture recorder unavailable");
+      const ledger = openLedger(workspace);
+      try {
+        const exit = ledger.getAllEvents().filter(row => row.event_type === "agent_process_exited");
+        expect(exit).toHaveLength(1);
+        expect(JSON.parse(exit[0]!.meta_json)).toMatchObject({ spawnObserved: true, recordingFailed: true });
+      } finally { ledger.close(); }
+      expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
+    } finally { writer.mockRestore(); }
+  });
+  test("a missing runtime after final verification seals a refusal without process output", async () => {
+    const actual = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    vi.mocked(childProcess.spawn).mockImplementationOnce(() => actual.spawn(join(workspace, "missing-executable")));
+    await expect(run()).rejects.toThrow(/launch/i);
+    const ledger = openLedger(workspace);
+    try {
+      const processEvents = ledger.getAllEvents().filter(row => ["agent_process_started", "agent_stdout",
+        "agent_stderr", "agent_process_exited"].includes(row.event_type));
+      expect(processEvents).toHaveLength(0);
+      const refusal = ledger.getAllEvents().filter(row => row.event_type === "audit" && JSON.parse(row.meta_json).auditType === "ADAPTER_LAUNCH_REFUSED");
+      expect(refusal).toHaveLength(1);
+      expect(JSON.parse(refusal[0]!.meta_json)).toMatchObject({
+        spawnObserved: false, exitCode: null, refused: "adapter_launch_failed"
+      });
+    } finally { ledger.close(); }
+    expect(verifyLedgerIntegrity(workspace).ok).toBe(true);
   });
   test("untouched approved files spawn the runtime once", async () => {
     const result = await run();

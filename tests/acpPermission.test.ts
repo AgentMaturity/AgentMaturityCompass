@@ -20,6 +20,7 @@ import { initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { initWorkspace } from "../src/workspace.js";
+import { acceptSkillForTest } from "./helpers/homeSkill.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
 import { recordFolderConsent } from "../src/security/workspaceTrust.js";
 
@@ -40,10 +41,19 @@ beforeEach(() => {
 afterEach(() => { rmSync(workspace, { recursive: true, force: true }); vi.unstubAllEnvs(); });
 
 function raise() {
-  const approvalId = `apr_${randomUUID()}`;
+  const approvalId = `apr_${randomUUID()}`, toolCallId = `call-${randomUUID().slice(0, 8)}`;
+  const rawArguments = JSON.stringify({ path: "notes.txt", content: "A note" });
+  const session = new SessionService(workspace);
+  try {
+    session.open({ agentId: "default", harnessVersion: "fixture", compositionDigest: "fixture", policyDigest: "fixture" });
+    session.startTurn({ trigger: "user" });
+    session.startStep();
+    session.recordToolCall({ toolCallId, toolName: "fs.write", args: rawArguments, dispatch: "native", parentToken: null });
+    session.recordApproval({ phase: "request", approvalId, toolCallId, toolName: "fs.write", actionClass: "WRITE_LOW", question: "Write the note?" });
+  } finally { session.disposeWithoutClosing(); }
   const created = createApprovalForIntent({ workspace, agentId: "default", intentId: approvalId, toolName: "fs.write", actionClass: "WRITE_LOW",
-    requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium", intentPayload: { toolName: "fs.write", rawArguments: '{"path":"notes.txt"}' } });
-  return { approvalId, approvalRequestId: created.request.approvalRequestId, toolCallId: `call-${randomUUID().slice(0, 8)}` };
+    requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "medium", intentPayload: { toolName: "fs.write", rawArguments } });
+  return { approvalId, approvalRequestId: created.request.approvalRequestId, toolCallId };
 }
 function reviewerToken(): string {
   const user = initUsersConfig({ workspace, username: "alice", password: "alice-fixture-password" }).owner;
@@ -88,7 +98,7 @@ describe("createAcpPermissionHandler", () => {
     expect(logs.join("\n")).toContain(`signed approval pending: ${raised.approvalRequestId}`);
   });
 
-  it("sends a schema-valid request with reject_once only, and reject_once cancels the turn without a decision", async () => {
+  it("sends a schema-valid request with both ways to refuse, and reject_once cancels the turn without a decision", async () => {
     const handler = createAcpPermissionHandler({ workspace, agentId: "default", cli: { execPath: process.execPath, execArgv: [], entry: CLI }, log: () => {} });
     const raised = raise();
     const { event: e, requests, cancels } = event(raised, { outcome: { outcome: "selected", optionId: "reject_once" } });
@@ -97,9 +107,12 @@ describe("createAcpPermissionHandler", () => {
     const sent = requests[0] as { method: string; params: { sessionId: string; options: Array<{ optionId: string; kind: string }>; toolCall: { toolCallId: string; title: string; kind: string }; _meta: Record<string, Record<string, unknown>> } };
     expect(sent.method).toBe("session/request_permission");
     expect(await checkAcpDefinition("RequestPermissionRequest", sent.params)).toEqual({ ok: true });
-    expect(sent.params.options.map(option => option.kind)).toEqual(["reject_once"]);
+    expect(sent.params.options).toEqual([
+      { optionId: "reject_once", kind: "reject_once", name: "No, and stop" },
+      { optionId: "reject_go_on", kind: "reject_once", name: "No, go on" }
+    ]);
     // The request names the committed tool call it gates (the ToolCallUpdate's id), never the seam's audit id.
-    expect(sent.params.toolCall).toMatchObject({ toolCallId: raised.toolCallId, title: "fs.write", kind: "edit" });
+    expect(sent.params.toolCall).toMatchObject({ toolCallId: raised.toolCallId, title: "Write a file: notes.txt", kind: "edit" });
     expect(sent.params.toolCall.toolCallId).not.toBe(raised.approvalId);
     expect(sent.params._meta["dev.agentmaturity.amc"]).toMatchObject({ approvalRequestId: raised.approvalRequestId, decision: "reject-only", actionClass: "WRITE_LOW" });
     expect(cancels).toEqual(["acp-client"]);
@@ -136,7 +149,7 @@ describe("createAcpPermissionHandler", () => {
     await vi.waitFor(() => expect(decisions(raised.approvalRequestId)).toHaveLength(1), { timeout: 60_000, interval: 100 });
     await vi.waitFor(() => expect(logs.join("\n")).toContain("signed approve decision"), { timeout: 30_000, interval: 100 });
     const sent = allowed.requests[0] as { params: { options: Array<{ kind: string }> } };
-    expect(sent.params.options.map(option => option.kind)).toEqual(["allow_once", "reject_once"]);
+    expect(sent.params.options.map(option => option.kind)).toEqual(["allow_once", "reject_once", "reject_once"]);
     expect(allowed.cancels).toEqual([]);
     const item = getApprovalInboxItem({ workspace, agentId: "default", approvalRequestId: raised.approvalRequestId });
     const requested = (allowed.requests[0] as { params: { _meta: Record<string, { requestDigestSha256: string }> } }).params._meta["dev.agentmaturity.amc"]!.requestDigestSha256;
@@ -433,7 +446,7 @@ describe("amc acp against a regulated workspace (real gate, real skills)", () =>
       const request = acp.frames.find(frame => frame.method === "session/request_permission")!;
       const toolCallId = request.params!.toolCall!.toolCallId;
       expect(toolCallId).not.toMatch(/^apr_/);
-      expect(request.params!.toolCall).toMatchObject({ title: "fs.read", kind: "read" });
+      expect(request.params!.toolCall).toMatchObject({ title: 'Call the tool "fs.read"', kind: "read" });
       const announced = acp.frames.findIndex(frame => frame.method === "session/update" && frame.params?.update?.sessionUpdate === "tool_call" && frame.params.update.toolCallId === toolCallId);
       expect(announced, "committed tool_call frame").not.toBe(-1);
       expect(announced).toBeLessThan(acp.frames.indexOf(request));
@@ -443,22 +456,29 @@ describe("amc acp against a regulated workspace (real gate, real skills)", () =>
     } finally { await acp.close(); }
   }, 180_000);
 
-  it("advertises only the skills an ACP prompt can resolve, and every advertised command runs", async () => {
-    // `--credentials-home` skills are not resolvable by an ACP session (agentSession.prepareSkillTurn takes no home), so they are not offered.
-    const acp = regulatedAcp({ skills: { workspace: ["wsskill"], home: ["homeskill"] } });
+  it("resolves each advertised command and reports when a review has no change", async () => {
+    // AMC's own home counts in an editor session too: a skill the person accepted there is offered and runs, one nobody accepted is neither.
+    const acp = regulatedAcp({ skills: { workspace: ["wsskill"], home: ["homeskill", "waitingskill"] } });
+    acceptSkillForTest(acp.regulated, join(process.env.AMC_HOME!, "skills", "homeskill"));
     try {
       await acp.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
       const sessionId = (await acp.call("session/new", { cwd: acp.regulated, mcpServers: [] })).result!.sessionId as string;
       await vi.waitFor(() => expect(acp.frames.find(frame => frame.params?.update?.sessionUpdate === "available_commands_update")).toBeDefined(), { timeout: 60_000, interval: 20 });
       const commands = acp.frames.find(frame => frame.params?.update?.sessionUpdate === "available_commands_update")!.params!.update!.availableCommands!.map(command => command.name);
-      expect(commands).toEqual(["wsskill"]);
+      expect(commands).toEqual(["homeskill", "init", "review", "security-review", "simplify", "wsskill"]);
       for (const name of commands) {
         const answered = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: `/${name} please` }] });
+        if (["review", "security-review", "simplify"].includes(name)) {
+          expect(answered.error, name).toMatchObject({ code: -32603, data: { failureCodes: ["AMC_NO_CHANGE_TO_SHOW"],
+            execution: { sessionId, phases: { admission: "succeeded", "model-completion": "failed" } } } });
+          expect(answered.result).toBeUndefined();
+          continue;
+        }
         expect(answered.error, name).toBeUndefined();
         expect(answered.result).toMatchObject({ stopReason: "end_turn" });
       }
-      const refused = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "/homeskill please" }] });
-      expect(JSON.stringify(refused.error)).toContain("no skill named");
+      const refused = await acp.call("session/prompt", { sessionId, prompt: [{ type: "text", text: "/waitingskill please" }] });
+      expect(JSON.stringify(refused.error)).toContain("nobody has reviewed it on this machine");
     } finally { await acp.close(); }
   }, 180_000);
 });

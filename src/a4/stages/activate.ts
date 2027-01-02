@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { approvalRuleForAction, loadVerifiedApprovalPolicy } from "../../approvals/approvalPolicyEngine.js";
 import { signingRoute } from "../../crypto/signing/signer.js";
 import { activeFreezeStatus } from "../../drift/freezeEngine.js";
-import { loadOpsPolicy, verifyOpsPolicySignature } from "../../ops/policy.js";
+import { backupSelection } from "../../ops/backup/backupSelection.js";
+import { a4BackupDirectories, readVerifiedOpsPolicy } from "../../ops/policy.js";
 import { requiredControlsForStage } from "../../lifecycle/lifecycle.js";
 import { sha256Hex } from "../../utils/hash.js";
 import type { A4ExplainFact, A4ExplainLevel } from "../a4Explain.js";
@@ -58,16 +59,22 @@ const orNull = <T>(read: () => T): T | null => {
 };
 const fileSha = (path: string): string | null => orNull(() => sha256Hex(readFileSync(path)));
 
-/**
- * Whether backups cover the A4 artefacts (design §14.5): only the ops policy's `includePaths` are backed up, and a restore
- * without `a4-projects/` orphans every blob ref. Read from a policy whose signature verifies; anything else is unverified.
- */
-function backupCoverage(workspace: string): { includePaths: string[] | null; missing: string[]; reason: string | null } {
-  const signed = orNull(() => verifyOpsPolicySignature(workspace).valid) === true;
-  const paths = signed ? orNull(() => loadOpsPolicy(workspace).opsPolicy.backups.includePaths) : null;
-  if (paths === null) return { includePaths: null, missing: ["a4-releases/", "a4-projects/"], reason: "BACKUP_POLICY_UNVERIFIED" };
-  const covered = (dir: string): boolean => paths.some((path) => [".", "./", "", dir, `${dir}/`].includes(path));
-  return { includePaths: paths, missing: ["a4-releases", "a4-projects"].filter((dir) => !covered(dir)).map((dir) => `${dir}/`), reason: null };
+/** Verify the signed selection, including exclusions below the named folders. No backup is performed here. */
+export function backupCoverage(workspace: string) {
+  const settings = orNull(() => readVerifiedOpsPolicy(workspace).policy.opsPolicy.backups);
+  // Preserve the established order in signed Activate answers.
+  const folders = a4BackupDirectories.map(dir => dir + "/").reverse();
+  const insufficient = (reason: string) => ({ includePaths: settings?.includePaths ?? null, missing: folders, reason });
+  if (!settings) return insufficient("BACKUP_POLICY_UNVERIFIED");
+  const paths = orNull(() => backupSelection(settings.includePaths, settings.excludePaths));
+  if (!paths) return insufficient("BACKUP_PATH_INVALID");
+  if (!paths.selects(".amc") ||
+      ["keys", "vault.amcvault", "vault.amcvault.meta.json", "evidence.sqlite", "ops-policy.yaml", "ops-policy.yaml.sig"]
+        .some(file => paths.touchesExclusion(".amc/" + file))) return insufficient("BACKUP_CORE_EXCLUDED");
+  const missing = a4BackupDirectories.filter(dir => !paths.selects(dir) || paths.touchesExclusion(dir)).map(dir => dir + "/").reverse();
+  const reason = a4BackupDirectories.some(paths.touchesExclusion) ? "BACKUP_PATH_EXCLUDED" : null;
+
+  return { includePaths: settings.includePaths, missing, reason, checkedExclusions: true };
 }
 
 /** What Understand reads (design §10.4 Understand); each unreadable source is null, never "all clear". */
@@ -110,7 +117,7 @@ function understand(ctx: A4ProducerContext): A4ProducerResult {
       output("lifecycle stage and the controls staging and production require", facts.lifecycle, "implementation"),
       output("deploy base files, image identity, topology and where this Studio runs", { deployBase: facts.deployBase, image: facts.image, topology: facts.topology,
         hosting: facts.hosting }, "implementation"),
-      output("freeze, signing routes, the DEPLOY approval rule, earlier releases and backup coverage", { freeze: facts.freeze, signing: facts.signing, deployRule: facts.deployRule,
+      output("freeze, signing routes, the DEPLOY approval rule, earlier releases and signed backup settings", { freeze: facts.freeze, signing: facts.signing, deployRule: facts.deployRule,
         previousReleases: facts.previousReleases, backup: facts.backup, notEvaluated: facts.notEvaluated }, "implementation")
     ],
     spec: { ...spec, answers: merged, understanding },

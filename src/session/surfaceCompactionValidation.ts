@@ -23,10 +23,12 @@ const receiptFields = {
   sources: z.array(z.object({ originEventId: z.string().min(1), sourceEventId: z.string().min(1),
     sourceEventHash: hash, payloadSha256: hash, bytes: count }).strict()).min(1).max(256),
   replacedBytes: count, replacementBytes: z.number().int().nonnegative().max(1_000_000).safe(),
-  savedBytes: z.number().int().positive().safe(), measurement: z.literal("payload-bytes-not-tokens")
+  /** 0 only for a drop: a thought of Claude can have no text, its signature stands beside the payload. */
+  savedBytes: count, measurement: z.literal("payload-bytes-not-tokens")
 };
 /** The provider failure code an `overflow` trigger cites. */
 const CONTEXT_OVERFLOW_CODE = "CONTEXT_WINDOW_EXCEEDED";
+export const ANSWER_LEFT_OUT = "An earlier answer left the memory of the AI so the question would fit. The signed record keeps it.";
 /**
  * v2 = automatic: what fired it and, for a summary, the signed request that wrote it. `automatic` is the measured
  * threshold; `overflow` (HP-05) is a provider's refusal of a request as too large for the window, cited by its signed
@@ -37,7 +39,8 @@ const automaticFields = {
     reserveTokens: count.optional(), threshold: z.number().min(0.5).max(0.95), ratio: z.number().nonnegative(), measuredAtEventId: z.string().min(1),
     formula: z.literal(PROMPT_TOKENS_FORMULA) }).strict()
     .refine(trigger => trigger.reserveTokens === undefined || trigger.reserveTokens < trigger.contextWindowTokens),
-  z.object({ kind: z.literal("overflow"), contextWindowTokens: z.number().int().positive().safe(), failureEventId: z.string().min(1),
+  // A local server can refuse a request without ever reporting its size.
+  z.object({ kind: z.literal("overflow"), contextWindowTokens: z.number().int().positive().safe().nullable(), failureEventId: z.string().min(1),
     failureCode: z.literal(CONTEXT_OVERFLOW_CODE) }).strict()]),
   summarizer: z.object({ requestHeaderEventId: z.string().min(1), promptVersion: z.number().int().positive().safe(),
     model: z.string().min(1), claimKind: z.literal(SUMMARY_CLAIM_KIND), role: z.enum(["user", "assistant"]),
@@ -49,6 +52,9 @@ export const surfaceCompactionReceiptSchema = z.discriminatedUnion("v", [
   z.object({ v: z.literal(2), ...receiptFields, ...automaticFields }).strict()
 ]);
 export type SurfaceCompactionReceipt = z.infer<typeof surfaceCompactionReceiptSchema>;
+export function isAnswerLeftOut(mark: SurfaceCompactionReceipt): boolean {
+  return mark.v === 2 && mark.mode === "drop" && mark.trigger.kind === "overflow" && mark.reason === ANSWER_LEFT_OUT;
+}
 type AutomaticReceipt = Extract<SurfaceCompactionReceipt, { v: 2 }>;
 /** What an automatic caller supplies. The summary role is never supplied: AMC fixes it and records it. */
 export interface AutomaticCompaction {
@@ -177,7 +183,7 @@ export function applySurfaceCompaction(entries: readonly SurfaceEntry[], event: 
   })) throw new Error("compaction source commitment disagrees with the live surface");
   const total = receipt.sources.reduce((sum, ref) => sum + ref.bytes, 0);
   if (!Number.isSafeInteger(total) || total !== receipt.replacedBytes || receipt.savedBytes !== total - receipt.replacementBytes
-    || receipt.replacementBytes >= total) throw new Error("compaction byte accounting does not show a measured reduction");
+    || (receipt.mode !== "drop" && receipt.replacementBytes >= total)) throw new Error("compaction byte accounting does not show a measured reduction");
   if (receipt.mode === "drop" ? op.replacement !== null || receipt.replacementBytes !== 0 : op.replacement === null) throw new Error("compaction replacement disagrees with its mode");
   if (op.replacement !== null) {
     if (op.replacement.part.sha256 !== event.payload_sha256) throw new Error("compaction part must reference its own signed payload");

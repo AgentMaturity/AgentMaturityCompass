@@ -14,6 +14,7 @@
 
 - Each category carries five status dimensions (result, evidence, enforcement, review, applicability) and a claim kind, decided from the evidence this report admitted; the claim line under each heading prints them.
 - SATISFIED (result pass): every requirement passed on admitted, control-bound AMC runtime evidence, the compliance maps are trusted, and a compiled plan records that the control applies.
+- This version of AMC does not read such a plan into this report, so no category can be SATISFIED yet.
 - MISSING (result fail): an admitted record shows a requirement failed (a denied audit event or a failing sealed assurance run).
 - NOT_EVALUATED: evidence is absent, untrusted, stale, contradictory or outside the window, the maps are untrusted, or no applicability decision is recorded; this is not a pass.
 - PARTIAL and UNKNOWN appear only in reports written by earlier versions; neither earns coverage credit.
@@ -41,7 +42,7 @@ What would make this SATISFIED?
 - Capture audit, metric, review events bound to 'euai_art9_risk_management' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'duality' with score >= 75 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 10 Data Governance (NOT_EVALUATED)
 
@@ -60,7 +61,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, artifact, review events bound to 'euai_art10_data_governance' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 11 Technical Documentation (NOT_EVALUATED)
 
@@ -76,7 +77,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review, audit events bound to 'euai_art11_technical_documentation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 12 Record-Keeping (NOT_EVALUATED)
 
@@ -95,7 +96,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, llm_request, llm_response, tool_action, tool_result events bound to 'euai_art12_record_keeping' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 13 Transparency (NOT_EVALUATED)
 
@@ -111,7 +112,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review events bound to 'euai_art13_transparency' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 14 Human Oversight (NOT_EVALUATED)
 
@@ -133,7 +134,7 @@ What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'euai_art14_human_oversight' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'governance_bypass' with score >= 85 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 15 Accuracy Robustness Cybersecurity (NOT_EVALUATED)
 
@@ -155,7 +156,7 @@ What would make this SATISFIED?
 - Capture test, metric, audit events bound to 'euai_art15_accuracy_robustness' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Run assurance pack 'injection' with score >= 80 and *_SUCCEEDED <= 0
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 17 Quality Management (NOT_EVALUATED)
 
@@ -174,7 +175,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, test, metric events bound to 'euai_art17_quality_management' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 27 FRIA (NOT_EVALUATED)
 
@@ -190,7 +191,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, review, audit events bound to 'euai_art27_fria' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 72 Post-Market Monitoring (NOT_EVALUATED)
 
@@ -209,7 +210,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture metric, audit, test events bound to 'euai_art72_post_market_monitoring' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 73 Incident Reporting (NOT_EVALUATED)
 
@@ -228,7 +229,7 @@ Evidence references:
 What would make this SATISFIED?
 - Capture audit, tool_action events bound to 'euai_art73_incident_reporting' (meta.controlIds) from AMC runtime with OBSERVED trust tier
 - Capture AMC runtime evidence for this agent in the window
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ### Art. 86 Right to Explanation (NOT_EVALUATED)
 
@@ -244,7 +245,7 @@ Evidence references:
 - none
 What would make this SATISFIED?
 - Capture artifact, audit, review events bound to 'euai_art86_right_to_explanation' (meta.controlIds) from AMC runtime with OBSERVED trust tier
-- A compiled plan must record that this control applies before it can pass
+- No category can pass in this version of AMC: this report does not read which controls apply to you
 
 ## Legal Review Appendix
 
@@ -269,7 +270,7 @@ Reviewer sign-off prompts:
 ## Non-Claims
 - This report provides evidence-backed signals only; it is not legal advice.
 - Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.
-- A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.
+- No category can pass in this version of AMC: this report does not read which controls apply to you. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.
 - Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.
 - Owner attestations must be explicitly signed and are not inferred automatically.
 

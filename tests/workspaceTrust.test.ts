@@ -74,6 +74,25 @@ describe("workspace trust verdicts", () => {
     if (verdict.state === "first-use") expect(verdict.surface.toolsSummary).toMatch(/signed tools/);
   });
 
+  it("asking takes no keys over, the consent does", () => {
+    asClone();
+    const copies = join(cloneHome, "copies");
+    mkdirSync(copies);
+    vi.stubEnv("TMPDIR", copies);
+    expect(requireWorkspaceTrust(workspace, null).ok).toBe(false);
+    expect(keysetAnchoring(workspace).state).toBe("none");
+    expect(readdirSync(copies)).toEqual([]);
+    expect(requireWorkspaceTrust(workspace, "command").ok).toBe(true);
+    expect(keysetAnchoring(workspace)).toEqual({ state: "adopted-unanchored", generation: 1 });
+    expect(workspaceTrustVerdict(workspace)).toMatchObject({ state: "trusted", reason: "consented" });
+  });
+
+  it("a machine without a folder for copies still gets the verdict", () => {
+    asClone();
+    vi.stubEnv("TMPDIR", join(cloneHome, "missing"));
+    expect(workspaceTrustVerdict(workspace).state).toBe("first-use");
+  });
+
   it("a workspace with no signing key at all has nothing to trust", () => {
     const bare = mkdtempSync(join(tmpdir(), "amc-wt-bare-"));
     try {
@@ -243,7 +262,7 @@ describe("through the real surfaces", () => {
     try {
       expect(amcSecretPaths({})).not.toContain(store);
       // acpStdioMain, wire and the trial runner open the store directly, not through the kernel's credentials service.
-      new LocalCredentialsService({ homeDir: store, projectDir: null, includeDotenv: false, watch: false });
+      new LocalCredentialsService({ homeDir: store, projectDir: null, workspace: null, includeDotenv: false, watch: false });
       expect(amcSecretPaths({})).toEqual(expect.arrayContaining([store, join(store, ".credentials.yaml")]));
     } finally { rmSync(store, { recursive: true, force: true }); }
   });

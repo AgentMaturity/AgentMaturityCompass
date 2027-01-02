@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -8,16 +9,51 @@ function read(path: string): string {
 
 /** The packager and the launcher files it fills (scripts/desktop). */
 function desktopSources(): string {
-  return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/launch-studio.sh",
+  return ["scripts/package-desktop-installers.mjs", "scripts/desktop/StudioApp.m", "scripts/desktop/StudioFiles.h", "scripts/desktop/StudioWindows.h", "scripts/desktop/StudioMainMenu.h", "scripts/desktop/StudioFolders.h", "scripts/desktop/StudioPageDialogs.h",
+    "scripts/desktop/StudioChoices.h", "scripts/desktop/StudioNotices.h", "scripts/desktop/StudioQuickAsk.h", "scripts/desktop/StudioLinks.h", "scripts/desktop/StudioReport.h",
+    "scripts/desktop/launch-studio.sh",
     "scripts/desktop/studio-windows.ps1", "scripts/desktop/amc-studio-linux.sh"].map(read).join("\n");
 }
 
+/** What the Info.plist of the app says to macOS. */
+function macInfo(name: string): Record<string, unknown> {
+  const text = /"Info\.plist"\), `([^`]+)`/.exec(read("scripts/package-desktop-installers.mjs"))![1]!;
+  const own = (_: string, yes: string, no: string) => name === "AMC" ? yes : no;
+  const filled = text.replaceAll("${studioAppName}", name).replaceAll(/\$\{studioMacOwnsCaseFiles \? "(\w+)" : "(\w+)"\}/g, own).replaceAll("${studioMacLinkScheme}", name === "AMC" ? "amc" : "amc-preview").replaceAll(/\$\{\w+(?:\.\w+)?\}/g, "x");
+  return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], { input: filled, encoding: "utf8" })) as Record<string, unknown>;
+}
+
 describe("desktop app packaging and visual identity", () => {
+  test.skipIf(process.platform !== "darwin")("each of the two Mac apps has a link name of its own, and its code knows the same one", () => {
+    expect(read("scripts/package-desktop-installers.mjs")).toContain('const studioMacLinkScheme = preview ? "amc-preview" : "amc";');
+    expect(read("scripts/desktop/StudioLinks.h")).toMatch(/#ifdef AMC_PREVIEW\n.*AMCLinkScheme = @"amc-preview";\n#else\n.*AMCLinkScheme = @"amc";/);
+    for (const [name, scheme] of [["AMC", "amc"], ["AMC Preview", "amc-preview"]] as const)
+      expect(macInfo(name).CFBundleURLTypes).toEqual([{ CFBundleTypeRole: "Viewer", CFBundleURLName: "x", CFBundleURLSchemes: [scheme] }]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("a double-click on a case file opens AMC, and the preview only as a second choice", () => {
+    const type = "co.agentmaturity.case-file";
+    for (const [name, rank, key] of [["AMC", "Owner", "UTExportedTypeDeclarations"], ["AMC Preview", "Alternate", "UTImportedTypeDeclarations"]] as const) {
+      const info = macInfo(name);
+      expect(info.CFBundleDocumentTypes).toEqual([{ CFBundleTypeName: "AMC case file", CFBundleTypeRole: "Viewer", LSHandlerRank: rank, LSItemContentTypes: [type] }]);
+      expect(info[key]).toEqual([{ UTTypeConformsTo: ["public.data"], UTTypeDescription: "AMC case file", UTTypeIdentifier: type,
+        UTTypeTagSpecification: { "public.filename-extension": ["amcaudit"] } }]);
+    }
+    expect(read("scripts/package-desktop-installers.mjs")).toContain('const studioMacOwnsCaseFiles = studioMacBundleId === "co.agentmaturity.studio";');
+  });
+
+  test.skipIf(process.platform !== "darwin")("the Services menu offers marked text to the app by its own name", () => {
+    for (const name of ["AMC", "AMC Preview"]) expect(macInfo(name).NSServices).toEqual([
+      { NSMenuItem: { default: `Ask ${name}` }, NSMessage: "askAMC", NSPortName: name, NSSendTypes: ["NSStringPboardType", "public.utf8-plain-text"] }
+    ]);
+    expect(read("scripts/desktop/StudioQuickAsk.h")).toContain("- (void)askAMC:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {");
+  });
+
   test("desktop package script creates macOS and Windows Studio app launchers", () => {
     const script = desktopSources();
 
     expect(script).toContain("writeMacStudioApp");
-    expect(script).toContain("Agent Maturity Compass Studio.app");
+    expect(script).toContain("AMC.app");
     expect(script).toContain("CFBundleIdentifier");
     expect(script).toContain("co.agentmaturity.studio");
     expect(script).toContain("NSAllowsLocalNetworking");
@@ -57,7 +93,10 @@ describe("desktop app packaging and visual identity", () => {
     expect(script).not.toContain('up --demo --no-open >>"$LOG_FILE" 2>&1 || true');
     expect(script).not.toContain("open \\\"http://127.0.0.1:3212/w/demo/console/\\\"");
     expect(script).toContain("writeWindowsStudioApp");
-    expect(script).toContain("Agent Maturity Compass Studio.cmd");
+    // Both launchers open the chat through the helper, so it lies beside them in the package and the release check looks for it.
+    expect(script.match(/"startLink\.mjs"\), join\(targetDir, "startLink\.mjs"\)/g)).toHaveLength(2);
+    expect(read("scripts/verify-desktop-installers.mjs").match(/`\$\{base\}\/startLink\.mjs`/g)).toHaveLength(2);
+    expect(script).toContain("Open AMC.cmd");
     // The launchers open the console on the port Studio bound (state.json apiPort), not an assumed 3212.
     expect(script).not.toContain("http://127.0.0.1:3212/");
     expect(script).toContain('$Url = "http://127.0.0.1:$(Get-StudioPort $DemoDir $env:AMC_HOST_PORT)/w/demo/console/"');
@@ -93,17 +132,21 @@ describe("desktop app packaging and visual identity", () => {
     expect(script).toContain('process.platform === "win32" && command === "npm"');
   });
 
-  test("macOS app has a main menu with Window and Help menus, and a Quit button while AMC starts", () => {
+  test("macOS app has the menus and keys of a Mac app, and a Quit button while AMC starts", () => {
     const script = desktopSources();
 
     for (const item of ["terminate:", "undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"]) {
       expect(script).toContain(`@selector(${item})`);
     }
-    expect(script).toContain("[NSApp setMainMenu:mainMenu];");
-    for (const item of ["reload:", "openInBrowser:", "switchWorkspace:", "stopStudio:", "showLogs:", "showAbout:"]) {
+    expect(script).toContain("NSApp.mainMenu = [self mainMenu];");
+    for (const item of ["reload:", "openInBrowser:", "switchWorkspace:", "stopStudio:", "showLogs:", "showAbout:", "openPage:", "pageBack:", "pageForward:", "resizePage:",
+      "toggleFullScreen:", "hide:", "hideOtherApplications:", "unhideAllApplications:"]) {
       expect(script).toContain(`@selector(${item})`);
     }
-    expect(script).toContain('[self addItem:@"Reload" action:@selector(reload:) key:@"r" to:studioMenu];');
+    expect(script).toContain('[self addChoice:@"Keep on Top" name:@"window.on-top" value:@"on" to:windowMenu]');
+    expect(script).toContain('[self addItem:@"Reload" action:@selector(reload:) key:@"r" to:viewMenu];');
+    expect(script).toContain('[self addPage:@"chat?chat=new" title:@"New Chat" key:@"n" to:fileMenu];');
+    expect(script).toContain('[self addPage:@"settings" title:@"Settings…" key:@"," to:appMenu];');
     expect(script).toContain("- (NSApplicationTerminateReply)applicationShouldTerminate:");
     // S-14: Window and Help menus; Quit stays on screen during a start; quitting then stops the launcher run.
     for (const item of ["performMiniaturize:", "performZoom:", "arrangeInFront:", "openHelp:"]) {
@@ -118,16 +161,16 @@ describe("desktop app packaging and visual identity", () => {
   test("desktop verifier checks app launcher files inside platform archives", () => {
     const verifier = read("scripts/verify-desktop-installers.mjs");
 
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/Info.plist");
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/MacOS/Agent Maturity Compass Studio");
-    expect(verifier).toContain("Agent Maturity Compass Studio.app/Contents/Resources/launch-studio.sh");
-    expect(verifier).toContain("Agent Maturity Compass Studio.ps1");
-    expect(verifier).toContain("Agent Maturity Compass Studio.cmd");
+    expect(verifier).toContain("AMC.app/Contents/Info.plist");
+    expect(verifier).toContain("AMC.app/Contents/MacOS/AMC");
+    expect(verifier).toContain("AMC.app/Contents/Resources/launch-studio.sh");
+    expect(verifier).toContain("Open AMC.ps1");
+    expect(verifier).toContain("Open AMC.cmd");
     expect(verifier).toContain("appLaunchers");
     expect(verifier).toContain("nested npm tarball hash mismatch");
     expect(verifier).toContain("installer does not pin the nested npm tarball hash");
     expect(verifier).toContain("${appResources}/agent-maturity-compass-${manifest.packageVersion}.tgz");
-    expect(verifier).toContain("[`${base}/Agent Maturity Compass Studio.ps1`]");
+    expect(verifier).toContain("[`${base}/Open AMC.ps1`]");
     expect(verifier).toContain("does not pin the nested npm tarball hash`);");
     // An upgrade stops the previous Studio only when that pid's command line is the Studio daemon (round 2).
     expect(verifier).toMatch(/if \(!launcher\.includes\("_studio-daemon"\)\)/);
@@ -136,20 +179,20 @@ describe("desktop app packaging and visual identity", () => {
     expect(packager).toContain('$CommandLine.Contains("_studio-daemon")');
   });
 
-  test("Studio dashboard uses the shared website-aligned console shell", () => {
+  test("Studio dashboard leads to Home in the console", () => {
     const dashboard = read("src/console/pages/dashboard.html");
     const home = read("src/console/pages/home.html");
     const styles = read("src/console/assets/styles.css");
     const app = read("src/console/assets/app.js");
 
     expect(dashboard).toContain('<link rel="manifest" href="./assets/manifest.json" />');
-    expect(dashboard).toContain('<link rel="stylesheet" href="./assets/styles.css?v=20261126a" />');
+    expect(dashboard).toContain('<meta http-equiv="refresh" content="0;url=./home" />');
     expect(dashboard).toContain('data-page="home"');
-    expect(dashboard).toContain('<script type="module" src="./assets/app.js?v=20261126a"></script>');
+    expect(dashboard).toContain('<a href="./home">Open Home</a>');
     expect(dashboard).not.toContain("<style>body{font-family:system-ui");
-    expect(home).toContain("<title>Home · Compass Console</title>");
+    expect(home).toContain("<title>Home · AMC</title>");
     // studio-ui redesign: two themes; the dark theme keeps the brand green, the older names are aliases of the new tokens.
-    expect(styles).toContain("--accent: #4AEF79");
+    expect(styles).toContain("--accent: var(--compass-dark-accent)");
     expect(styles).toContain("--bg-terminal: var(--surface-2)");
     expect(styles).toContain(".studio-desktop-note");
     expect(styles).toContain(".topbar");
@@ -158,6 +201,11 @@ describe("desktop app packaging and visual identity", () => {
     expect(styles).toContain("nav.mobile-nav-open a");
     expect(app).toContain("Desktop app");
     expect(app).toContain("native WebKit");
+    expect(app).toContain("WebView2");
+    expect(app).not.toContain("Windows still launches");
+    expect(app).not.toContain("Ship proof_");
+    expect(app).not.toContain('<span class="pill ok">local demo session</span>');
+    expect(app).toContain("Test, Score, Tune and Deploy");
     expect(app).toMatch(/<!-- amc:count:assurancePacksRegistered -->[\d,]+<!-- \/amc:count --> registered assurance packs/);
     const commandCount = [...read("docs/CLI_COMMAND_INVENTORY.md").matchAll(/^\| `amc /gm)].length;
     expect(commandCount).toBeGreaterThan(0);
@@ -200,7 +248,8 @@ describe("desktop app packaging and visual identity", () => {
     const website = read("website/index.html");
 
     for (const content of [desktopDocs, installDocs, readme, website]) {
-      expect(content).toContain("Agent Maturity Compass Studio");
+      expect(content).toContain("AMC");
+      expect(content).not.toContain("Agent Maturity Compass Studio");
       expect(content).toContain("macOS");
       expect(content).toContain("Windows");
     }

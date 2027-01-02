@@ -3,6 +3,7 @@
  * Output is the existing AMC stream contract; no network, keys, policy or retry
  * decisions occur here. Completed tools are withheld until the terminal sentinel.
  */
+import { parseProviderFrame } from "../../utils/json.js";
 import { LLM_FAILURE_CODE, LlmError } from "../llmFailure.js";
 import { LlmStreamProtocolError } from "../streamProtocol.js";
 import { toolCallId, type StreamChunk, type StreamTokenUsage, type FinishReason } from "../streamChunk.js";
@@ -95,8 +96,9 @@ export async function* decodeDeepseek(response: HttpResponse): AsyncIterable<Str
       yield { type: "finish", reason }; return;
     }
     let parsed: unknown;
-    try { parsed = JSON.parse(event.data); } catch { fail("SSE data is not JSON"); }
+    try { parsed = parseProviderFrame(event.data, response.strictFrames === true); } catch { fail("SSE data is not JSON"); }
     const frame = object(parsed, "frame");
+    if (frame.model !== undefined) response.reportModel?.(frame.model);
     if (frame.error !== undefined) {
       const error = object(frame.error, "in-band error");
       const reported = deepseekUsage(frame.usage);
@@ -218,7 +220,7 @@ export function deepseekFailure(input: AdapterFailureInput): AdapterFailureHint 
 export const deepseekAdapter: LlmAdapter = {
   // Adapter 2: content_filter and a refusal delta end as REFUSAL (HL-49); the encoder keeps its own version.
   id: DEEPSEEK_CHAT_ID, version: 2,
-  encoderId: DEEPSEEK_CHAT_ID, encoderVersion: 2,
+  encoderId: DEEPSEEK_CHAT_ID, encoderVersion: 3,
   capabilities: DEEPSEEK_CAPABILITIES,
   assertParams: params => { deepseekParams(params); },
   envelope: deepseekEnvelope, decode: decodeDeepseek, describeFailure: deepseekFailure

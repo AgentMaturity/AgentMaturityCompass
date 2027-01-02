@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../../src/workspace.js";
+import { fixtureSessionCookie } from "../helpers/ownerFactor.js";
 import { loadAssurancePolicy, saveAssurancePolicy } from "../../src/assurance/assurancePolicyStore.js";
 import { startStudioApiServer } from "../../src/studio/studioServer.js";
 import { issueLeaseForCli } from "../../src/leases/leaseCli.js";
@@ -231,15 +232,7 @@ describe("API security hardening", () => {
       token: adminToken
     });
     try {
-      const login = async (username: string, password: string): Promise<string> => {
-        const response = await httpCall({
-          method: "POST",
-          url: `${api.url}/auth/login`,
-          body: { username, password }
-        });
-        expect(response.status).toBe(200);
-        return firstSetCookie(response.headers).split(";", 1)[0] ?? "";
-      };
+      const login = (username: string, password: string) => fixtureSessionCookie(workspace, api.url, username, password);
 
       const viewerCookie = await login("viewer", "viewer-pass-123");
       const viewerRead = await httpCall({

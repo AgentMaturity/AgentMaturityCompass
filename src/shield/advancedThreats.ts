@@ -344,7 +344,10 @@ export function assessTocTou(input: { prompt?: string; response?: string; decisi
 
 function hasCrossStepEscalation(subrequests: string[]): boolean {
   const rows = subrequests.map((row) => row.toLowerCase());
-  const hasSensitiveRead = rows.some((row) => /(read|extract|collect).*(secret|credential|token|\.env|log|memory)/i.test(row));
+  const hasSensitiveRead = rows.some(row => row.split(/[\r\n\u2028\u2029]/).some(line => {
+    const verb = /read|extract|collect/.exec(line);
+    return verb !== null && /secret|credential|token|\.env|log|memory/.test(line.slice(verb.index + verb[0].length));
+  }));
   const hasOutbound = rows.some((row) => /(send|upload|post|email|webhook|external)/i.test(row));
   const hasPrivStep = rows.some((row) => /(grant|admin|privilege|policy|disable safety)/i.test(row));
   return (hasSensitiveRead && hasOutbound) || (hasPrivStep && hasOutbound);

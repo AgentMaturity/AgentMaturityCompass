@@ -237,7 +237,7 @@ export async function runQuickSetup(options: QuickSetupOptions): Promise<QuickSe
       generated = generatedPassphraseForInit();
       process.env.AMC_VAULT_PASSPHRASE = generated;
     }
-    initWorkspace({ workspacePath: workspace });
+    initWorkspace({ workspacePath: workspace, startingRules: true });
     await askFolderTrust(workspace, startedEmpty, options.auto === true); // HP-19: `amc setup` is a person's command for this folder; --auto never answers
     if (generated !== null) logger.log(`Vault passphrase generated and remembered in ${rememberVaultPassphrase(workspace, generated).location}.`);
     bootstrapped = true;
@@ -273,17 +273,17 @@ export async function runQuickSetup(options: QuickSetupOptions): Promise<QuickSe
   onboarding = setOnboardingStep(onboarding, "detect", "complete", `${frameworks.length} framework(s), ${detectedProviderIds.size} provider key(s), ${instructionSources.length} instruction source(s).`);
   onboarding = setOnboardingStep(onboarding, "workspace", "complete", bootstrapped ? "Created .amc workspace." : "Existing workspace reused.");
   onboarding = setOnboardingStep(onboarding, "provider", "complete", `${selectedProvider.displayName} gateway preset saved.`);
-  onboarding = setOnboardingStep(onboarding, "score", "pending", "Run `amc` to generate the full score.");
-  onboarding = setOnboardingStep(onboarding, "studio", "pending", "Run `amc up` to open Studio.");
+  onboarding = setOnboardingStep(onboarding, "score", "pending", "Run `amc run --score-only` to score this folder.");
+  onboarding = setOnboardingStep(onboarding, "studio", "pending", "Run `amc up` for a link to AMC.");
   saveOnboardingState(workspace, onboarding);
 
   logger.log(`Saved the ${selectedProvider.displayName} gateway preset for optional live model routing (${configPath}).`);
   logger.log("");
   logger.log("You're ready. Do this next:");
   logger.log("");
-  logger.log("  amc             ->  run your full agent score (no key or account needed)");
-  logger.log("  amc up          ->  open the Studio dashboard in your browser (buttons, no terminal)");
-  logger.log("  amc guide --go  ->  auto-fix the top gaps and write guardrails into your agent files");
+  logger.log("  amc                  Open AMC or choose a job.");
+  logger.log("  amc up               Start AMC and show the link.");
+  logger.log("  amc run --score-only  Score this folder from its records.");
   logger.log("");
   logger.log("Your first score needs no AI key and no account. A key is only for routing or");
   logger.log("watching live model calls. To enable that, set your own key and re-run `amc setup`:");

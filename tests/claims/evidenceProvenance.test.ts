@@ -204,7 +204,7 @@ describe("trustTierByEventId", () => {
       { id: "runtime-no-tier", meta_json: JSON.stringify({ source: "gateway" }) },
       { id: "runtime", meta_json: JSON.stringify({ source: "gateway", trustTier: "OBSERVED" }) }
     ];
-    expect(Object.fromEntries(trustTierByEventId(rows))).toEqual({
+    expect(Object.fromEntries(trustTierByEventId(rows.map(row => ({ ...row, runtime: "any", event_type: "llm_request" }))))).toEqual({
       legacy: "SELF_REPORTED", "no-tier": "SELF_REPORTED", seed: "SELF_REPORTED", "runtime-no-tier": "SELF_REPORTED", runtime: "OBSERVED"
     });
   });

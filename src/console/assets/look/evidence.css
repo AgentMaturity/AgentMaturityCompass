@@ -1,0 +1,803 @@
+/* The page Evidence: a drawer of glass folders, and the records on one line. One record is in record.css. */
+
+.e-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 20px 24px;
+}
+
+.e-top .actions {
+  align-items: center;
+}
+
+/* ---- the drawer, seen from a little above ---- */
+
+.e-inks {
+  position: absolute;
+}
+
+.e-drawer {
+  --g1: rgb(255 255 255 / .3);
+  --g2: rgb(51 65 58 / .9);
+  --g3: rgb(20 27 23 / .95);
+  --c1: rgb(255 255 255 / .16);
+  --c2: rgb(255 255 255 / .05);
+  --rim: rgb(255 255 255 / .62);
+  --shade: rgb(0 0 0 / .6);
+  --words: rgb(255 255 255 / .34);
+  --high: 470px;
+
+  position: relative;
+  height: var(--high);
+  margin: 0 calc(50% - 50vw / var(--z));
+  overflow-x: clip;
+  isolation: isolate; /* the green folder must not come over the bar at the top */
+}
+
+.e-lamp {
+  position: absolute;
+  top: -10px;
+  left: 18%;
+  width: 62%;
+  height: 310px;
+  pointer-events: none;
+}
+
+.e-inks .g1 { stop-color: var(--g1); }
+.e-inks .g2 { stop-color: var(--g2); }
+.e-inks .g3 { stop-color: var(--g3); }
+.e-inks .c1 { stop-color: var(--c1); }
+.e-inks .c2 { stop-color: var(--c2); }
+
+:root[data-theme=light] .e-drawer {
+  --g1: rgb(220 235 226 / .75);
+  --g2: rgb(244 249 246 / .95);
+  --g3: rgb(255 255 255);
+  --c1: rgb(255 255 255 / .6);
+  --c2: rgb(217 232 223 / .4);
+  --rim: rgb(142 166 153);
+  --shade: rgb(10 42 24 / .2);
+  --words: rgb(10 42 24 / .16);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .e-drawer {
+    --g1: rgb(220 235 226 / .75);
+    --g2: rgb(244 249 246 / .95);
+    --g3: rgb(255 255 255);
+    --c1: rgb(255 255 255 / .6);
+    --c2: rgb(217 232 223 / .4);
+    --rim: rgb(142 166 153);
+    --shade: rgb(10 42 24 / .2);
+    --words: rgb(10 42 24 / .16);
+  }
+}
+
+.e-stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1440px;
+  height: 100%;
+  margin-left: -720px;
+}
+
+/* The eye stands at 62 % across and 22 % above the drawer. Every folder carries it in its own transform, because
+   WebKit drops the perspective of a parent when it prints a page. */
+.e-leaf,
+.e-folder {
+  --h: 334px;
+  --b: 52px;
+  --oy: calc(var(--b) + var(--h) / 2 - 1.22 * var(--high));
+  --eye: translate(173px, var(--oy)) perspective(1200px) translate(-173px, calc(-1 * var(--oy)));
+
+  position: absolute;
+  bottom: var(--b);
+  left: 50%;
+  width: 260px;
+  height: var(--h);
+  margin-left: -130px;
+  transform: var(--eye) translate3d(var(--x), 0, var(--near)) rotateY(var(--r));
+}
+
+.e-leaf {
+  --h: 300px;
+
+  z-index: calc(20 - var(--i));
+  opacity: calc(1 - var(--i) * .075);
+  pointer-events: none;
+}
+
+.e-leaf.mid {
+  z-index: 29;
+}
+
+.e-leaf.r {
+  transform: var(--eye) translate3d(var(--x), 0, var(--near)) rotateY(var(--r)) scaleX(-1);
+}
+
+.e-leaf.later {
+  opacity: calc(.62 - var(--i) * .05);
+}
+
+/* What is written on the papers behind the glass. */
+.e-leaf:not(.later)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(var(--words) 0 2px, transparent 2px 15px) 54px 68px / 118px 33px no-repeat;
+}
+
+.e-shape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--rim);
+  stroke-width: 1.8;
+}
+
+.later .e-shape {
+  stroke: var(--ink-2);
+  stroke-width: 2;
+  stroke-dasharray: 7 7;
+}
+
+.e-folder {
+  z-index: 30;
+  color: var(--ink);
+  text-decoration: none;
+  transition: transform var(--t-mid) var(--in);
+}
+
+.e-folder.on {
+  --h: 384px;
+  --b: 34px;
+
+  z-index: 40;
+  width: 300px;
+  margin-left: -150px;
+  color: rgb(255 255 255);
+}
+
+.e-folder::before {
+  content: "";
+  position: absolute;
+  inset: 86px auto 12px -34px;
+  width: 60px;
+  background: linear-gradient(90deg, transparent, var(--shade));
+  filter: blur(4px);
+}
+
+.e-sheets {
+  position: absolute;
+  inset: 0 26px 74px 20px;
+}
+
+.e-sheets i {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgb(255 255 255), rgb(213 224 217));
+  box-shadow: 0 1px 6px rgb(0 0 0 / .3);
+}
+
+.e-sheets i::after {
+  content: "";
+  position: absolute;
+  inset: 13px 40% auto 18px;
+  height: 20px;
+  background: repeating-linear-gradient(rgb(10 16 12 / .2) 0 2px, transparent 2px 9px);
+}
+
+.e-sheets i:nth-child(1) { transform: translate(-6px, 18px) rotate(-1.6deg); }
+.e-sheets i:nth-child(2) { transform: translate(5px, 27px) rotate(1.1deg); }
+.e-sheets i:nth-child(3) { transform: translate(0, 38px); }
+
+.e-front {
+  position: absolute;
+  inset: 62px 0 0;
+  display: grid;
+  align-content: end;
+  gap: 4px;
+  padding: 20px 24px 24px;
+  isolation: isolate;
+}
+
+.e-front strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.16;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+
+.e-front > span {
+  font-size: 15px;
+}
+
+.on .e-front {
+  padding: 24px 30px 28px;
+}
+
+.on .e-front strong {
+  font-size: 28px;
+}
+
+/* Instead of the drawer: nothing here yet, or it did not load. */
+.e-tag {
+  min-height: 24px;
+  margin: 28px 0 0;
+  color: var(--ink-2);
+}
+
+.e-tag strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.e-lost {
+  display: grid;
+  gap: 6px;
+  margin-top: 28px;
+}
+
+.e-lost p {
+  display: flex;
+  gap: 12px;
+}
+
+.e-lost svg {
+  flex: none;
+  color: var(--stop);
+}
+
+.e-lost code {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.e-all {
+  margin-top: 34px;
+}
+
+.e-all li a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 48px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.e-all li a > * {
+  min-width: 0;
+}
+
+.e-all li a:hover strong {
+  text-decoration: underline;
+}
+
+.e-all li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* ---- the records on one line ---- */
+
+.e-book {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  align-items: start;
+  gap: clamp(32px, calc(6vw / var(--z)), 104px);
+  margin-top: 40px;
+}
+
+.e-only {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#e-head {
+  overflow-wrap: anywhere;
+}
+
+.e-tools {
+  display: flex;
+  margin-top: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.e-find {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: var(--sunk);
+  color: var(--ink-2);
+}
+
+.e-find:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.e-find input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.e-hint {
+  margin: 6px 0 12px 18px;
+  font-size: 15px;
+  color: var(--ink-3);
+}
+
+.e-list {
+  position: relative;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.e-list::before {
+  content: "";
+  position: absolute;
+  top: 26px;
+  bottom: 26px;
+  left: 106px;
+  width: 2px;
+  background: var(--line-2);
+}
+
+.e-day {
+  position: relative;
+  padding: 14px 0 6px 140px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.e-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 72px 36px minmax(0, 1fr) auto 20px;
+  align-items: center;
+  gap: 16px;
+  min-height: 62px;
+  padding: 8px 16px 8px 0;
+  border-radius: 18px;
+  color: inherit;
+  text-decoration: none;
+}
+
+[data-look-density=tight] .e-row {
+  min-height: 44px;
+  padding-block: 2px;
+}
+
+.e-row:hover {
+  background: var(--hover);
+}
+
+.e-row time {
+  color: var(--ink-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.e-row > strong {
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.e-row > svg:last-child {
+  color: var(--ink-3);
+}
+
+.e-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ground);
+}
+
+.e-how {
+  display: grid;
+  justify-items: end;
+  max-width: 15em;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--ink-2);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.e-print {
+  font-size: 14px;
+  color: var(--ink-3);
+}
+
+.e-none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 62px;
+}
+
+.e-on {
+  margin: 10px 0 4px 124px;
+}
+
+.e-stale {
+  margin-top: 6px;
+  color: var(--wait);
+}
+
+.e-chain {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+  margin: 26px 0 0 74px;
+}
+
+.e-chain strong {
+  font-size: 17.5px;
+  font-weight: 600;
+}
+
+.e-chain p {
+  font-size: 16px;
+  color: var(--ink-2);
+}
+
+/* ---- how strong a record is ---- */
+
+.e-scale {
+  position: sticky;
+  top: 132px;
+}
+
+.e-scale h2 + p {
+  margin-top: 10px;
+}
+
+.e-scale ul {
+  display: grid;
+  gap: 18px;
+  margin-top: 22px;
+}
+
+.e-scale li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 16px;
+}
+
+.e-scale li > span {
+  display: grid;
+  gap: 2px;
+  font-size: 16px;
+  color: var(--ink-2);
+}
+
+.e-scale strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ---- closer at one agent, for Pro ---- */
+
+.e-closer {
+  margin-top: 64px;
+}
+
+.e-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.e-pick .labelled {
+  flex: 0 1 380px;
+  min-width: min(100%, 220px);
+}
+
+#e-commands {
+  display: grid;
+  gap: 10px;
+}
+
+.e-groups {
+  margin: 28px 0 12px;
+}
+
+.e-groups .actions {
+  margin-top: 14px;
+}
+
+.e-sessions > li {
+  padding: 16px 0;
+}
+
+.e-sessions > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.e-raw {
+  margin-top: 12px;
+}
+
+.e-raw > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+[data-page=evidence] pre {
+  max-height: 460px;
+  margin: 0;
+  padding: 20px 22px;
+  overflow: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-card);
+  background: var(--sunk);
+  font: 14px/1.7 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- windows ---- */
+
+@media (min-width: 861px) {
+  .e-folder:is(:hover, :focus-visible) {
+    z-index: 41;
+    transform: var(--eye) translate3d(var(--x), -12px, calc(var(--near) + 40px)) rotateY(calc(var(--r) * .45));
+  }
+
+  [data-depth=pro] .e-row {
+    grid-template-columns: 96px 36px minmax(0, 1fr) auto 150px 20px;
+    min-height: 48px;
+    padding-block: 3px;
+  }
+
+  [data-depth=pro][data-look-density=tight] .e-row {
+    min-height: 40px;
+    padding-block: 1px;
+  }
+
+  [data-depth=pro] .e-list::before {
+    left: 130px;
+  }
+
+  [data-depth=pro] .e-day {
+    padding-left: 164px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .e-book {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .e-scale {
+    position: static;
+  }
+
+  .e-scale ul {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  }
+}
+
+/* A small window: the drawer moves to the right, so that the green folder stands in the window as a whole. */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .e-stage {
+    margin-left: -680px;
+  }
+
+  .e-folder.on {
+    --x: -287px !important;
+  }
+}
+
+@media (min-width: 861px) and (max-height: 800px) {
+  .e-drawer {
+    --high: 400px;
+
+    margin-top: -26px;
+  }
+
+  .e-leaf,
+  .e-folder {
+    --b: 40px;
+    --h: 280px;
+  }
+
+  .e-leaf {
+    --h: 248px;
+  }
+
+  .e-folder.on {
+    --b: 22px;
+    --h: 324px;
+  }
+
+  .on .e-front strong {
+    font-size: 25px;
+  }
+}
+
+/* One column: the folders stand next to each other and can be moved from side to side. */
+@media (max-width: 860px) {
+  .e-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .e-drawer {
+    height: auto;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .e-lamp {
+    left: 0;
+    width: 360px;
+  }
+
+  .e-stage {
+    position: relative;
+    left: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    width: max-content;
+    height: auto;
+    margin: 0;
+    padding: 22px 26px 26px 36px;
+  }
+
+  .e-leaf {
+    display: none;
+  }
+
+  .e-folder,
+  .e-folder.on {
+    --h: 272px;
+
+    position: relative;
+    bottom: 0;
+    left: 0;
+    flex: none;
+    width: 246px;
+    margin: 0;
+    transform: none;
+  }
+
+  .e-folder.on {
+    --h: 304px;
+
+    width: 268px;
+  }
+
+  .e-folder::before {
+    content: none;
+  }
+
+  .e-list::before {
+    left: 17px;
+  }
+
+  .e-row {
+    grid-template-columns: 36px minmax(0, 1fr) 20px;
+    gap: 2px 14px;
+  }
+
+  .e-mark {
+    grid-row: 1 / 3;
+    grid-column: 1;
+  }
+
+  .e-row > strong {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .e-row time,
+  .e-how,
+  .e-print {
+    grid-column: 2;
+  }
+
+  .e-row time {
+    text-align: left;
+  }
+
+  .e-how {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    max-width: none;
+    text-align: left;
+  }
+
+  .e-row > svg:last-child {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+
+  .e-day {
+    padding-left: 50px;
+  }
+
+  .e-on,
+  .e-chain {
+    margin-left: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .e-front {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+
+  .e-shape {
+    display: none;
+  }
+}
+
+.e-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+}
+
+.e-front .e-reader { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.e-front:has(.e-reader) strong { -webkit-line-clamp: 2; }
+
+/* The box Save a summary. */
+#e-days {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+
+#e-days .actions {
+  grid-column: 1 / -1;
+}

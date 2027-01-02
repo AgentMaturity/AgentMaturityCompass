@@ -65,7 +65,7 @@ try {
     scopes: "hook:observe",
     routes:
       "/hooks/otlp/v1/traces," +
-      projectionLeaseRoute(scope.projectId, undefined, true),
+      projectionLeaseRoute(scope.projectId, { retrievalRanks: true }),
     models: "*",
     rpm: 100,
     tpm: 1,

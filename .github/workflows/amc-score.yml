@@ -52,7 +52,7 @@ jobs:
         # model the safer pattern.
         run: |
           set -euo pipefail
-          VERSION="1.2.0"
+          VERSION="1.1.1"
           BASE="https://github.com/AgentMaturity/AgentMaturityCompass/releases/download/v${VERSION}"
           curl -fsSL -o /tmp/amc.tgz "${BASE}/agent-maturity-compass-${VERSION}.tgz"
           curl -fsSL -o /tmp/SHA256SUMS "${BASE}/SHA256SUMS"
@@ -78,9 +78,17 @@ jobs:
       
       - name: Run AMC Score
         id: amc
+        env:
+          AGENT_ID: ${{ inputs.agent-id }}
         run: |
           set -euo pipefail
-          RESULT=$(amc --json --agent "${{ inputs.agent-id }}")
+          RESULT=$(amc --json --agent "$AGENT_ID")
+          if jq -e '.incomplete == true or .questionApplicability.status == "over_limit"' <<< "$RESULT" >/dev/null; then
+            echo "incomplete=true" >> "$GITHUB_OUTPUT"
+            echo "evidence=none" >> "$GITHUB_OUTPUT"
+            echo "## AMC assessment incomplete. Review the question exclusions and assess again." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # No evidence yet is a result, never a score: score and level stay empty.
           if [ "$(echo "$RESULT" | jq -r '.evidenceStatus')" = "INSUFFICIENT_EVIDENCE" ]; then
             echo "evidence=none" >> "$GITHUB_OUTPUT"
@@ -95,23 +103,39 @@ jobs:
           echo "score=$SCORE" >> "$GITHUB_OUTPUT"
           echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
           echo "level_num=$LEVEL_NUM" >> "$GITHUB_OUTPUT"
-          echo "## 🧭 AMC Score: $SCORE ($LEVEL)" >> "$GITHUB_STEP_SUMMARY"
+          DETAILS=$(jq -r 'if (.excludedCount | type) == "number" and ((.methodologyVersion // "") | test("^[0-9]{4}[.][0-9]{2}[.][0-9]{2}-r[0-9]+$")) then " · \(.excludedCount) excluded · \(.methodologyVersion)" else "" end' <<< "$RESULT")
+          echo "## 🧭 AMC Score: $SCORE ($LEVEL)$DETAILS" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "$RESULT" | jq -r '.dimensions // {} | to_entries[] | "| \(.key) | \(.value.score) | \(.value.level) |"' >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       
       - name: Check target level
         if: inputs.fail-below
+        env:
+          TARGET: ${{ inputs.target-level }}
+          LEVEL: ${{ steps.amc.outputs.level }}
+          LEVEL_NUM: ${{ steps.amc.outputs.level_num }}
+          EVIDENCE: ${{ steps.amc.outputs.evidence }}
+          INCOMPLETE: ${{ steps.amc.outputs.incomplete }}
         run: |
-          if [ "${{ steps.amc.outputs.evidence }}" = "none" ]; then
-            if [ "${{ inputs.target-level }}" -gt 0 ]; then
-              echo "❌ No evidence yet: AMC has no measured level to compare with target L${{ inputs.target-level }}"
+          set -euo pipefail
+          if [ "$INCOMPLETE" = "true" ]; then
+            echo "❌ AMC assessment incomplete. Review the question exclusions and assess again."
+            exit 1
+          fi
+          if ! [[ "$TARGET" =~ ^[0-5]$ ]]; then
+            echo "Target level must be an integer from 0 to 5."
+            exit 1
+          fi
+          if [ "$EVIDENCE" = "none" ]; then
+            if [ "$TARGET" -gt 0 ]; then
+              echo "❌ AMC needs observed evidence before it can compare this agent with target L$TARGET"
               exit 1
             fi
             echo "✅ No target level is set, and there is no evidence yet"
             exit 0
           fi
-          if [ "${{ steps.amc.outputs.level_num }}" -lt "${{ inputs.target-level }}" ]; then
-            echo "❌ AMC score ${{ steps.amc.outputs.level }} is below target L${{ inputs.target-level }}"
+          if ! [[ "$LEVEL_NUM" =~ ^[0-5]$ ]] || [ "$LEVEL_NUM" -lt "$TARGET" ]; then
+            echo "❌ AMC score $LEVEL did not meet target L$TARGET"
             exit 1
           fi
-          echo "✅ AMC score ${{ steps.amc.outputs.level }} meets target L${{ inputs.target-level }}"
+          echo "✅ AMC score $LEVEL meets target L$TARGET"

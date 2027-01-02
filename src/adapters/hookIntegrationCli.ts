@@ -1,3 +1,4 @@
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
 import type { Command } from "commander";
 import { stdin } from "node:process";
@@ -24,9 +25,9 @@ import { claudeHookSchemasFor } from "./hookProviders/claudeCodePayloads.js";
 import { normalizeBridgeBase } from "./hookProviders/installFiles.js";
 import { hookBridgeIssues, requireStudioBridgeBase } from "../studio/studioBridge.js";
 import { verifyClaudeControl, type ClaudeControlVerification } from "./claudeHookProbe.js";
-import { readStdinAll, runHookForward, type HookForwardOptions } from "./hookForwarder.js";
+import { readStdinAll, runHookForward, type HookForwardOptions } from "./hookForward.js";
 // The hidden `connect hooks forward` and tests still reach the forwarder through here.
-export { runHookForward } from "./hookForwarder.js";
+export { runHookForward } from "./hookForward.js";
 import { inspectHookActionLifecycle } from "../watch/hookActionLifecycle.js";
 import { inspectHookHealth } from "../watch/hookHealthDiagnostics.js";
 import { claudeCodeOnPathIssue } from "../watch/hookReleaseCheck.js";
@@ -102,7 +103,8 @@ export function registerHookIntegrationCommands(
     .option("--rpm <rpm>", "maximum observed hook requests per minute", "120")
     .option("--dry-run", "show exact files without writing or minting a lease", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string;
       provider: HookProvider;
       mode: HookMode;
       agent?: string;
@@ -112,6 +114,7 @@ export function registerHookIntegrationCommands(
       dryRun: boolean;
       json: boolean;
     }) => {
+      if (opts.workspace !== undefined) return (await import("./watchCommand.js")).runWatchCommand(opts.workspace, opts, false);
       const bridgeUrl = requireStudioBridgeBase(process.cwd(), opts.bridgeUrl); // refused before any passphrase is asked
       if (!opts.dryRun && !vaultStatusNow(process.cwd()).unlocked) {
         await unlockVaultInteractive(process.cwd());
@@ -136,7 +139,7 @@ export function registerHookIntegrationCommands(
         console.log(JSON.stringify({ ...result, warnings }, null, 2));
         return;
       }
-      console.log(chalk.hex("#4AEF79")(opts.dryRun ? "AMC hook install plan" : result.changed ? "AMC hook installed" : "AMC hook already installed"));
+      console.log(success(opts.dryRun ? "AMC hook install plan" : result.changed ? "AMC hook installed" : "AMC hook already installed"));
       for (const warning of warnings) console.log(chalk.yellow(`Warning: ${warning}`));
       console.log(`Provider: ${result.provider}`);
       console.log(`Mode: ${result.mode}`);
@@ -157,14 +160,17 @@ export function registerHookIntegrationCommands(
     .description("Verify provider config ownership, mode, signed manifest, and hook lease")
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: HookProvider; json: boolean }) => {
-      const found = getHookIntegrationStatus({ workspace: process.cwd(), provider: opts.provider });
-      const bridgeIssues = hookBridgeIssues(process.cwd(), { manifestPath: found.files.manifest, manifestValid: found.manifestValid, provider: found.provider, mode: found.mode });
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: HookProvider; json: boolean }) => {
+      const root = opts.workspace ?? process.cwd();
+      if (opts.workspace !== undefined) await (await import("./watchChange.js")).liveWorkspace(root);
+      const found = getHookIntegrationStatus({ workspace: root, provider: opts.provider });
+      const bridgeIssues = hookBridgeIssues(root, { manifestPath: found.files.manifest, manifestValid: found.manifestValid, provider: found.provider, mode: found.mode });
       // A Claude Code that updated itself after the install: control denies its calls; say so and name observe mode.
       const onPath = found.provider === "claude-code" && found.mode === "control" ? claudeCodeOnPathIssue() : null;
       const status = { ...found, issues: [...found.issues, ...bridgeIssues, ...(onPath && !found.issues.includes(onPath) ? [onPath] : [])] };
       const control = status.provider === "claude-code" && status.mode === "control"
-        ? await verifyClaudeControl({ workspace: process.cwd() })
+        ? await verifyClaudeControl({ workspace: root })
         : null;
       if (opts.json) {
         console.log(JSON.stringify(control ? { ...status, control } : status, null, 2));
@@ -191,7 +197,10 @@ export function registerHookIntegrationCommands(
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--recover-latch", "owner only: first clear this workspace's hook audit latch (vault passphrase); the recovery is recorded", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: string; json: boolean; recoverLatch: boolean }) => {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: string; json: boolean; recoverLatch: boolean }) => {
+      const root = opts.workspace ?? process.cwd();
+      if (opts.workspace !== undefined) await (await import("./watchChange.js")).liveWorkspace(root);
       if (opts.provider !== "codex" && !isHookProvider(opts.provider)) {
         const message = "provider must be claude-code, gemini-cli, pi, dsh or codex";
         if (opts.json) console.log(JSON.stringify({ ok: false, error: message }, null, 2));
@@ -199,7 +208,7 @@ export function registerHookIntegrationCommands(
         process.exitCode = 2;
         return;
       }
-      const workspace = process.cwd();
+      const workspace = root;
       const passphrase = process.env.AMC_VAULT_PASSPHRASE;
       if (!vaultStatusNow(workspace).unlocked && passphrase) {
         try {
@@ -225,7 +234,7 @@ export function registerHookIntegrationCommands(
             + "Restart the Bridge: a running Bridge keeps the latch it holds in memory." : "Hook audit latch: not latched.");
         }
         const color = health.status === "observed"
-          ? chalk.hex("#4AEF79")
+          ? success
           : health.status === "fail_closed"
             ? chalk.red
             : chalk.yellow;
@@ -254,7 +263,9 @@ export function registerHookIntegrationCommands(
     .requiredOption("--provider <provider>", "claude-code|gemini-cli|pi|dsh|codex")
     .option("--dry-run", "show exact files without changing provider config", false)
     .option("--json", "emit structured JSON", false)
-    .action(async (opts: { provider: HookProvider; dryRun: boolean; json: boolean }) => {
+    .option("--workspace <directory>", "absolute folder of the running AMC workspace (Claude Code or Codex, observe across folders)")
+    .action(async (opts: { workspace?: string; provider: HookProvider; dryRun: boolean; json: boolean }) => {
+      if (opts.workspace !== undefined) return (await import("./watchCommand.js")).runWatchCommand(opts.workspace, opts, true);
       if (!opts.dryRun && !vaultStatusNow(process.cwd()).unlocked) {
         await unlockVaultInteractive(process.cwd());
       }
@@ -267,7 +278,7 @@ export function registerHookIntegrationCommands(
         console.log(JSON.stringify(result, null, 2));
         return;
       }
-      console.log(chalk.hex("#4AEF79")(opts.dryRun ? "AMC hook removal plan" : result.changed ? "AMC hook removed" : "AMC hook not installed"));
+      console.log(success(opts.dryRun ? "AMC hook removal plan" : result.changed ? "AMC hook removed" : "AMC hook not installed"));
       console.log(`Provider: ${result.provider}`);
       console.log("Files:");
       printFileChanges(result.files);
@@ -288,7 +299,7 @@ export function registerHookIntegrationCommands(
       if (opts.json) {
         console.log(JSON.stringify(lifecycle, null, 2));
       } else {
-        const color = lifecycle.valid ? chalk.hex("#4AEF79") : chalk.red;
+        const color = lifecycle.valid ? success : chalk.red;
         console.log(color(`AMC hook action: ${lifecycle.status}`));
         console.log(`Agent: ${lifecycle.agentId}`);
         console.log(`Action: ${lifecycle.actionId}`);

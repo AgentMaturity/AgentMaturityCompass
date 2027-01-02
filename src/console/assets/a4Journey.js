@@ -26,6 +26,19 @@ export function moveState(project, move, blocked = false) {
 /** Whether this Studio cannot make the release (Activate's deployment.same_host): the release, not a step, is stopped. */
 export const releaseBlocked = (readiness) => list(readiness?.items).some((item) => item.id === "deployment.same_host" && item.status === "BLOCKED");
 
+// The deployment approval only issues a lease. The production pointer can
+// still name a previous cycle while the candidate has a staging receipt.
+export function releaseEvidence(project, readiness) {
+  const receipt = list(readiness?.items).find(item => item.id === "deployment.receipt");
+  const codes = list(receipt?.reasonCodes);
+  const environments = codes.filter(code => typeof code === "string" && code.startsWith("ENVIRONMENT:"));
+  const environment = environments.length === 1 ? environments[0].slice("ENVIRONMENT:".length) : null;
+  const recorded = project?.stage === "activate" && project.step === "completion_approved"
+    && !!project.deployedReleaseId && project.deployedReleaseId !== project.baseReleaseId && environment === "production"
+    && receipt.status === "READY" && codes.includes("SELF_REPORTED") && codes.includes("RECORDED_STATUS:succeeded");
+  return { receipt, environment, recorded };
+}
+
 /**
  * The state of the project's own stage, the same on Home, the Build page's list and a project page viewing another stage:
  * stopped while on hold or while this Studio cannot make the release; waiting at an approval step unless the one person
@@ -38,6 +51,7 @@ export function projectState(project, readiness = null) {
   if (project?.hold || readiness?.status === "ON_HOLD" || releaseBlocked(readiness)) return "stop";
   // Something else blocks the stage (files changed, a denied plan): the project's people fix it on the page first.
   if (readiness?.status === "BLOCKED") return "now";
+  if (releaseEvidence(project, readiness).recorded) return "done";
   if (!["proposed", "reviewed"].includes(project?.step)) return "now";
   // An approval nobody has asked for yet is the owner's to ask for.
   const gates = readiness?.gates;

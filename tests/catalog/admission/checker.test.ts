@@ -8,7 +8,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { CATALOG_AS_OF } from "../assessmentDate.js";
 import { catalogReviewAuthority, checkPackAdmission, renderCatalogCheck, runCatalogCheck } from "../../../src/catalog/admission/index.js";
 import type { GuardHarness } from "../../../src/catalog/admission/fixtureRunner.js";
 import { admitCatalog, loadAdmittedCatalog } from "../../../src/catalog/admission/gate.js";
@@ -219,7 +220,10 @@ describe("pack admission checker (P1-33)", () => {
     expect(codes(allows, 6)).toContain("ADM6_FALSE_MANDATORY_PASS");
   });
 
-  it("reports the shipped Layer 0 pack as experimental with criteria 2, 9 and 10 not met, and 6 not evaluated", async () => {
+  it("reports the shipped Layer 0 pack as experimental with criteria 2, 9 and 10 not met, and 6 not evaluated", async ({ onTestFinished }) => {
+    const reviewerTime = Date.now();
+    onTestFinished(() => { vi.setSystemTime(reviewerTime); });
+    vi.setSystemTime(new Date(CATALOG_AS_OF));
     const cat = loadCatalog();
     const report = await checkPackAdmission({ packId: "amc.l0.baseline", load: loadCatalog, authority: catalogReviewAuthority(cat, join(defaultCatalogRoot(), "..")) });
     expect(report.criteria).toHaveLength(10);

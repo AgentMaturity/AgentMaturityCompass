@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse, request as httpRequest } from "node:http";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { canonicalize } from "../src/utils/json.js";
-import { createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
+import { applyMembershipRolesFromSource, revokeMembershipRolesFromSource, disableHostUser, grantMembership, revokeMembershipRole, workspaceRolesForUser, createHostUser, createWorkspaceRecord, findHostUserById, initHostDb, openHostDb, rolesForUserIdInWorkspace } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
 import {
@@ -19,6 +20,8 @@ import {
 } from "../src/identity/identityCli.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
 import { loadIdentityConfig, saveIdentityConfig } from "../src/identity/identityConfig.js";
+import { getHostVaultSecret } from "../src/identity/hostVault.js";
+import YAML from "yaml";
 
 const roots: string[] = [];
 
@@ -145,6 +148,8 @@ function createFakeOidcProvider(params: {
   clientSecret: string;
   kid?: string;
   emailVerified?: boolean | "missing";
+  /** Claims added to every ID token, read at token time so one provider can answer with different ones. */
+  extraClaims?: () => Record<string, unknown>;
 }): {
   server: ReturnType<typeof createServer>;
   close: () => Promise<void>;
@@ -236,6 +241,7 @@ function createFakeOidcProvider(params: {
       if (code !== "noemail") {
         payload.email = "sso-user@example.com";
       }
+      Object.assign(payload, params.extraClaims?.() ?? {});
       const idToken = jwtSignRs256({
         privateKeyPem,
         kid,
@@ -303,7 +309,196 @@ function buildCompactSamlResponse(params: {
   return Buffer.from(JSON.stringify(assertion), "utf8").toString("base64");
 }
 
+async function repeatOidcLogin(routerPort: number, providerId: string, previous = "") {
+  const sessionCookie = previous.split(";")[0] ?? "";
+  const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/login`,
+    method: "GET", headers: { cookie: sessionCookie } });
+  expect(login.status).toBe(302);
+  const authorizeUrl = String(login.headers.location ?? "");
+  const authorize = await httpCall({ url: authorizeUrl, method: "GET" });
+  const retry = () => httpCall({ url: String(authorize.headers.location ?? ""), method: "GET",
+    headers: { cookie: [sessionCookie, parseSetCookie(login.headers).split(";")[0]].filter(Boolean).join("; ") } });
+  const callback = await retry();
+  return { retry, acrValues: new URL(authorizeUrl).searchParams.get("acr_values"), status: callback.status, body: callback.body,
+    cookie: parseSetCookie(callback.headers), session: parseSetCookie(callback.headers).includes("amc_session=") };
+}
+
+async function mappingHost() {
+  vi.stubEnv("AMC_IDENTITY_ALLOW_INSECURE_LOOPBACK", "1");
+  const { hostDir } = initHostWorkspace("amc-sign-in-mapping-");
+  const routerPort = await pickPort(), oidcPort = await pickPort();
+  const issuer = `http://127.0.0.1:${oidcPort}`;
+  const clientSecretFile = join(hostDir, "client");
+  writeFileSync(clientSecretFile, "identity-test-client");
+  identityInitCli(hostDir);
+  identityProviderAddOidcCli({ hostDir, providerId: "roles", displayName: "Role fixture", issuer,
+    clientId: "test-client", clientSecretFile, redirectUri: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/roles/callback` });
+  identityMappingAddCli({ hostDir, group: "editors", workspaceId: "default", roles: ["OPERATOR", "AUDITOR"] });
+  identityMappingAddCli({ hostDir, group: "readers", workspaceId: "default", roles: ["VIEWER"] });
+  identityMappingAddCli({ hostDir, group: "admins", hostAdmin: true });
+  const target = { hostDir, username: "sso-user@example.com", workspaceId: "default" };
+  let claims: Record<string, unknown> = {};
+  const provider = createFakeOidcProvider({ issuerBase: issuer, clientId: "test-client", clientSecret: "identity-test-client",
+    extraClaims: () => claims });
+  await new Promise<void>(ready => provider.server.listen(oidcPort, "127.0.0.1", ready));
+  const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: routerPort, defaultWorkspaceId: "default" });
+  return {
+    target,
+    roles: () => workspaceRolesForUser(target),
+    login(groups: string[], fields: Record<string, unknown> = {}, previous = "") {
+      claims = { groups, ...fields };
+      return repeatOidcLogin(routerPort, "roles", previous);
+    },
+    workspaces(cookie: string) {
+      return httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/workspaces`, method: "GET", headers: { cookie } });
+    },
+    async close() { await host.close(); await provider.close(); },
+  };
+}
+
 describe("enterprise identity (OIDC/SAML/SCIM)", () => {
+  test("OIDC replaces group roles on every completed sign-in, even when no group remains", async () => {
+    const f = await mappingHost();
+    try {
+      const first = await f.login(["editors"]);
+      expect(first.status).toBe(302);
+      expect(f.roles()).toEqual(["AUDITOR", "OPERATOR"]);
+      expect((await f.login(["readers"])).status).toBe(302);
+      expect(f.roles()).toEqual(["VIEWER"]);
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual([]);
+      expect((await f.workspaces(first.cookie)).body).not.toContain('"workspaceId":"default"');
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("an independent manual grant survives removal from the same group until manually revoked", async () => {
+    const f = await mappingHost();
+    try {
+      expect((await f.login(["editors"])).status).toBe(302);
+      const selected = { ...f.target, role: "AUDITOR" as const };
+      grantMembership(selected);
+      expect((await f.login(["readers"])).status).toBe(302);
+      expect(f.roles()).toEqual(["AUDITOR", "VIEWER"]);
+      revokeMembershipRole(selected);
+      expect((await f.login(["editors"])).status).toBe(302);
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual([]);
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("a provider cannot reactivate a locally disabled account", async () => {
+    const f = await mappingHost();
+    try {
+      const first = await f.login(["readers"]);
+      expect(first.status).toBe(302);
+      disableHostUser(f.target.hostDir, f.target.username);
+      const attempt = await f.login(["admins", "editors"]);
+      expect(attempt.status).toBe(401);
+      expect(attempt.session).toBe(false);
+      expect((await f.workspaces(first.cookie)).status).toBe(401);
+      expect(f.roles()).toEqual([]);
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("a failed informational digest refresh leaves a committed sign-in usable", async () => {
+    const f = await mappingHost();
+    const files = await import("../src/utils/fs.js");
+    const { default: Database } = await import("better-sqlite3");
+    const write = files.writeFileAtomic;
+    let failed = false;
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    const digest = vi.spyOn(files, "writeFileAtomic").mockImplementation((path, data, mode) => {
+      if (!failed && path === join(f.target.hostDir, "host.db.sha256")) {
+        const db = new Database(join(f.target.hostDir, "host.db"), { readonly: true });
+        try {
+          if (db.prepare("SELECT 1 FROM host_audit WHERE event_type = 'OIDC_LOGIN_COMPLETED'").get()) {
+            failed = true;
+            throw new Error("test-only digest write failure");
+          }
+        } finally { db.close(); }
+      }
+      return write(path, data, mode);
+    });
+    try {
+      const success = await f.login(["readers"]);
+      expect(failed).toBe(true);
+      expect(success.status).toBe(302);
+      expect(success.session).toBe(true);
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining("host database digest"), { code: "AMC_HOST_DIGEST_UNAVAILABLE" });
+      expect(f.roles()).toEqual(["VIEWER"]);
+      expect((await f.workspaces(success.cookie)).status).toBe(200);
+    } finally { digest.mockRestore(); warning.mockRestore(); await f.close(); }
+  }, 40_000);
+
+  test.each(["session", "audit"])("a failed %s write after mapping rolls back all new privileges", async fault => {
+    const f = await mappingHost();
+    try {
+      const first = await f.login([]);
+      expect(first.status).toBe(302);
+      const handle = openHostDb(f.target.hostDir);
+      try {
+        const insertion = fault === "session" ? "host_sessions" : "host_audit WHEN NEW.event_type = 'OIDC_LOGIN_COMPLETED'";
+        handle.db.exec(`CREATE TRIGGER fail_commit BEFORE INSERT ON ${insertion}
+          BEGIN SELECT RAISE(ABORT, 'test identity write failure'); END`);
+      } finally { handle.close(); }
+      const refused = await f.login(["editors", "admins"], {}, first.cookie);
+      expect(refused.status).toBe(401);
+      expect(refused.session).toBe(false);
+      expect((await refused.retry()).status).toBe(400);
+      expect(f.roles()).toEqual([]);
+      const prior = await f.workspaces(first.cookie);
+      expect(prior.status).toBe(200);
+      expect(prior.body).not.toContain('"workspaceId":"default"');
+      const rows = openHostDb(f.target.hostDir);
+      try {
+        expect(rows.db.prepare("SELECT COUNT(*) AS n FROM host_sessions WHERE revoked = 0").get()).toEqual({ n: 1 });
+      } finally { rows.close(); }
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("refresh removes old noncanonical sign-in sources without displacing directory or direct roles", async () => {
+    const f = await mappingHost();
+    try {
+      expect((await f.login(["editors"])).status).toBe(302);
+      const { hostDir, workspaceId } = f.target;
+      const handle = openHostDb(hostDir);
+      let userId: string;
+      try {
+        userId = (handle.db.prepare("SELECT user_id FROM users WHERE username_lc = ?").get(f.target.username) as {user_id:string}).user_id;
+        // Previously AMC trimmed the user binding while retaining the raw source text.
+        handle.db.prepare("UPDATE membership_sources SET source_id = ? WHERE user_id = ? AND source_type = 'SSO_GROUP'")
+          .run("roles: oidc-user-1 ", userId);
+      } finally { handle.close(); }
+      grantMembership({ ...f.target, role: "VIEWER" });
+      const directory = { hostDir, userId, sourceId: "finance", sourceType: "SCIM_GROUP" as const };
+      applyMembershipRolesFromSource({ ...directory, workspaceId, roles: ["AUDITOR"] });
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual(["AUDITOR", "VIEWER"]);
+      revokeMembershipRolesFromSource(directory);
+      expect(f.roles()).toEqual(["VIEWER"]);
+      applyMembershipRolesFromSource({ ...directory, workspaceId, roles: ["AUDITOR"] });
+      expect((await f.login(["editors"])).status).toBe(302);
+      revokeMembershipRolesFromSource(directory);
+      expect(f.roles()).toEqual(["AUDITOR", "OPERATOR", "VIEWER"]);
+      expect((await f.login([])).status).toBe(302);
+      expect(f.roles()).toEqual(["VIEWER"]);
+    } finally { await f.close(); }
+  }, 40_000);
+
+  test("a failed group update cannot partially grant host or workspace privileges", async () => {
+    const f = await mappingHost();
+    try {
+      const first = await f.login([]);
+      expect(first.status).toBe(302);
+      identityMappingAddCli({ hostDir: f.target.hostDir, group: "broken", workspaceId: "missing", roles: ["OWNER"] });
+      const broken = await f.login(["admins", "editors", "broken"]);
+      expect(broken.status).toBe(401);
+      expect(broken.session).toBe(false);
+      expect(f.roles()).toEqual([]);
+      expect((await f.workspaces(first.cookie)).body).not.toContain('"workspaceId":"default"');
+    } finally { await f.close(); }
+  }, 40_000);
+
   test("OIDC provider add bootstraps host identity config on a fresh host", () => {
     const hostDir = newDir("amc-identity-oidc-fresh-");
     process.env.AMC_HOST_VAULT_PASSPHRASE = "identity-host-passphrase";
@@ -382,6 +577,7 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       expect(oidcCookie).toContain("amc_oidc_state=");
       const providerRedirect = String(login.headers.location ?? "");
       expect(providerRedirect).toContain("/authorize");
+      expect(new URL(providerRedirect).searchParams.has("acr_values"), "no required level: none is asked for").toBe(false);
 
       const authorize = await httpCall({
         url: providerRedirect,
@@ -591,6 +787,202 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
     }
   }, 40_000);
 
+  test("OIDC refuses a sign-in whose acr is not exactly the required one or whose amr lacks a required value, and asks the provider for the required acr", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-");
+    const routerPort = await pickPort();
+    const oidcPort = await pickPort();
+    const issuer = `http://127.0.0.1:${oidcPort}`;
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "oidc-level-secret");
+    identityInitCli(hostDir);
+    const add = (providerId: string, level: { requiredAcr?: string; requiredAmr?: string[] }) => identityProviderAddOidcCli({ hostDir, providerId,
+      issuer, clientId: "oidc-level-client", clientSecretFile, redirectUri: `http://127.0.0.1:${routerPort}/host/api/auth/oidc/${providerId}/callback`, ...level });
+    add("acrlevel", { requiredAcr: "urn:example:loa:mfa" });
+    add("amrlevel", { requiredAmr: ["pwd", "otp"] });
+    expect(loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "acrlevel")).toMatchObject({ oidc: { requiredAcr: "urn:example:loa:mfa" } });
+
+    let claims: Record<string, unknown> = {};
+    const provider = createFakeOidcProvider({ issuerBase: issuer, clientId: "oidc-level-client", clientSecret: "oidc-level-secret", extraClaims: () => claims });
+    await new Promise<void>((resolvePromise) => provider.server.listen(oidcPort, "127.0.0.1", () => resolvePromise()));
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: routerPort, defaultWorkspaceId: "default" });
+    const signIn = async (providerId: string, tokenClaims: Record<string, unknown>) => {
+      claims = tokenClaims;
+      return repeatOidcLogin(routerPort, providerId);
+    };
+
+    try {
+      // This fake IdP is the test's subject and listens on literal 127.0.0.1 over HTTP.
+      vi.stubEnv("AMC_IDENTITY_ALLOW_INSECURE_LOOPBACK", "1");
+      for (const [label, tokenClaims] of [["a lower acr", { acr: "urn:example:loa:pwd" }], ["no acr", {}], ["an acr list", { acr: ["urn:example:loa:mfa"] }]] as const) {
+        const refused = await signIn("acrlevel", tokenClaims);
+        expect(refused.acrValues, label).toBe("urn:example:loa:mfa");
+        expect(refused.status, label).toBe(401);
+        expect(refused.body, label).toContain("OIDC authentication level insufficient");
+        expect(refused.session, label).toBe(false);
+      }
+      const acrOk = await signIn("acrlevel", { acr: "urn:example:loa:mfa" });
+      expect(acrOk.status, acrOk.body).toBe(302);
+      expect(acrOk.session).toBe(true);
+
+      for (const [label, tokenClaims] of [["only a password", { amr: ["pwd"] }], ["no amr", {}], ["amr as a string", { amr: "pwd otp" }], ["mixed claim", { amr: ["pwd", "otp", 1] }]] as const) {
+        const refused = await signIn("amrlevel", tokenClaims);
+        expect(refused.acrValues, label).toBeNull();
+        expect(refused.status, label).toBe(401);
+        expect(refused.body, label).toContain("OIDC authentication level insufficient");
+        expect(refused.session, label).toBe(false);
+      }
+      // A second provider's user is a second identity: one email address belongs to one provider's subject.
+      const amrOk = await signIn("amrlevel", { amr: ["otp", "pwd", "hwk"], email: "amr-user@example.com", sub: "oidc-user-2" });
+      expect(amrOk.status, amrOk.body).toBe(302);
+      expect(amrOk.session).toBe(true);
+
+      // Each level refusal leaves one host audit row with the provider and a reason code and nothing from the token;
+      // each completed sign-in records the level the verified ID token stated.
+      const handle = openHostDb(hostDir);
+      const rows = (() => {
+        try {
+          return handle.db.prepare("SELECT event_type, meta_json FROM host_audit WHERE event_type IN ('OIDC_LOGIN_REFUSED', 'OIDC_LOGIN_COMPLETED') ORDER BY ts, rowid")
+            .all() as Array<{ event_type: string; meta_json: string }>;
+        } finally { handle.close(); }
+      })();
+      const refusedRows = rows.filter((row) => row.event_type === "OIDC_LOGIN_REFUSED").map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
+      expect(refusedRows).toEqual([...Array(3).fill({ providerId: "acrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" }),
+        ...Array(4).fill({ providerId: "amrlevel", reason: "AUTHENTICATION_LEVEL_INSUFFICIENT" })]);
+      for (const row of rows.filter((item) => item.event_type === "OIDC_LOGIN_REFUSED")) {
+        expect(row.meta_json).not.toMatch(/eyJ|urn:example|pwd|otp/);
+      }
+      const completed = rows.filter((row) => row.event_type === "OIDC_LOGIN_COMPLETED").map((row) => JSON.parse(row.meta_json) as Record<string, unknown>);
+      expect(completed).toEqual([expect.objectContaining({ providerId: "acrlevel", acr: "urn:example:loa:mfa", amr: null }),
+        expect.objectContaining({ providerId: "amrlevel", acr: null, amr: ["otp", "pwd", "hwk"] })]);
+    } finally {
+      await host.close();
+      await provider.close();
+    }
+  }, 60_000);
+
+  test("the add-oidc route answers a misspelled provider setting with 400, not a server error", async () => {
+    const { handleIdentityRoute } = await import("../src/api/identityRouter.js");
+    const server = createServer((req, res) => { void handleIdentityRoute(req.url ?? "", req.method ?? "", req, res, process.cwd()); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const { port } = server.address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/identity/provider/add-oidc`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ hostDir: "unused-host", providerId: "misspelled",
+          issuer: "https://idp.example", clientId: "client", clientSecretFile: "unused-secret.txt", redirectUri: "https://amc.example/cb", requireAcr: "x" }) });
+      expect(response.status).toBe(400);
+      expect((await response.json() as { error: string }).error).toContain("Unknown OIDC provider setting: requireAcr");
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  test("the add-oidc route answers a malformed level setting with 400 that names the setting, and sets a valid level", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-route-");
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "route-level-client-secret");
+    identityInitCli(hostDir);
+    const { handleIdentityRoute } = await import("../src/api/identityRouter.js");
+    const server = createServer((req, res) => { void handleIdentityRoute(req.url ?? "", req.method ?? "", req, res, process.cwd()); });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const base = { hostDir, providerId: "routelevel", issuer: "https://idp.example", clientId: "route-client", clientSecretFile,
+      redirectUri: "https://amc.example/host/api/auth/oidc/routelevel/callback" };
+    const oidc = () => {
+      const provider = loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "routelevel");
+      return provider?.type === "OIDC" ? provider.oidc : undefined;
+    };
+    try {
+      const { port } = server.address() as { port: number };
+      const post = (body: Record<string, unknown>) => fetch(`http://127.0.0.1:${port}/api/v1/identity/provider/add-oidc`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      for (const [setting, bad] of [["requiredAcr", { requiredAcr: "" }], ["requiredAmr", { requiredAmr: [] }]] as const) {
+        const refused = await post({ ...base, ...bad });
+        expect(refused.status, setting).toBe(400);
+        const { error } = await refused.json() as { error: string };
+        expect(error, setting).toContain(`Invalid OIDC provider setting: ${setting}`);
+        expect(error, setting).not.toContain("route-level-client-secret");
+        expect(oidc(), setting).toBeUndefined();
+      }
+      const added = await post({ ...base, requiredAcr: "urn:example:loa:mfa", requiredAmr: ["pwd", "otp"] });
+      expect(added.status, await added.clone().text()).toBe(201);
+      expect(oidc()).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["pwd", "otp"] });
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  test("the OIDC add and configure commands keep sign-in requirements through rotation and refuse an empty method", () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-command-");
+    identityInitCli(hostDir);
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    const configure = (command: string[], ...options: string[]) => spawnSync(process.execPath, [
+      resolve("dist/cli.js"), ...command, "--host-dir", hostDir, "--id", "methods",
+      "--issuer", "https://idp.example", "--client-id", "app", "--client-secret-file", clientSecretFile,
+      "--redirect-uri", "https://amc.example/host/api/auth/oidc/methods/callback", ...options
+    ], { encoding: "utf8", cwd: hostDir, timeout: 60_000 });
+    const level = { requiredAcr: "urn:example:mfa", requiredAmr: ["pwd", "otp"] };
+    const provider = () => loadIdentityConfig(hostDir).identity.providers.find(row => row.id === "methods");
+    writeFileSync(clientSecretFile, "initial-fixture-secret");
+    const added = configure(["identity", "provider", "add", "oidc"], "--required-acr", level.requiredAcr, "--required-amr", "pwd, otp");
+    expect(added.status, added.stderr).toBe(0);
+    expect(provider()).toMatchObject({ oidc: level });
+
+    writeFileSync(clientSecretFile, "rotated-fixture-secret");
+    const rotated = configure(["sso", "configure", "oidc"]);
+    expect(rotated.status, rotated.stderr).toBe(0);
+    expect(provider()).toMatchObject({ oidc: level });
+
+    writeFileSync(clientSecretFile, "rejected-fixture-secret");
+    const refused = configure(["sso", "configure", "oidc"], "--required-amr", "pwd,,otp");
+    expect(refused.status).toBe(1);
+    expect(refused.stdout + refused.stderr).toContain("requiredAmr");
+    expect(refused.stdout + refused.stderr).not.toContain("rejected-fixture-secret");
+    const compact = configure(["sso", "configure", "saml"], "--required-amr", "otp");
+    expect(compact.status).toBe(1);
+    expect(compact.stdout + compact.stderr).toContain("require an OIDC provider");
+    expect(provider()).toMatchObject({ oidc: level });
+    expect(getHostVaultSecret(hostDir, "identity/methods/oidc/clientSecret")).toBe("rotated-fixture-secret");
+  }, 200_000);
+
+  test("re-adding an OIDC provider keeps its required level unless told otherwise, and a bad setting changes nothing", () => {
+    const { hostDir } = initHostWorkspace("amc-identity-oidc-level-keep-");
+    const clientSecretFile = join(hostDir, "oidc-secret.txt");
+    writeFileSync(clientSecretFile, "first-secret");
+    identityInitCli(hostDir);
+    const base = { hostDir, providerId: "keeplevel", issuer: "https://idp.example", clientId: "keep-client", clientSecretFile,
+      redirectUri: "https://amc.example/host/api/auth/oidc/keeplevel/callback" };
+    const oidc = () => {
+      const provider = loadIdentityConfig(hostDir).identity.providers.find((row) => row.id === "keeplevel");
+      return provider?.type === "OIDC" ? provider.oidc : undefined;
+    };
+    identityProviderAddOidcCli({ ...base, requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+
+    // Rotating the secret without repeating the flags must keep the existing level.
+    writeFileSync(clientSecretFile, "second-secret");
+    identityProviderAddOidcCli(base);
+    expect(oidc()).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+    expect(getHostVaultSecret(hostDir, "identity/keeplevel/oidc/clientSecret")).toBe("second-secret");
+
+    // A malformed setting or a misspelled key is refused before the stored secret or the config changes.
+    writeFileSync(clientSecretFile, "third-secret");
+    for (const bad of [{ requiredAmr: [] }, { requiredAmr: "otp" }, { requiredAcr: "" }, { requireAcr: "urn:example:loa:pwd" }, { required_amr: ["pwd"] }]) {
+      expect(() => identityProviderAddOidcCli({ ...base, ...bad } as Parameters<typeof identityProviderAddOidcCli>[0]), JSON.stringify(bad)).toThrow();
+      expect(getHostVaultSecret(hostDir, "identity/keeplevel/oidc/clientSecret"), JSON.stringify(bad)).toBe("second-secret");
+      expect(oidc(), JSON.stringify(bad)).toMatchObject({ requiredAcr: "urn:example:loa:mfa", requiredAmr: ["otp"] });
+    }
+
+    // An explicit null removes a setting.
+    identityProviderAddOidcCli({ ...base, requiredAcr: null, requiredAmr: null });
+    expect(oidc()?.requiredAcr).toBeUndefined();
+    expect(oidc()?.requiredAmr).toBeUndefined();
+
+    // A misspelled level key in a hand-written config is refused, not silently dropped.
+    const { path } = identityProviderAddOidcCli(base);
+    const written = YAML.parse(readFileSync(path, "utf8")) as { identity: { providers: Array<{ oidc: Record<string, unknown> }> } };
+    written.identity.providers[0]!.oidc.requireAcr = "urn:example:loa:mfa";
+    writeFileSync(path, YAML.stringify(written));
+    expect(() => loadIdentityConfig(hostDir)).toThrow(/requireAcr/);
+  });
+
   test("SAML ACS path verifies signed compact assertion and grants mapped roles", async () => {
     const { hostDir } = initHostWorkspace("amc-identity-saml-");
     const routerPort = await pickPort();
@@ -627,34 +1019,37 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       defaultWorkspaceId: "default"
     });
     try {
-      const login = await httpCall({
-        url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/login`,
-        method: "GET"
-      });
-      expect(login.status).toBe(302);
-      const redirectUrl = new URL(String(login.headers.location ?? ""));
-      const relayState = redirectUrl.searchParams.get("RelayState") ?? "";
-      const requestRaw = redirectUrl.searchParams.get("SAMLRequest") ?? "";
-      const requestJson = JSON.parse(Buffer.from(requestRaw, "base64").toString("utf8")) as {
-        requestId: string;
+      const signIn = async (groups: string[]) => {
+        const login = await httpCall({
+          url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/login`,
+          method: "GET"
+        });
+        expect(login.status).toBe(302);
+        const redirectUrl = new URL(String(login.headers.location ?? ""));
+        const relayState = redirectUrl.searchParams.get("RelayState") ?? "";
+        const requestRaw = redirectUrl.searchParams.get("SAMLRequest") ?? "";
+        const requestJson = JSON.parse(Buffer.from(requestRaw, "base64").toString("utf8")) as {
+          requestId: string;
+        };
+        const samlResponse = buildCompactSamlResponse({
+          idpIssuer,
+          audience: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/metadata`,
+          inResponseTo: requestJson.requestId,
+          subject: "saml-user-1",
+          email: "saml-user@example.com",
+          groups,
+          privateKeyPem: idpPrivatePem
+        });
+        return httpCall({
+          url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`,
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded"
+          },
+          body: `SAMLResponse=${encodeURIComponent(samlResponse)}&RelayState=${encodeURIComponent(relayState)}`
+        });
       };
-      const samlResponse = buildCompactSamlResponse({
-        idpIssuer,
-        audience: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/metadata`,
-        inResponseTo: requestJson.requestId,
-        subject: "saml-user-1",
-        email: "saml-user@example.com",
-        groups: ["amc-ws-default-owner"],
-        privateKeyPem: idpPrivatePem
-      });
-      const acs = await httpCall({
-        url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`,
-        method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded"
-        },
-        body: `SAMLResponse=${encodeURIComponent(samlResponse)}&RelayState=${encodeURIComponent(relayState)}`
-      });
+      const acs = await signIn(["amc-ws-default-owner"]);
       expect(acs.status).toBe(302);
       const cookie = parseSetCookie(acs.headers);
       const me = await httpCall({
@@ -664,6 +1059,65 @@ describe("enterprise identity (OIDC/SAML/SCIM)", () => {
       });
       expect(me.status).toBe(200);
       expect(me.body).toContain("saml-user@example.com");
+      const member = { hostDir, username: "saml-user@example.com", workspaceId: "default" };
+      expect(workspaceRolesForUser(member)).toEqual(["AUDITOR", "OWNER"]);
+      expect((await signIn([])).status).toBe(302);
+      expect(workspaceRolesForUser(member)).toEqual([]);
+    } finally {
+      await host.close();
+    }
+  }, 40_000);
+
+  test("compact sign-in ACS refuses a signed assertion without an expiry and creates no session", async () => {
+    const { hostDir } = initHostWorkspace("amc-identity-saml-noexp-");
+    const routerPort = await pickPort();
+    const idpIssuer = `http://127.0.0.1:${await pickPort()}`;
+    const keyPair = generateKeyPairSync("ed25519");
+    const idpPrivatePem = keyPair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+    const certPath = join(hostDir, "idp-cert.pem");
+    writeFileSync(certPath, keyPair.publicKey.export({ format: "pem", type: "spki" }).toString());
+    const audience = `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/metadata`;
+    identityInitCli(hostDir);
+    identityProviderAddSamlCli({
+      hostDir,
+      providerId: "samltest",
+      displayName: "Compact Test",
+      entryPoint: `${idpIssuer}/saml/login`,
+      issuer: idpIssuer,
+      idpCertFile: certPath,
+      spEntityId: audience,
+      acsUrl: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`
+    });
+    identityMappingAddCli({ hostDir, group: "amc-ws-default-owner", workspaceId: "default", roles: ["OWNER"] });
+    const host = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: routerPort, defaultWorkspaceId: "default" });
+    try {
+      const login = await httpCall({ url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/login`, method: "GET" });
+      expect(login.status).toBe(302);
+      const redirectUrl = new URL(String(login.headers.location ?? ""));
+      const relayState = redirectUrl.searchParams.get("RelayState") ?? "";
+      const requestJson = JSON.parse(Buffer.from(redirectUrl.searchParams.get("SAMLRequest") ?? "", "base64").toString("utf8")) as { requestId: string };
+      const base = {
+        issuer: idpIssuer,
+        audience,
+        inResponseTo: requestJson.requestId,
+        subject: "saml-noexp-1",
+        email: "saml-noexp@example.com",
+        groups: ["amc-ws-default-owner"],
+        notBefore: Date.now() - 60_000
+      };
+      const signature = sign(null, Buffer.from(canonicalize({ ...base, signature: undefined }), "utf8"), idpPrivatePem);
+      const samlResponse = Buffer.from(JSON.stringify({ ...base, signature: b64url(signature) }), "utf8").toString("base64");
+      const acs = await httpCall({
+        url: `http://127.0.0.1:${routerPort}/host/api/auth/saml/samltest/acs`,
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: `SAMLResponse=${encodeURIComponent(samlResponse)}&RelayState=${encodeURIComponent(relayState)}`
+      });
+      expect(acs.status).toBe(401);
+      expect(acs.body).toContain("invalid SAML response");
+      expect(acs.headers["set-cookie"]).toBeUndefined();
+      const { listHostUsers } = await import("../src/workspaces/hostDb.js");
+      expect(listHostUsers(hostDir).some((user) => user.username.includes("saml-noexp"))).toBe(false);
     } finally {
       await host.close();
     }

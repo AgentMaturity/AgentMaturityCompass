@@ -9,8 +9,9 @@ import { capturePassportBadgeRead } from "./passportLazyReads.js";
 import { loadPassportPolicyAttemptAsync, preparePassportPolicyAsync } from "./passportPairPublication.js";
 import { passportPublicationFailure, type PassportPublicationOptions } from "./passportPublication.js";
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { createApprovalForIntent, consumeApprovedExecution, verifyApprovalForExecution } from "../approvals/approvalEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
@@ -18,6 +19,7 @@ import { PASSPORT_POLICY_CONFIGURED, witnessConfiguration } from "../transparenc
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { childPath } from "../utils/pathSafety.js";
 import { passportPolicySchema, type PassportPolicy } from "./passportPolicySchema.js";
 import {
   defaultPassportExportPath,
@@ -36,7 +38,7 @@ import {
 } from "./passportStore.js";
 import { publishPassportRevocation } from "./passportRevocationList.js";
 import { computePassportExpiresTs } from "./passportConstants.js";
-import { verifyPassportArtifactFile, verifyPassportWorkspace } from "./passportVerifier.js";
+import { verifyPassportArtifactFile, verifyPassportWorkspace, type PassportVerifyResult } from "./passportVerifier.js";
 import { loadTrustContext, workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { untrustedReasons } from "../trust/verifierReport.js";
 
@@ -57,7 +59,7 @@ function pendingExportDir(workspace: string): string {
 }
 
 function pendingExportPath(workspace: string, approvalRequestId: string): string {
-  return join(pendingExportDir(workspace), `${approvalRequestId}.json`);
+  return childPath(pendingExportDir(workspace), "the pending exports folder", `${approvalRequestId}.json`);
 }
 
 function savePendingExport(workspace: string, pending: z.infer<typeof pendingExportSchema>): string {
@@ -306,6 +308,18 @@ export function passportVerifyForApi(params: {
   return verified;
 }
 
+/** A passport that a person chose in the browser, in base64. AMC checks a copy of its own and keeps none. `signedHere`: this folder made it. */
+export function passportVerifyBytesForApi({ workspace, data, trust }: {
+  workspace: string; data: string; trust: TrustContext;
+}): PassportVerifyResult & { signedHere: boolean } {
+  const copies = mkdtempSync(join(tmpdir(), "amc-passport-check-"));
+  try {
+    const file = join(copies, "chosen.amcpass");
+    writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600, flag: "wx" });
+    return { ...passportVerifyForApi({ workspace, file, trust }), signedHere: verifyPassportArtifactFile({ workspace, file, trust: workspaceSelfTrust(workspace) }).ok };
+  } finally { rmSync(copies, { recursive: true, force: true }); }
+}
+
 export function passportCacheLatestForApi(params: {
   workspace: string;
   scopeType?: string | null;
@@ -349,7 +363,7 @@ export function passportBadgeForApi(params: {
 }
 
 function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact>["passport"], ledgerNotClean = false) {
-  const maturity = typeof passport.maturity.overall === "number" ? passport.maturity.overall.toFixed(1) : "UNKNOWN";
+  const maturity = typeof passport.maturity.overall === "number" ? `${passport.maturity.overall.toFixed(1)}/5` : "no level yet";
   const assurance = typeof passport.checkpoints.lastAssuranceCert.riskAssuranceScore === "number"
     ? String(Math.round(passport.checkpoints.lastAssuranceCert.riskAssuranceScore))
     : "UNKNOWN";
@@ -358,7 +372,7 @@ function renderPassportBadge(passport: ReturnType<typeof inspectPassportArtifact
     : "UNKNOWN";
   const badge = [
     ledgerNotClean ? "AMC INFO self-issued (ledger not verified now)" : `AMC ${badgeStatus(passport.status.label)} self-issued`,
-    `maturity=${maturity}/5`,
+    `maturity=${maturity}`,
     `assurance=${assurance}`,
     `risks=${riskSummary(passport)}`,
     `value=${value}`,
@@ -721,8 +735,8 @@ export function capturePassportInitialization(workspace: string, options: Passpo
   } });
 }
 /** The explicit init path (`amc passport init`): it witnesses the policy, unlike the lazy readers. */
-export async function passportPolicyForApiAsync(workspace: string, options: PassportPublicationOptions = {}) {
-  const loaded = await loadPassportPolicyAttemptAsync(workspace, { ...options });
+export async function passportPolicyForApiAsync(workspace: string, options: PassportPublicationOptions = {}): Promise<ReturnType<typeof passportPolicyForApi>> {
+  const loaded = await loadPassportPolicyAttemptAsync(workspace, options, "init");
   loaded.assertCurrent(); witnessConfiguration(workspace, PASSPORT_POLICY_CONFIGURED, passportPolicyPath(workspace));
   const signature = verifyPassportPolicySignature(workspace); loaded.assertCurrent();
   return { policy: loaded.policy, signature };

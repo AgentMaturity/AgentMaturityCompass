@@ -25,7 +25,9 @@ export const approvalClassPolicySchema = z.object({
   rolesAllowed: z.array(roleSchema).default(["APPROVER", "OWNER"]),
   requireDistinctUsers: z.boolean().default(false),
   ttlMinutes: z.number().int().min(1).default(15),
-  requireAssurancePacks: z.record(z.string().min(1), assuranceRequirementSchema).optional()
+  requireAssurancePacks: z.record(z.string().min(1), assuranceRequirementSchema).optional(),
+  /** Tools for which the own yes of an owner who works alone is enough (rules/callRule.ts). The number above stays for everything else. */
+  ownYesFor: z.array(z.string().min(1).max(128)).max(16).optional()
 });
 
 /** The A4 gate-policy fields a project may change at all (each change may still only tighten, design §6.3). */

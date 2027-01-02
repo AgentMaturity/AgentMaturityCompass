@@ -7,6 +7,7 @@ import {
   deriveTrustSummaryFromRun,
   verifyActionPolicySignature
 } from "../governor/actionPolicyEngine.js";
+import { latestDecisionRun } from "../governor/runTrust.js";
 import { verifiedGovernorAssuranceSummary } from "../assurance/assuranceRunner.js";
 import { predictGovernorPermissions } from "./governorWhatIf.js";
 import { predictBudgetPressure } from "./budgetsWhatIf.js";
@@ -130,7 +131,9 @@ export function simulateTargetWhatIf(params: {
   }
 
   const target = patchedTarget(activeTarget, Object.fromEntries(changes.map((row) => [row.questionId, row.proposedTarget])));
-  const trust = deriveTrustSummaryFromRun(params.workspace, agentId, run);
+  // The live decision's own reading of the run, so the prediction names the same gates.
+  const decision = latestDecisionRun(params.workspace, agentId);
+  const trust = deriveTrustSummaryFromRun(params.workspace, agentId, decision.run, decision.refusal);
   const assurance = verifiedGovernorAssuranceSummary( // sealed reports only (security sweep 2026-10-31)
     params.workspace,
     agentId,
@@ -140,7 +143,7 @@ export function simulateTargetWhatIf(params: {
   const governor = predictGovernorPermissions({
     workspace: params.workspace,
     agentId,
-    run,
+    run: decision.run,
     targetProfile: target,
     trust,
     assurance,

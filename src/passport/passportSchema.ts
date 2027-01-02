@@ -1,3 +1,4 @@
+import { piiFindingSchema as passportPiiFindingSchema } from "../utils/piiScan.js";
 import { signatureEnvelopeSchema } from "../crypto/signing/signatureEnvelope.js";
 import { z } from "zod";
 import { evidenceCoverageSchema, fiveLayersSchema, valueDimensionFields } from "../bench/benchSchema.js";
@@ -185,12 +186,7 @@ export const passportSignatureSchema = z.object({
   envelope: signatureEnvelopeSchema.optional()
 });
 
-export const passportPiiFindingSchema = z.object({
-  severity: z.enum(["HIGH", "MEDIUM", "LOW"]),
-  type: z.enum(["EMAIL", "URL", "FILE_PATH", "TOKEN", "PRIVATE_KEY", "FREE_TEXT"]),
-  path: z.string().min(1),
-  snippetRedacted: z.string().min(1)
-});
+export { passportPiiFindingSchema };
 
 export const passportPiiScanSchema = z.object({
   v: z.literal(1),

@@ -33,6 +33,7 @@ import {
 } from "./assembly/promptTypes.js";
 import { PromptAssemblyRegistry, type PromptRegistryOptions } from "./assembly/promptRegistry.js";
 import type { ContextPlugin } from "./context/contextTypes.js";
+import { organisationContext } from "./context/organisationContext.js";
 import { createInstructionsContextPlugin } from "./context/instructionsContext.js";
 import type { InstructionLoad } from "./context/instructionFiles.js";
 import { createTimeContextPlugin } from "./context/timeContext.js";
@@ -68,7 +69,8 @@ export const GOVERNANCE_ORDER = HARNESS_IDENTITY_ORDER + 50;
 const CONTEXT_RULE =
   "Runtime context reaches you as a user-role snapshot that is refreshed between " +
   "steps. The most recent snapshot supersedes every earlier one; treat superseded " +
-  "snapshots as history rather than as current fact.";
+  "snapshots as history rather than as current fact. A part that the most recent snapshot " +
+  "names as unchanged still holds in full, as an earlier snapshot gave it.";
 
 /**
  * What the model is told about human-in-the-loop — emitted only when it is true.
@@ -85,6 +87,7 @@ const APPROVAL_RULE =
   "attempt an equivalent action by another route.";
 
 export interface AgentPromptProfileOptions {
+  readonly chatWithoutTools?: boolean;
   /** The workspace whose instruction files are read, and whose name is a variable. */
   readonly workspace: string;
   /** The agent this prompt is for. Exposed to sections as `{{agent_id}}`. */
@@ -93,7 +96,7 @@ export interface AgentPromptProfileOptions {
   readonly persona?: string;
   /**
    * HP-36 fourth review: the persona is the WHOLE system text, sent byte for byte: no harness identity, no governance,
-   * no context, no variable expansion (the eval judge, whose calibration approved exactly that text).
+   * no context but `extraContextPlugins`, no variable expansion (the eval judge, whose calibration approved exactly that text).
    */
   readonly literalSystemText?: boolean;
   /** Replaces the default harness identity without giving up its order. */
@@ -108,7 +111,7 @@ export interface AgentPromptProfileOptions {
   /** Opt in to the agent's validated mission, constraints and escalation graph as literal runtime context. */
   readonly missionContext?: boolean;
   /** This turn runs in plan mode (SH-LOOP-04). The plugin is registered either way; only its text changes. */
-  readonly planMode?: boolean;
+  readonly planMode?: boolean | "read";
   /**
    * Replaces the default plugin set outright.
    *
@@ -177,21 +180,23 @@ const FOLDER_NOT_TRUSTED: UntrustedSourceFindings = Object.freeze({ kind: "works
 
 /**
  * HP-19: the instruction files load only from a folder this machine trusts (`admitFolderContent`). The check runs at the
- * first step, after the session exists (a run makes its keys before it composes), and holds for the composition. When
+ * first step, after the session exists (a run makes its keys before it composes). A yes holds for the composition; without
+ * one the next step asks again, so an open chat reads the files after a person trusted the folder. When
  * the folder is not trusted the model is told so instead, and the finding is recorded once in the session evidence. Same
  * plugin name and order, so the composition digest does not change.
  */
-function folderGated(workspace: string, plugin: ContextPlugin): ContextPlugin {
+function folderGated(workspace: string, plugin: ContextPlugin, quiet = false): ContextPlugin {
   let verdict: FolderContentVerdict | undefined;
   return { name: plugin.name, order: plugin.order,
-    collect: async input => (verdict ??= admitFolderContent(workspace)).loaded ? plugin.collect(input)
-      : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
+    collect: async input => (verdict?.loaded ? verdict : verdict = admitFolderContent(workspace)).loaded ? plugin.collect(input)
+      : quiet ? "" : "This folder's instruction files, skills, hooks and project MCP servers were not loaded: nobody has trusted this folder on this machine. Work without them.",
     findings: () => verdict === undefined ? [] : verdict.loaded ? plugin.findings?.() ?? [] : [FOLDER_NOT_TRUSTED] };
 }
 
 /** The default runtime context of a native run: what the workspace says, and when it is. */
 function defaultContextPlugins(options: AgentPromptProfileOptions): readonly ContextPlugin[] {
   return [
+    ...(options.instructionFiles === false ? [] : organisationContext()),
     ...(options.instructionFiles === false ? [] : [folderGated(options.workspace, createInstructionsContextPlugin({
       workspace: options.workspace,
       workspaceOnly: true,
@@ -204,11 +209,13 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
         ? {}
         : { maxTotalBytes: options.maxInstructionTotalBytes }),
       ...(options.onInstructionLoad === undefined ? {} : { onLoad: options.onInstructionLoad })
-    }))]),
+    }), options.chatWithoutTools)]),
     // HP-20: skills skill.load withholds (their text was flagged) are recorded in the session evidence. Registered only
     // when one is withheld, so a session with none composes exactly as before this lane (its digest and resume unchanged).
-    ...(withheldSkills(() => workspaceSkillRoots(options.workspace)).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace))]),
-    createPlanModeContextPlugin(options.planMode === true),
+    // Without AMC's home, for the same reason: a flagged skill accepted there must not stop the chats opened before it.
+    // The session's skill discovery row says it is withheld instead (src/skills/skillEvidence.ts).
+    ...(withheldSkills(() => workspaceSkillRoots(options.workspace, "")).length === 0 ? [] : [withheldSkillsContextPlugin(() => workspaceSkillRoots(options.workspace, ""))]),
+    createPlanModeContextPlugin(options.planMode ?? false),
     createTimeContextPlugin({
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone })
@@ -228,7 +235,7 @@ function defaultContextPlugins(options: AgentPromptProfileOptions): readonly Con
  */
 export function agentPromptProfile(options: AgentPromptProfileOptions): AgentPromptProfile {
   if (options.literalSystemText === true) {
-    return { registry: { includeHarnessIdentity: false }, variables: {}, contextPlugins: [],
+    return { registry: { includeHarnessIdentity: false }, variables: {}, contextPlugins: options.extraContextPlugins ?? [],
       sections: [{ name: PERSONA_SECTION, order: PERSONA_ORDER, text: options.persona ?? "", literal: true }] };
   }
   const contextPlugins = [

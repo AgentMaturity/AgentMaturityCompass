@@ -1,8 +1,13 @@
 import http from "node:http";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { handleRequest, computeQuickScore } from "../api/index.js";
+import { handleRequest, computeQuickScore, createApiServer, drainApiServer } from "../api/index.js";
 import { questionBank } from "../src/diagnostic/questionBank.js";
+import { getRapidQuestions, scoreRapidAssessment } from "../src/diagnostic/rapidQuickscore.js";
+import { getAllQuestions, scoreFullDiagnostic } from "../src/diagnostic/fullDiagnostic.js";
 import { listAssurancePacks } from "../src/assurance/packs/index.js";
 import { listIndustryPacks } from "../src/domains/industryPacks.js";
 
@@ -23,6 +28,28 @@ afterAll(async () => {
 });
 
 describe("standalone API compatibility and readiness", () => {
+  it("scores real bank IDs with the CLI survey math, without promoting answers to observed levels", async () => {
+    for (const [rapid, points] of [[true, 5], [false, 5], [true, 0], [false, 0], [true, 1], [false, 1]] as const) {
+      const responses = Object.fromEntries((rapid ? getRapidQuestions() : getAllQuestions()).map(q => [q.id, points]));
+      const result = rapid ? scoreRapidAssessment(responses) : scoreFullDiagnostic(responses, 0);
+      // One connection for each request: the scoring above can outlast an idle connection.
+      const r = await fetch(origin + "/api/quickscore", { method: "POST", headers: { connection: "close" }, body: JSON.stringify({ responses, mode: rapid ? "rapid" : "full" }) });
+      const data = await r.json();
+      expect(r.status).toBe(200);
+      expect(data.composite).toBe(points * 20);
+      expect(data.composite).toBe(result.percentage);
+      const cli = spawnSync(process.execPath, [resolve("dist/cli.js"), "quickscore", ...(rapid ? ["--rapid"] : []),
+        "--answers", JSON.stringify(responses), "--json"], { cwd: tmpdir(), encoding: "utf8", timeout: 30000 });
+      expect(cli.status, cli.stderr).toBe(0);
+      const score = JSON.parse(cli.stdout);
+      expect(data.composite).toBe(score.percentage);
+      expect(data.level).toBe(score.preliminaryLevel ?? score.overallLevel);
+      expect(data.level).toBe(points ? "L1" : "L0");
+      expect(data.level).toBe("preliminaryLevel" in result ? result.preliminaryLevel : result.overallLevel);
+      expect(data.evidenceVerified).toBe(false);
+      for (const row of Object.values(data.dimensions) as { level: string }[]) expect(row.level).toBe(points ? "L1" : "L0");
+    }
+  }, 180000);
   it("reports actual catalogs/version rather than stale hardcoded counts", async () => {
     const response = await fetch(`${origin}/api/health`);
     const body = await response.json();
@@ -33,6 +60,26 @@ describe("standalone API compatibility and readiness", () => {
       sectorPacks: listIndustryPacks().length, moduleInventoryBasis: "compiled_js_files"
     });
     expect(body.modules).toBeGreaterThan(0);
+  });
+  it("drains an admitted request before stopping", async () => {
+    const instance = createApiServer();
+    await new Promise<void>(resolve => instance.listen(0, "127.0.0.1", resolve));
+    const address = instance.address();
+    if (!address || typeof address === "string") throw new Error("Missing listen address");
+    const admitted = new Promise<void>(resolve => instance.once("request", () => resolve()));
+    const req = http.request({ host: "127.0.0.1", port: address.port, method: "POST", path: "/api/quickscore",
+      headers: { connection: "close" } });
+    const result = new Promise<number | undefined>((resolve, reject) => {
+      req.on("response", res => { res.resume(); resolve(res.statusCode); });
+      req.on("error", reject);
+    });
+    req.write('{"responses":');
+    await admitted;
+    const drained = drainApiServer(instance);
+    expect(instance.listening).toBe(false);
+    req.end('{"AMC-1.1":3}}');
+    expect(await result).toBe(200);
+    await drained;
   });
   it("preserves numeric scoring/clamping and identifies self-reported results", async () => {
     const input = { agentId: "legacy", responses: { "SO-01": 10, "SK-01": -1, "unrecognized": 5 } };
@@ -51,7 +98,7 @@ describe("standalone API compatibility and readiness", () => {
       method: "POST", body: '{"responses":{"SO-01":1e999}}'
     });
     expect(overflow.status).toBe(400);
-    for (const responses of [null, [], { "SO-01": "not-a-level" }]) {
+    for (const responses of [null, [], {}, { "typo": 4 }, { "AMC-unknown": 5 }, { "SO-01": "not-a-level" }]) {
       const response = await fetch(`${origin}/api/quickscore`, {
         method: "POST", body: JSON.stringify({ agentId: "invalid", responses })
       });
@@ -91,9 +138,8 @@ describe("standalone API compatibility and readiness", () => {
     expect(access.status).toBe(200);
     expect(await access.json()).toMatchObject({ priceUsdMonthly: "0.00", checkoutUrl: null, checkoutAvailable: false });
     const badge = await fetch(`${origin}/api/badge/legacy`);
-    expect(badge.status).toBe(200);
-    expect(badge.headers.get("X-AMC-Score-Basis")).toBe("placeholder-not-measured");
-    expect(await badge.text()).toContain("<svg");
+    expect(badge.status).toBe(404);
+    expect(await badge.text()).not.toContain("<svg");
     expect((await fetch(`${origin}/api`)).status).toBe(200);
     expect((await fetch(`${origin}/missing`)).status).toBe(404);
   });

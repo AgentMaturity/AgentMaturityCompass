@@ -2,7 +2,7 @@
  * SH-PROVIDERS-02: reasoning controls mapped per native provider, refused where the wire is not decoded.
  *
  * Mutation checks: remove the budget bound → (2) fails;
- * let the default branch pass `reasoning_effort` through for openai → (5) fails; drop Gemini's both-given refusal → (3) fails;
+ * let the default branch pass `reasoning_effort` through for Azure → (5) fails; drop Gemini's both-given refusal → (3) fails;
  * drop the Anthropic effort vocabulary check → (2) fails on "HIGH"; send adaptive for a budget → (2) fails.
  */
 import { describe, expect, test } from "vitest";
@@ -101,12 +101,39 @@ describe("SH-PROVIDERS-02 reasoning params", () => {
     expect(() => paramsFor("ollama", 64, { thinkingBudget: "5" })).toThrow(/not an Ollama wire option/);
   });
 
-  test("(5) DeepSeek is unchanged; OpenAI, compat, Azure and the stub are refused with the limit named (D-05)", () => {
+  test("(5) reasoning effort follows each route and unsupported controls name the limit", () => {
     expect(paramsFor("deepseek", 64, { thinking: "enabled", reasoningEffort: "high" })).toMatchObject({ thinking: { type: "enabled" }, reasoning_effort: "high" });
     expect(() => paramsFor("deepseek", 64, { thinkingBudget: "5" })).toThrow(/not a DeepSeek wire option/);
-    for (const id of ["openai", "openai-responses", "groq", "azure-openai", "stub"]) {
+    for (const id of ["openai", "openai-responses", "groq"]) {
+      expect(paramsFor(id, 64, { reasoningEffort: "high" })).toMatchObject(id === "openai-responses" ? { reasoning: { effort: "high" } } : { reasoning_effort: "high" });
+      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(`${id} has no switch that turns thinking on`);
+    }
+    for (const id of ["azure-openai", "stub"]) {
       expect(() => paramsFor(id, 64, { reasoningEffort: "high" })).toThrow(/not admitted for provider/);
-      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(/D-05/);
+      expect(() => paramsFor(id, 64, { thinking: "enabled" })).toThrow(`not admitted for provider "${id}"`);
     }
   });
+});
+
+test.each([
+  ["anthropic", "claude-opus-5", { thinking: { type: "adaptive", display: "summarized" } }],
+  ["gemini", "gemini-2.5-pro", { generationConfig: { thinkingConfig: { includeThoughts: true } } }],
+  ["openai-responses", "gpt-5", { reasoning: { summary: "auto" } }],
+  ["ollama", "small", null]
+] as const)("%s takes the thinking summary choice without changing other request fields", (provider, model, summary) => {
+  const make = (thinkingSummary?: string) => paramsFor(provider, 4096, { model, thinkingSummary });
+  const usual = make();
+  expect(JSON.stringify(usual)).not.toMatch(/summarized|includeThoughts|"summary"/);
+  expect(make("never")).toEqual(usual);
+  if (summary === null) expect(make("always")).toEqual(usual);
+  else expect(make("always")).toMatchObject(summary);
+  expect(make("usual")).toEqual(provider === "openai-responses" ? usual : make("always"));
+  expect(() => make("sometimes")).toThrow("--thinking-summary takes usual, always or never.");
+});
+
+test("the terminal names the thinking choice when OpenAI refuses a summary", async () => {
+  const { renderNativeRunDiagnostics } = await import("../src/agent/nativeFailureGuidance.js");
+  const row = { eventId: "request", source: "request-failure", turn: 1, step: 1 };
+  expect(renderNativeRunDiagnostics([{ ...row, summaryRefused: true }])).toContain("OpenAI gives this organisation no summary of the thinking; --thinking-summary never asks without one");
+  expect(renderNativeRunDiagnostics([row])).not.toContain("--thinking-summary");
 });

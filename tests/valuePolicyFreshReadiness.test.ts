@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
-import { initWorkspace } from "../src/workspace.js";
+import { initWorkspace, loadAMCConfig, verifyAmcConfigSignature } from "../src/workspace.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { runStudioForeground } from "../src/studio/studioSupervisor.js";
 import { runBootstrap } from "../src/bootstrap/bootstrap.js";
@@ -112,6 +112,9 @@ describe("fresh workspace value policy readiness (P2-06-D2)", () => {
       lanMode: false, bind: "127.0.0.1", studioPort: 0, allowedCidrs: [], enableNotary: false, notaryBaseUrl: "http://127.0.0.1:1",
       notaryRequiredAttestation: "SOFTWARE", notaryAuthSecret: null });
     expect(verifyValuePolicySignature(workspace).valid).toBe(true);
+    // T-107: bootstrap declares the isolated trust boundary in a signed configuration, as amc init does.
+    expect(loadAMCConfig(workspace).security.trustBoundaryMode).toBe("isolated");
+    expect(verifyAmcConfigSignature(workspace).valid).toBe(true);
     const ready = await readyz(workspace);
     expect(ready.body).not.toContain("VALUE_POLICY_UNTRUSTED");
     expect(ready.status).toBe(200);

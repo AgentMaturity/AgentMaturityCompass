@@ -210,6 +210,12 @@ export async function rewrapDataKeys(workspace: string, opts: ProviderOptions & 
   return rewrapped;
 }
 
+/** For a thread that checks records and holds no vault (ops/backup/recordCheck.ts): its keys come from the thread that does. */
+export function lendLedgerDataKeys(workspace: string, lent: ReadonlyMap<number, Uint8Array>): void {
+  const cache = cacheFor(workspace);
+  for (const [version, key] of lent) cache.set(version, checkedKey(key, "file"));
+}
+
 /** Zeroizes and forgets cached plaintext keys (one workspace, or all). */
 export function closeLedgerDataKeys(workspace?: string): void {
   const only = workspace === undefined ? undefined : resolve(workspace);

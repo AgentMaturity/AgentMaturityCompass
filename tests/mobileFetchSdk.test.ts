@@ -56,6 +56,39 @@ describe("AMC mobile fetch bridge", () => {
     expect(headers["x-amc-sdk-name"]).toBe("amc-mobile-fetch");
   });
 
+  test.each(["request", "injected"])("strips a Claude API key from %s headers", async source => {
+    const carrier = { "X-Anthropic-Api-Key": "fixture-secret" };
+    const send = createAMCMobileFetchBridge({ bridgeUrl: "https://studio.invalid", token: "fixture", agentId: "sample",
+      injectHeaders: source === "injected" ? carrier : {},
+      fetchImpl: async (_input, init) => new Response(JSON.stringify(headersObject(init?.headers)))
+    });
+    const sent = await send("https://api.anthropic.com/v1/messages", { method: "POST", headers: source === "request" ? carrier : {} });
+    const headers = await sent.json();
+    expect(headers).not.toHaveProperty("x-anthropic-api-key");
+    expect(headers.authorization).toBe("Bearer fixture");
+  });
+
+  test("the mobile request drops provider keys and never opts in to redirects", async () => {
+    let target = "";
+    let request: RequestInit | undefined;
+    const send = createAMCMobileFetchBridge({ bridgeUrl: "https://studio.invalid", token: "fixture", agentId: "sample",
+      stripProviderAuth: false, injectHeaders: { "x-api-key": "REDACT", Authorization: "REDACT" },
+      fetchImpl: async (input, init) => {
+        target = String(input); request = init;
+        throw new Error("fixture offline");
+      }
+    });
+    const attempt = send("https://generativelanguage.googleapis.com/v1beta/models/test:generateContent?key=REDACT&trace=123&api_key=REDACT&access_token=REDACT",
+      { method: "POST", headers: { "x-goog-api-key": "REDACT", cookie: "sid=REDACT" }, redirect: "follow", credentials: "include" });
+    await expect(attempt).rejects.toMatchObject({ code: "NETWORK_ERROR" });
+    await expect(attempt).rejects.not.toThrow(/REDACT|trace=123/);
+    expect(target).toBe("https://studio.invalid/bridge/gemini/v1beta/models/test:generateContent?trace=123");
+    expect(request).toMatchObject({ redirect: "error", credentials: "omit" });
+    expect(headersObject(request?.headers)).not.toHaveProperty("cookie");
+    expect(headersObject(request?.headers).authorization).toBe("Bearer fixture");
+    expect(JSON.stringify(headersObject(request?.headers))).not.toContain("REDACT");
+  });
+
   test("infers non-OpenAI providers from host names", async () => {
     const urls: string[] = [];
     const fetchImpl = (async (url: RequestInfo | URL) => {

@@ -1,4 +1,20 @@
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { readAgentRunSummary } from "../src/agent/runReport.js";
+import { runPassList } from "../src/cli/passCommand.js";
+import { checkAgentRulesStore } from "../src/governor/agentRules.js";
+import { appendOpsAuditEvent } from "../src/ops/audit.js";
+import { runReview } from "../src/review/reviewCommand.js";
+import { readHeadMark, readPathIdentity, readStoreHead, recordPathIdentity, workspaceIdentity } from "../src/session/ledgerHeadAnchor.js";
+import * as history from "../src/session/sessionEventHistory.js";
+import { parseNativeChatResult } from "../src/setup/nativeChatResult.js";
+import { sessionDetailLines, whyNoAnswer } from "../src/setup/nativeChatFailure.js";
+import { closeAllSqlitePools } from "../src/storage/sqlitePool.js";
+import { NativeTaskDescriptors, type NativeTaskDescriptor } from "../src/studio/nativeTaskDescriptors.js";
+import { createNativeTaskService } from "../src/studio/nativeTaskService.js";
+import { turnFailureWords } from "../src/studio/nativeResidency.js";
+import { chatNumber } from "./helpers/aboutYouChat.js";
+import { askFolder, asNewProcess, setUpFolder } from "./helpers/askFolder.js";
 import { LlmError } from "../src/llm/llmFailure.js";
 import { renderNotification } from "../src/cli-agent-options.js";
 import { liveNativeFailureGuidance, nativeFailureGuidance, projectNativeRunDiagnostics, renderNativeFailureGuidance, renderNativeRunDiagnostics } from "../src/agent/nativeFailureGuidance.js";
@@ -18,6 +34,115 @@ function failure(id: string, extra: Record<string, unknown> = {}): EvidenceEvent
     turn: 1, step: 1, finishReason: "error", failure: { code: "AUTH", status: 401, message: secret, requestId: secret, providerRetryAfterMs: null },
     credential: { ref: "OPENAI_API_KEY", configured: true, source: "file", accidentallyAddedValue: secret }, ...extra });
 }
+
+describe("when the record differs from the one this computer remembers", () => {
+  const here = askFolder({ setUp: false });
+  const reason = "The record of this folder is not the one that this computer remembers. It may be an older copy. AMC sends nothing to an AI until that is solved. Run amc session check.";
+  const taskOf = (sessionId: string): NativeTaskDescriptor => {
+    const taskId = chatNumber(here.folder, sessionId, undefined, {
+      provider: "ollama", model: "small", lastFailure: { revision: 1, kind: "hook", code: "AMC_AGENT_RULES_REFUSED", withdrawn: [] }
+    });
+    return new NativeTaskDescriptors(here.folder).read(taskId)!;
+  };
+  const openTask = async (task: NativeTaskDescriptor): Promise<string | null> => {
+    const actor = { principalId: task.principalId, agentId: task.agentId, demo: false };
+    const studio = createNativeTaskService({ workspace: here.folder });
+    const read = vi.spyOn(history, "loadSessionEventHistory");
+    try {
+      expect(studio.list(actor)[0]?.history.status).toBe("not-read");
+      expect(read).not.toHaveBeenCalled();
+      const { error } = studio.poll(actor, task.taskId).task;
+      expect(read).toHaveBeenCalled();
+      return error;
+    } finally { read.mockRestore(); await studio.close(); }
+  };
+  const restore = (otherKeys: boolean): void => {
+    setUpFolder(here.folder);
+    const identity = workspaceIdentity(here.folder);
+    if (otherKeys) {
+      mkdirSync("other");
+      setUpFolder("other");
+      const other = workspaceIdentity("other");
+      expect(other).not.toBe(identity);
+      expect(recordPathIdentity(here.folder, other)).toBe(true);
+      asNewProcess("other");
+    } else {
+      closeAllSqlitePools();
+      copyFileSync(".amc/evidence.sqlite", "older");
+      appendOpsAuditEvent({ workspace: here.folder, auditType: "NOTE" });
+      closeAllSqlitePools();
+      copyFileSync("older", ".amc/evidence.sqlite");
+      expect(readPathIdentity(here.folder)?.sha256).toBe(identity);
+      expect(readHeadMark(here.folder, "sqlite", identity).mark?.sequence).toBeGreaterThan(readStoreHead(here.folder, "sqlite").count);
+    }
+    asNewProcess(here.folder);
+    expect(checkAgentRulesStore(here.folder).fault).toBe("not complete");
+  };
+
+  it.each(["an older copy", "other keys"])("ask and terminal chat explain the record check for %s before sending", async state => {
+    restore(state === "other keys");
+    const reply = await here.ask("Read this");
+    expect(reply.code).toBe(1);
+    expect(here.ai.sent).toEqual([]);
+    expect(await openTask(taskOf(reply.record))).toBe(`${reason} No approval request was left pending.`);
+    expect(reply.errors).toContain(reason);
+    expect(reply.errors).not.toContain("The AI did not finish");
+    const summary = readAgentRunSummary(here.folder, reply.record, "failed");
+    expect(summary.diagnostics?.at(-1)?.guidance).toMatchObject({ code: "AMC_AGENT_RULES_REFUSED", summary: reason });
+    const chat = parseNativeChatResult({ stdout: JSON.stringify(summary), truncated: false, requestedSessionId: reply.record, forkFrom: null });
+    if (!chat.ok) throw new Error(chat.code);
+    const words = whyNoAnswer(chat.summary, summary.endings.at(-1)?.turn, "AMC_AGENT_RULES_REFUSED");
+    expect(words).toContain(reason);
+    expect(sessionDetailLines(chat.summary).join(" ")).toContain(reason);
+    expect(renderNativeRunDiagnostics(summary.diagnostics)).toContain(reason);
+    expect(here.ai.sent).toEqual([]);
+  });
+
+  it("a rules file without a signature keeps its own refusal in the terminal and on the page", async () => {
+    setUpFolder(here.folder);
+    asNewProcess(here.folder);
+    mkdirSync(".amc/agent-rules", { recursive: true });
+    writeFileSync(".amc/agent-rules/default.yaml", "{}");
+    const reply = await here.ask("Read this");
+    expect(reply.code).toBe(1);
+    expect(here.ai.sent).toEqual([]);
+    expect(reply.errors).toContain(nativeFailureGuidance("AMC_AGENT_RULES_REFUSED").summary);
+    const task = taskOf(reply.record);
+    expect(await openTask(task)).toBe(turnFailureWords(task.lastFailure!));
+  });
+
+  it("a question with a shape gives the same next step", async () => {
+    restore(false);
+    writeFileSync("answer.json", JSON.stringify({ type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false }));
+    const reply = await here.ask("Count these.", { shape: "answer.json", quiet: true });
+    expect(reply.code).toBe(1);
+    expect(here.ai.sent).toEqual([]);
+    expect(reply.errors).toContain(reason);
+  });
+
+  it("review explains why it stopped and listing the local passes still works", async () => {
+    restore(false);
+    here.person(true);
+    const messages: string[] = [], exit = vi.fn(), write = vi.fn();
+    await runReview(["-"], { ai: "ollama/small", baseUrl: here.ai.url }, {
+      write, error: line => { messages.push(line); }, exit, setUp: setUpFolder,
+      readPipe: async () => "diff --git a/one.ts b/one.ts\n--- a/one.ts\n+++ b/one.ts\n@@ -1 +1 @@\n-one\n+two\n"
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(here.ai.sent).toEqual([]);
+    expect(messages.join(" ")).toContain(reason);
+    const passes = vi.fn();
+    await runPassList({ json: true }, { write: passes, error: vi.fn(), fail: vi.fn() });
+    expect(passes).toHaveBeenCalledExactlyOnceWith('{"passes":[]}');
+  });
+
+  it("checks the whole message before diagnosing a record from a child", () => {
+    const code = "AMC_AGENT_RULES_REFUSED", changed = reason + secret;
+    const expected = nativeFailureGuidance(code);
+    expect(liveNativeFailureGuidance(Object.assign(new Error(changed), { code }))).toEqual(expected);
+    expect(renderNativeFailureGuidance({ ...expected, summary: changed })).toBe(renderNativeFailureGuidance(expected));
+  });
+});
 
 describe("native failure guidance and recorded projection", () => {
   it("renders an actual native error notification rather than suppressing its code and action", () => {
@@ -98,5 +223,18 @@ describe("native failure guidance and recorded projection", () => {
     expect(renderNativeRunDiagnostics(undefined)).toContain("unavailable");
     expect(renderNativeRunDiagnostics({})).toContain("unavailable");
     expect(renderNativeRunDiagnostics([null])).toContain("unavailable");
+  });
+  it.each([["MODEL_UNAVAILABLE", 400], ["HTTP_404", 404]] as const)("names the AI from the matching request for %s", (code, status) => {
+    const result = projectNativeRunDiagnostics([header("h"), failure("h", { failure: { code, status, message: secret } })], sid);
+    expect(result).toMatchObject([{
+      guidance: { code, httpStatus: status }, asked: { provider: "openai", model: "fixture-model" }
+    }]);
+    expect(JSON.stringify(result)).not.toContain("synthetic-secret");
+  });
+  it("leaves out the AI name when the failure belongs to a different request", () => {
+    const other = failure("h", { requestDigest: "different", failure: { code: "MODEL_UNAVAILABLE", status: 400, message: secret } });
+    const result = projectNativeRunDiagnostics([header("h"), other], sid);
+    expect(result).toMatchObject([{ guidance: { code: "METADATA_UNAVAILABLE" } }]);
+    expect(result[0]).not.toHaveProperty("asked");
   });
 });

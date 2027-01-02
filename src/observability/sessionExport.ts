@@ -21,7 +21,8 @@ import type { SessionSealLocation } from "../session/liveSessionSealVerification
 import { sessionOrphanWarning } from "../session/sessionOrphanDisposition.js";
 import { extractEnvelope } from "../session/sessionTypes.js";
 import { extractSpillRef, SPILL_META_KEY } from "../session/spill/spillTypes.js";
-import { readSessionSpillRange } from "../session/spill/spillRead.js";
+import { retrieveSpilledContent } from "../session/spill/spillEvidence.js";
+import { monitorPinFromEnv } from "../trust/monitorPinEnv.js";
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { verifySeal, verifySessionRows } from "../transparency/sessionRootDescriptor.js";
 import { decodeSessionSeal, LEGACY_SESSION_SEAL_WARNING } from "../trust/sessionSealFormat.js";
@@ -30,6 +31,8 @@ import { sha256Hex } from "../utils/hash.js";
 
 const SESSION_EXPORT_SCHEMA = "amc.session-export/v1";
 const CONTENT_EVENT_TYPES = new Set(["system/prompt", "user/message", "assistant/block", "tool/call", "tool/result"]);
+/** Rows that keep a long text in the encrypted store: the output of a tool and a message of the person. */
+const SPILLED_CONTENT = new Set(["tool/result", "user/message"]);
 const MAX_CONTENT_BYTES = 256 * 1024;
 const MAX_TOTAL_CONTENT_BYTES = 16 * 1024 * 1024;
 
@@ -79,6 +82,9 @@ export interface SessionExportVerifyOptions {
   readonly acceptUnverifiableContent?: boolean;
 }
 
+/** The folder keeps its payloads encrypted, so no words go into a file. */
+export class SessionKeptEncrypted extends Error {}
+
 function ledgerRowKeyPem(workspace: string): string {
   return boundProviderKey(workspace, "ledger-row")?.publicKeyPem ?? getPublicKeyPem(workspace, "monitor");
 }
@@ -108,7 +114,7 @@ function underLedgerEncryption(workspace: string, rows: readonly EvidenceEvent[]
 function encryptedAtRest(workspace: string, rows: readonly EvidenceEvent[]): string | null {
   for (const row of rows) {
     if (!CONTENT_EVENT_TYPES.has(row.event_type) || row.payload_pruned === 1) continue;
-    if (row.event_type === "tool/result" && extractSpillRef(row.meta_json)?.v === 2) return `the spilled output of event ${row.id} is stored encrypted`;
+    if (SPILLED_CONTENT.has(row.event_type) && extractSpillRef(row.meta_json)?.v === 2) return `the spilled output of event ${row.id} is stored encrypted`;
     const path = row.payload_inline === null || row.payload_inline === undefined ? row.payload_path ?? row.canonical_payload_path ?? null : null;
     if (path === null) continue;
     try {
@@ -129,28 +135,24 @@ function exportContent(workspace: string, rows: readonly EvidenceEvent[]): Recor
   for (const event of rows) {
     if (!CONTENT_EVENT_TYPES.has(event.event_type)) continue;
     if (total >= MAX_TOTAL_CONTENT_BYTES) { out[event.id] = { unavailable: "export content budget (16 MiB) exhausted" }; continue; }
-    const locator = event.event_type === "tool/result" ? spillLocator(event) : null;
-    if (locator !== null) {
-      try {
-        const range = readSessionSpillRange({ workspace, events: rows, locator, limit: MAX_CONTENT_BYTES });
-        const bytes = Buffer.from(range.contentBase64, "base64");
-        const text = redacted(bytes.toString("utf8"));
-        total += bytes.length;
-        out[event.id] = { text: text.text, sha256: range.contentSha256, source: "spill", truncated: range.nextOffset !== null, redactions: text.redactions };
-      } catch (error) {
-        out[event.id] = { unavailable: `spilled output not readable: ${error instanceof Error ? error.message : String(error)}` };
-      }
-      continue;
+    const spilled = SPILLED_CONTENT.has(event.event_type) && spillLocator(event) !== null;
+    let bytes: Buffer;
+    if (spilled) {
+      const pin = monitorPinFromEnv();
+      try { bytes = retrieveSpilledContent(workspace, event, pin ? { expectedMonitorFingerprint: pin } : {}); }
+      catch (error) { out[event.id] = { unavailable: `spilled output not readable: ${error instanceof Error ? error.message : String(error)}` }; continue; }
+    } else {
+      const payload = readEventPayload(workspace, event);
+      if (payload.status !== "ok") { out[event.id] = { unavailable: payload.status === "pruned" ? "payload pruned by retention" : payload.detail }; continue; }
+      if (sha256Hex(payload.bytes) !== event.payload_sha256) { out[event.id] = { unavailable: "payload bytes do not match the committed digest" }; continue; }
+      bytes = payload.bytes;
     }
-    const payload = readEventPayload(workspace, event);
-    if (payload.status !== "ok") { out[event.id] = { unavailable: payload.status === "pruned" ? "payload pruned by retention" : payload.detail }; continue; }
-    if (sha256Hex(payload.bytes) !== event.payload_sha256) { out[event.id] = { unavailable: "payload bytes do not match the committed digest" }; continue; }
-    const truncated = payload.bytes.length > MAX_CONTENT_BYTES;
+    const truncated = bytes.length > MAX_CONTENT_BYTES;
     // Redact the whole text, then cut: a secret the cut would split (or a key whose END lies past it) is never partly shown.
-    const text = redacted(payload.bytes.toString("utf8"));
+    const text = redacted(bytes.toString("utf8"));
     const shown = truncated ? Buffer.from(text.text, "utf8").subarray(0, MAX_CONTENT_BYTES).toString("utf8").replace(/\uFFFD$/, "") : text.text;
-    total += Math.min(payload.bytes.length, MAX_CONTENT_BYTES);
-    out[event.id] = { text: shown, sha256: event.payload_sha256, source: event.payload_inline !== null && event.payload_inline !== undefined ? "inline" : "blob", truncated, redactions: text.redactions };
+    total += Math.min(bytes.length, MAX_CONTENT_BYTES);
+    out[event.id] = { text: shown, sha256: spilled ? sha256Hex(bytes) : event.payload_sha256, source: spilled ? "spill" : event.payload_inline !== null && event.payload_inline !== undefined ? "inline" : "blob", truncated, redactions: text.redactions };
   }
   return out;
 }
@@ -170,7 +172,7 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   if (errors.length > 0) throw new Error(`session ${options.sessionId} cannot be exported under the current ledger-row key: ${errors.slice(0, 3).join("; ")}`);
   const encrypted = options.includeContent ? underLedgerEncryption(options.workspace, rows) : null;
   if (encrypted !== null) {
-    throw new Error(`${encrypted}; an export with content would carry decrypted payloads. Export digests only (omit --include-content).`);
+    throw new SessionKeptEncrypted(`${encrypted}; an export with content would carry decrypted payloads. Export digests only (omit --include-content).`);
   }
   const atRest = options.includeContent && options.decryptContent !== true ? encryptedAtRest(options.workspace, rows) : null;
   if (atRest !== null) {
@@ -181,6 +183,12 @@ export function buildSessionExport(options: { workspace: string; sessionId: stri
   return { schema: SESSION_EXPORT_SCHEMA, exportedAt, sessionId: options.sessionId, monitorPublicKeyPem: pem,
     monitorKeyFingerprint: sha256Hex(pem), record, rows, content: options.includeContent ? exportContent(options.workspace, rows) : null,
     usage: projectNativeRunUsage(rows, options.sessionId, exportedAt) };
+}
+
+/** What of the content is really in the document: a part that could not be read stands there without its words. */
+export function exportedContent({ content }: Pick<SessionExportDocument, "content">): { readonly read: number; readonly missing: number; readonly cut: number } {
+  const parts = Object.values(content ?? {}), read = parts.filter(part => "text" in part);
+  return { read: read.length, missing: parts.length - read.length, cut: read.filter(part => part.source === "spill" || part.truncated || part.redactions > 0).length };
 }
 
 const DOCUMENT_KEYS = new Set<keyof SessionExportDocument>(["schema", "exportedAt", "sessionId", "monitorPublicKeyPem", "monitorKeyFingerprint", "record", "rows", "content", "usage", "workspaceNotice"]);
@@ -216,7 +224,7 @@ function contentEntryProblem(entry: unknown, row: EvidenceEvent): string | null 
   if (keys !== CONTENT_KEYS) return "carries fields the exporter never writes";
   const e = entry as ExportedContent;
   if (typeof e.text !== "string" || typeof e.truncated !== "boolean" || !Number.isSafeInteger(e.redactions) || e.redactions < 0) return "is malformed";
-  const spilled = row.event_type === "tool/result" && spillLocator(row) !== null;
+  const spilled = SPILLED_CONTENT.has(row.event_type) && spillLocator(row) !== null;
   const source = spilled ? "spill" : row.payload_inline !== null && row.payload_inline !== undefined ? "inline" : "blob";
   if (e.source !== source) return `claims source ${String(e.source)} but its row's payload is ${source}`;
   const committed = spilled ? extractSpillRef(row.meta_json)?.contentSha256 : row.payload_sha256;

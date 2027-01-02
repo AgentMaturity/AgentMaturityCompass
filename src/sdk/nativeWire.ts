@@ -22,10 +22,10 @@ export function readSessionOrphanNotice(result: unknown, fail?: (error: AMCNativ
 export const STOP_REASONS = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
 export const UPDATE_KINDS = new Set(["agent_message_chunk", "user_message_chunk", "tool_call", "tool_call_update", "plan"]);
 export const MAX_FRAME_BYTES = 1024 * 1024;
-export const MAX_TURN_BYTES = 8 * 1024 * 1024;
+export const MAX_TURN_BYTES = 32 * 1024 * 1024;
 /** Hard retention ceilings, independently applied to each turn and each history replay. */
 export const AMC_NATIVE_EVENT_LIMITS = Object.freeze({ maxEvents: 8192, maxBytes: MAX_TURN_BYTES });
-export const MAX_WRITE_QUEUE_BYTES = 8 * 1024 * 1024;
+export const MAX_WRITE_QUEUE_BYTES = 16 * 1024 * 1024;
 export const MAX_WRITE_QUEUE_FRAMES = 64;
 
 /** Lower the retention ceilings; no event is silently dropped when a ceiling is reached. @public */

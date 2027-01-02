@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd, traceTable } from "./traceShell.js";
 import { escapeReportHtml } from "../cli/reportRenderers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import {
   showTraceCase,
   traceCaseInbox,
 } from "../casebooks/traceCaseReview.js";
-import { traceLabels } from "../casebooks/traceCaseRubrics.js";
+import { reviewSubmission as submission } from "../casebooks/traceCaseInputs.js";
 import { readBoundedBody } from "../gateway/requestBody.js";
 import {
   assertNativeBrowserAdmission,
@@ -19,28 +20,16 @@ import {
   NativeAdmissionError,
 } from "./nativeAdmission.js";
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const submission = z.strictObject({
-  id: digest,
-  sequence: z.number().int().min(0).max(511),
-  rubric: digest,
-  action: z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("label"), label: traceLabels }),
-    z.strictObject({
-      action: z.literal("recuse"),
-      reason: z.string().trim().min(1).max(8192),
-    }),
-  ]),
-});
+const digest = submission.shape.id;
 const esc = (value: unknown) => escapeReportHtml(String(value));
 const shell = (title: string, body: string) =>
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
   title +
-  ' · AMC</title><link rel="stylesheet" href="console/assets/projectTracePage.css"><script defer src="console/assets/traceReviewForm.js"></script></head><body><main><h1>' +
+  ' · AMC</title>' + traceHead + '<script defer src="console/assets/traceReviewForm.js"></script>' + traceBody + '<header class="lede"><h1>' +
   title +
-  "</h1>" +
+  "</h1></header>" +
   body +
-  "</main></body></html>";
+  traceEnd;
 function renderInbox(data: ReturnType<typeof traceCaseInbox>) {
   const rows = data.items
     .map(
@@ -57,9 +46,9 @@ function renderInbox(data: ReturnType<typeof traceCaseInbox>) {
   return shell(
     "My review assignments",
     (rows
-      ? '<table><caption>Awaiting your review</caption><thead><tr><th scope="col">Case</th><th scope="col">Expires (UTC)</th></tr></thead><tbody>' +
+      ? traceTable("My review assignments", '<table><caption>Awaiting your review</caption><thead><tr><th scope="col">Case</th><th scope="col">Expires (UTC)</th></tr></thead><tbody>' +
         rows +
-        "</tbody></table>"
+        "</tbody></table>")
       : '<p role="status">No pending assignments on this page.</p>') +
       (data.unavailable
         ? "<p>Evidence unavailable for " +
@@ -104,7 +93,7 @@ function renderCase(
       ? "category"
       : "reference";
   const form =
-    '<form id="trace-review" method="post" data-id="' +
+    '<form class="card glass" id="trace-review" method="post" data-id="' +
     view.id +
     '" data-sequence="' +
     view.sequence +
@@ -116,14 +105,14 @@ function renderCase(
     inputKind +
     '">' +
     control +
-    '<p><button type="submit" name="decision" value="answer">Submit answer</button> ' +
-    '<button type="submit" name="decision" value="reject" formnovalidate>Reject case</button> ' +
-    '<button type="submit" name="decision" value="abstain" formnovalidate>Abstain</button></p>' +
-    '<details><summary>Recuse myself</summary><label for="recusal">Reason for recusal</label><textarea id="recusal" name="recusal" maxlength="8192" rows="2"></textarea>' +
-    '<button type="submit" name="decision" value="recuse" formnovalidate>Record recusal</button></details></form>';
+    '<p><button class="btn go" type="submit" name="decision" value="answer">Submit answer</button> ' +
+    '<button class="btn" type="submit" name="decision" value="reject" formnovalidate>Reject case</button> ' +
+    '<button class="btn" type="submit" name="decision" value="abstain" formnovalidate>Abstain</button></p>' +
+    '<details class="group"><summary>Recuse myself</summary><label for="recusal">Reason for recusal</label><textarea id="recusal" name="recusal" maxlength="8192" rows="2"></textarea>' +
+    '<button class="btn" type="submit" name="decision" value="recuse" formnovalidate>Record recusal</button></details></form>';
   return shell(
     "Review assigned case",
-    '<nav><a href="trace-reviews">Back to my assignments</a></nav><h2>Review question</h2><p>' +
+    '<div role="navigation"><a href="trace-reviews">Back to my assignments</a></div><h2>Review question</h2><p>' +
       esc(view.prompt) +
       "</p><h2>Rubric</h2><p>" +
       esc(rubric.instruction) +
@@ -315,9 +304,11 @@ export async function handleTraceReviewRoute(
       if (m === "Use a single filename for the dataset name.")
         return fail(422, "Enter a single dataset name.");
       if (
-        /dataset.*not found|Verified trace projection unavailable in the selected scope/.test(
-          m
-        )
+        m.includes("Verified trace projection unavailable in the selected scope") ||
+        m.split(/[\r\n\u2028\u2029]/).some(line => {
+          const start = line.indexOf("dataset");
+          return start >= 0 && line.includes("not found", start + 7);
+        })
       )
         return fail(404, "The selected source or dataset is unavailable.");
     }

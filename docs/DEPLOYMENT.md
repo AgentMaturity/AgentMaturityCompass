@@ -4,12 +4,51 @@ AMC Studio can run as a production service with persistence, TLS, and hardened d
 
 ## Running AMC for live users
 
+### What survives a restart
+
+Studio and the shared host keep failed password login windows across restarts
+on the same data volume. Preserve `.amc/login-windows.sqlite` for Studio and
+`login-windows.sqlite` in the host directory. Each file is private to its
+service account. It stores keyed account and address identifiers, counts and
+expiry times. Treat these as sensitive. Expired records are pruned on access.
+The login endpoint refuses access if the store cannot be read.
+
+Use a single instance per volume. Write limits, signing limits and temporary
+sign-in challenges remain process-local. They reset on restart. Apply a shared
+rate limit at the gateway for multiple replicas and preserve the signed audit
+log separately.
+
+The workspace legal hold registry persists on disk. Preserve the workspace
+and its verification keys. Use `amc legal-hold --list` to check active holds.
+Code using the compatibility API without a workspace has only in-memory
+state. `amc doctor` describes the single-instance limit. It does not check
+whether a particular hold exists.
+
+### SQLite ledger durability
+
+SQLite uses a write-ahead log and `synchronous=FULL` by default. On macOS AMC also
+requests a full drive flush before it records the end of the ledger on this computer.
+Recovery can read committed rows in the log before SQLite copies them into the database.
+This depends on the filesystem and drive honoring flush requests. Full flushes can slow writes.
+
+Keep `AMC_LEDGER_SQLITE_SYNCHRONOUS` at `FULL` or `EXTRA` on every writer. Setting
+`AMC_LEDGER_FULLFSYNC=0` overrides both the macOS default and the workspace’s
+`security.durability` setting. With reduced durability a power cut can lose recent
+rows and AMC may stop work until a person checks the store.
+
+Run `amc doctor` in the writer's environment to see both settings. The report
+describes what a new SQLite writer requests. It cannot verify the drive or a
+running process with a different environment. The JSONL backend does not
+provide the macOS full flush.
+
+### Deployment options
+
 Every path below is documented and none is qualified. In D-03's vocabulary a deployment is "qualified within scope S, versions V, window W" only with the receipts and agreed recovery targets that [docs/deploy/reference/TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md) describes; no deployment has them yet.
 
 | Audience | Path | Status |
 |---|---|---|
 | Single host | Compose TLS stack (`deploy/compose/docker-compose.tls.yml`): Caddy with a private CA, named volumes `amc_data`, `amc_state`, `amc_control_checkpoints`, `amc_notary_data` and `caddy_data`, the image pinned by `AMC_STUDIO_IMAGE` in `.env` | documented; not qualified; run end to end on 2026-11-08 on linux/arm64 ([COMPOSE.md, What was run](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/COMPOSE.md#what-was-run)) |
-| Cluster | Helm chart 0.4.1 (`deploy/helm/amc`) with `image.digest` and `image.requireDigest=true`, claims `<release>-amc` and `<release>-amc-state` | documented; not qualified ([TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md)) |
+| Cluster | Helm chart 0.4.2 (`deploy/helm/amc`) with `image.digest` and `image.requireDigest=true`, claims `<release>-amc` and `<release>-amc-state` | documented; not qualified ([TOPOLOGY.md](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/deploy/reference/TOPOLOGY.md)) |
 | Loopback or private network | Compose HTTP stack (`deploy/compose/docker-compose.yml`), ports published on `AMC_PUBLISH_ADDRESS` (default `127.0.0.1`) | documented; not qualified |
 | Not for Studio | Railway, Vercel | standalone API only; not qualified |
 
@@ -63,7 +102,7 @@ Open:
 
 ## Kubernetes (Helm)
 
-Chart 0.4.1, like every chart since 0.2.0, renders no Secret by default and refuses `replicaCount` other than 1 (the workspace has a single writer). Create the `amc-bootstrap` Secret first, from files only you can read, then install:
+Chart 0.4.2 requires `replicaCount` to be 1 because each workspace has a single writer. It renders no Secret by default. Create the `amc-bootstrap` Secret from private files before installing.
 
 ```bash
 node scripts/deploy/deploy-pack-check.mjs   # helm lint, renders and kubeconform when installed
@@ -103,6 +142,8 @@ amc bootstrap --workspace /data/amc
 Bootstrap creates and signs required configs, initializes transparency + Merkle state, and writes:
 - `.amc/bootstrap/bootstrap_<ts>.json`
 
+A workspace in agent mode that has all of this already stays exactly as it is, and the container starts. When something is still missing or the environment asks for other network settings, bootstrap names it and stops: run `amc mode owner` in that folder first.
+
 ## Healthchecks
 
 - Liveness: `/healthz`
@@ -122,6 +163,36 @@ terraform apply
 
 Create the `amc-bootstrap` Kubernetes secret outside Terraform so bootstrap passphrases and owner credentials do not land in Terraform state.
 
+## Network reach of each pack
+
+Each pack binds Studio on all interfaces inside its container or pod. What differs is where the ports are published and what stands between a client and Studio. This table states what the shipped files set. The pack check refuses the shipped raw policy if it admits more than the ingress controller on the Studio port; adding the rule below makes that check fail on your copy, by design. No cluster run of the policy is recorded yet.
+
+| Pack | Bind address inside the container or pod | Publish address | What protects it |
+|---|---|---|---|
+| Compose HTTP stack (`deploy/compose/docker-compose.yml`) and the quickstart (`docker/docker-compose.yml`) | `0.0.0.0` | Host `127.0.0.1` unless `AMC_PUBLISH_ADDRESS` is set | The loopback publish, sign-in, and the request allow list `AMC_ALLOWED_CIDRS`, which is a filter on requests and not a bind restriction |
+| Compose TLS stack (`deploy/compose/docker-compose.tls.yml`) | `0.0.0.0`, on the stack's private networks; Studio publishes no host port | Caddy publishes port `8443` (`AMC_TLS_PORT`) on every host interface | TLS at Caddy, the allow list applied to the client address that Caddy forwards (Studio trusts only Caddy's fixed address as a proxy), LAN-mode pairing and sign-in |
+| Helm chart (`deploy/helm/amc`) | `0.0.0.0` | `ClusterIP` Service; Ingress off by default | NetworkPolicy on by default: it admits the ingress controller's pods on the Studio, gateway and proxy ports, and, on the Studio port, the chart's own `helm test` pod (pods in the release namespace labelled with the release and `component: governed-turn-test`); with metrics on, the monitoring namespace on the metrics port. It limits outbound traffic to DNS until `networkPolicy.allowedEgressCidrs` is set; LAN-mode pairing and sign-in |
+| Raw manifests (`deploy/k8s`) | `0.0.0.0` | `ClusterIP` Service and an nginx Ingress with no TLS block; add one before real use | `deploy/k8s/networkpolicy.yaml` admits the ingress controller's pods on the Studio port only; outbound traffic is not filtered; Studio refuses to start while `AMC_TRUSTED_PROXY_CIDRS` is empty, as shipped: set it to the ingress pods' addresses; LAN-mode pairing and sign-in |
+
+**NetworkPolicy.** A NetworkPolicy holds only on a cluster whose network plug-in enforces it; on any other cluster it changes nothing. Both Kubernetes packs admit pods labelled `app.kubernetes.io/name: ingress-nginx` in the namespace labelled `kubernetes.io/metadata.name: ingress-nginx`. A controller with other labels or in another namespace is not matched: edit the two selectors (`networkPolicy.ingressNamespaceSelector` and `networkPolicy.ingressPodSelector` in the chart). A controller on the host network is usually not matched by any selector, because most network plug-ins see its traffic as coming from the node's address; admitting it takes an `ipBlock` rule for the node addresses. An edit to the raw policy alone that changes whom it admits or on which ports, such as other selectors for the controller or an `ipBlock` rule, makes the pack check fail on your copy, by design. By the Kubernetes definition, a NetworkPolicy does not filter traffic from the Studio pod's own node: kubelet probes keep working, and so does any other process on that node. With the raw manifests, pods that call the gateway through the Service are refused once the policy is applied. To admit agent pods to the gateway port, add one rule to your copy of `deploy/k8s/networkpolicy.yaml`, with the namespace selector and the pod selector in the same `from` item:
+
+```yaml
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: <agents-namespace>
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: <agent-app>
+      ports:
+        - protocol: TCP
+          port: 3210
+```
+
+**CLI bridge.** Every pack runs the same Studio, so the CLI bridge routes are reachable by whoever reaches Studio and signs in. A signed-in operator may run only `help` and `commands` through it, which read and change nothing. An owner session or the admin token has the full bridge. A command started through the bridge never receives the vault unlock variables or the provider keys.
+
+**Bootstrap secrets.** Every pack mounts the bootstrap secrets read-only under `/run/secrets`. A command that Studio starts runs as the same operating-system user as Studio and can open those files by path. Treat an owner and the admin token as able to read them.
+
 ## LAN Access
 
 - Keep LAN mode enabled and pairing required.
@@ -140,7 +211,7 @@ docker compose -f docker-compose.tls.yml -f docker-compose.studio-api.yml up -d 
 
 Use the secret-file configuration and `AMC_TLS_HOST` in the Compose guide. Caddy uses a private CA; explicitly trust its public certificate in clients. This is not a public deployment qualification.
 
-Studio owns `/console`, `/api/v1/*`, native Studio API routes and gateway traffic. The standalone API owns `/api/health`, `/api/quickscore`, `/api/badge/*` and `/api/industry-packs/*`. Its internal port 3220 avoids Studio ToolHub's port 3213. Studio authentication and RBAC remain in force. Legacy quickscore remains unauthenticated self-reporting, marked `evidenceVerified: false`; it does not produce an evidence-verified maturity assessment. The badge remains a placeholder, identified by its response header.
+Studio owns `/console`, `/api/v1/*`, native Studio API routes and gateway traffic. The standalone API owns `/api/health`, `/api/quickscore`, `/api/badge/*` and `/api/industry-packs/*`. Its internal port 3220 avoids Studio ToolHub's port 3213. Studio authentication and RBAC remain in force. Legacy quickscore accepts unauthenticated self-reports, caps the result at L1 and returns `evidenceVerified: false`. The badge route returns HTTP 404 with a JSON explanation because there is no published evidence-backed score.
 
 For a Node host, `pnpm build` includes the compiled standalone API. Run `PORT=3220 pnpm api:start:production` alongside Studio. The production API requires runtime dependencies, neither TypeScript source nor `tsx`. Existing Railway and Vercel configurations serve only the standalone API. They stay documented but unqualified (decision D-03): neither serves Studio or the gateway, so neither can pass the post-deploy verifier in [`DEPLOYMENT_CONFIRMATION_RUNBOOK.md`](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/DEPLOYMENT_CONFIRMATION_RUNBOOK.md).
 

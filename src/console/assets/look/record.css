@@ -1,0 +1,437 @@
+/* One record: a folder, open like a book. The cover says it, the papers hold the facts, the seal hangs on the edge. */
+
+.e-open {
+  --eye: translate(145px, -20%) perspective(2200px) translate(-145px, 20%);
+
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.24fr) 226px;
+  margin-top: 56px;
+  isolation: isolate; /* the seal must not come over the bar at the top */
+}
+
+.e-cover,
+.e-inside {
+  position: relative;
+  min-width: 0;
+}
+
+.e-cover {
+  display: flex;
+  flex-direction: column;
+  padding: 32px 40px 34px;
+  border-radius: 0 0 0 28px;
+  background: linear-gradient(165deg, rgb(43 127 73) 0, rgb(29 98 54) 46%, rgb(17 64 34) 88%, rgb(13 53 27));
+  box-shadow: inset 1px 0 0 rgb(255 255 255 / .28), 0 40px 60px -30px rgb(0 0 0 / .8);
+  transform: var(--eye) rotateY(5deg);
+  transform-origin: 100% 50%;
+}
+
+.e-inside {
+  padding: 0 106px 34px 36px;
+  border-radius: 0 28px 28px 0;
+  background: linear-gradient(195deg, rgb(35 112 63) 0, rgb(25 87 48) 46%, rgb(16 60 32) 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 40px 60px -30px rgb(0 0 0 / .8);
+  transform: var(--eye) rotateY(-5deg);
+  transform-origin: 0 50%;
+}
+
+/* The shadow in the fold. */
+.e-cover::after,
+.e-inside::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 54px;
+  background: linear-gradient(90deg, transparent, rgb(4 20 10 / .55));
+  pointer-events: none;
+}
+
+.e-inside::before {
+  inset: 0 auto 0 0;
+  width: 90px;
+  background: linear-gradient(90deg, rgb(4 20 10 / .6), transparent);
+}
+
+.e-ear {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: 0;
+  width: min(300px, 92%);
+  height: 40px;
+  padding: 11px 58px 0 24px;
+  overflow: hidden;
+  background: rgb(43 127 73);
+  clip-path: path("M0 40V22C0 10 8 2 20 2H214C250 2 254 40 296 40Z");
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.e-cover .lede h1 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  font-size: clamp(32px, calc(3.2vw / var(--z)), 46px);
+  line-height: 1.08;
+}
+
+.e-know {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 26px;
+}
+
+.e-know svg {
+  flex: none;
+}
+
+.e-know p {
+  display: grid;
+  gap: 2px;
+}
+
+.e-know strong {
+  font-size: 18.5px;
+  font-weight: 600;
+}
+
+.e-know p > span {
+  font-size: 16px;
+  color: var(--ink-2);
+}
+
+.e-cover .actions {
+  margin-top: auto;
+  padding-top: 28px;
+}
+
+.e-answer {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 10px;
+  font-size: 16px;
+  line-height: 1.42;
+}
+
+.e-answer svg {
+  flex: none;
+}
+
+/* The papers lie on the green ground and keep the colours of the page. */
+.e-under {
+  position: absolute;
+  top: -34px;
+  right: 90px;
+  left: 46px;
+  height: 70%;
+  transform: rotate(1.1deg);
+}
+
+.e-facts {
+  position: relative;
+  z-index: 2;
+  margin-top: -24px;
+  padding: 24px 32px 18px;
+}
+
+.e-facts h2,
+.e-not h2 {
+  font-size: 21px;
+}
+
+.e-facts .facts {
+  margin-top: 8px;
+}
+
+.e-facts .facts > div {
+  grid-template-columns: 8.2em minmax(0, 1fr);
+  padding: 9px 0;
+}
+
+.e-text {
+  margin-top: 10px;
+  font-size: 16px;
+}
+
+.e-not {
+  position: relative;
+  z-index: 3;
+  width: min(372px, 94%);
+  margin: -8px -52px 0 auto;
+  padding: 18px 72px 20px 24px; /* the seal lies over the right end of the paper, never over its words */
+  transform: rotate(-1.6deg);
+}
+
+.e-not .points {
+  margin-top: 10px;
+}
+
+.e-hang {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  margin: -34px 0;
+  isolation: isolate;
+}
+
+.e-hang::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  bottom: 20px;
+  left: -1px;
+  z-index: -1;
+  border-left: 2px dotted rgb(255 255 255 / .58);
+}
+
+.e-wax {
+  align-self: flex-start;
+  margin-left: -108px;
+}
+
+.e-unsigned {
+  width: 216px;
+  padding: 18px 20px;
+  font-size: 16px;
+}
+
+.e-step {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 48px;
+  margin-left: -18px;
+  padding: 4px 12px 4px 0;
+  border-radius: 18px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.e-step .e-mark {
+  box-shadow: 0 0 0 5px var(--ground);
+}
+
+.e-step > span + span {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding-top: 5px;
+  font-size: 15px;
+}
+
+.e-step strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+a.e-step:hover strong {
+  text-decoration: underline;
+}
+
+.e-why {
+  display: flex;
+  gap: 14px;
+  max-width: 62em;
+  margin-top: 62px;
+  font-size: 16px;
+}
+
+.e-why svg {
+  flex: none;
+}
+
+[data-depth=pro] .e-pro {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 40px;
+  margin-top: 56px;
+}
+
+.e-pro h2 {
+  margin-bottom: 10px;
+}
+
+.e-pro h3 {
+  margin: 22px 0 10px;
+}
+
+.e-pro .facts + .cmd {
+  margin-top: 14px;
+}
+
+.e-long {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.e-long code {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.e-long .icon-btn {
+  flex: none;
+}
+
+.e-missing {
+  max-width: 640px;
+  margin: 8vh auto 0;
+}
+
+.e-missing .actions {
+  margin-top: 26px;
+}
+
+@media (min-width: 861px) and (max-height: 800px) {
+  .e-open {
+    margin-top: 44px;
+  }
+
+  .e-cover {
+    padding-top: 26px;
+  }
+
+  .e-cover .lede h1 {
+    font-size: 38px;
+  }
+
+  .e-know {
+    margin-top: 18px;
+  }
+
+  .e-facts {
+    padding-top: 18px;
+  }
+
+  .e-facts .facts > div {
+    padding: 7px 0;
+  }
+}
+
+@media (max-width: 1180px) {
+  .e-open {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .e-inside {
+    padding-right: 36px;
+  }
+
+  .e-under {
+    right: 22px;
+  }
+
+  .e-not {
+    margin-right: -12px;
+    padding-right: 24px;
+  }
+
+  .e-hang {
+    flex-direction: row;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 28px;
+    margin: 40px 0 0;
+  }
+
+  .e-hang::before {
+    content: none;
+  }
+
+  .e-wax {
+    align-self: center;
+    margin: 0;
+  }
+
+  .e-step {
+    flex: 1;
+    margin: 0;
+    padding: 10px 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .e-open {
+    display: block;
+  }
+
+  .e-cover,
+  .e-inside {
+    transform: none;
+  }
+
+  .e-cover {
+    padding: 24px 20px 26px;
+    border-radius: 0 24px 0 0;
+  }
+
+  .e-cover::after,
+  .e-inside::before {
+    content: none;
+  }
+
+  .e-inside {
+    padding: 22px 14px 26px;
+    border-radius: 0 0 24px 24px;
+  }
+
+  .e-facts {
+    margin: 0;
+    padding: 20px 20px 10px;
+  }
+
+  .e-under {
+    top: 12px;
+    right: 8px;
+    left: 24px;
+    height: 50%;
+  }
+
+  .e-not {
+    width: auto;
+    margin: 14px 6px 0 26px;
+  }
+
+  .e-hang {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  [data-depth=pro] .e-pro {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .e-facts .facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .e-open.now .seal {
+    animation: e-land 420ms var(--in) backwards;
+  }
+}
+
+@keyframes e-land {
+  from {
+    opacity: 0;
+    transform: scale(1.35) rotate(-10deg);
+  }
+}

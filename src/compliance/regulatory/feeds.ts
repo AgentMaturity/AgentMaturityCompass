@@ -22,7 +22,7 @@ const HOUR = 3_600_000;
 
 const base = { lastChecked: 0, lastContentHash: "", failureCount: 0 } as const;
 
-export const DEFAULT_REGULATORY_FEEDS: RegulatoryFeed[] = [
+const feeds: RegulatoryFeed[] = [
   {
     ...base,
     id: "eu-ai-act-rss",
@@ -183,3 +183,7 @@ export const DEFAULT_REGULATORY_FEEDS: RegulatoryFeed[] = [
     manualReviewReason: "Homepage only, no feed; a whole-page hash cannot identify which standard changed.",
   },
 ];
+
+// The public SDK may customize its own feed list. Studio only uses this module's original destinations.
+export function sourceCatalog(): RegulatoryFeed[] { return structuredClone(feeds); }
+export const DEFAULT_REGULATORY_FEEDS = sourceCatalog();

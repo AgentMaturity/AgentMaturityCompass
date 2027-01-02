@@ -13,14 +13,14 @@ describe("a turn that waits on a person", () => {
     expect(taskStateLabel({ state: "running", approvals: [] })).toBe("Running");
     const expiresTs = new Date(2026, 10, 26, 3, 12, 24).getTime();
     expect(approvalWaitWords({ rolesAllowed: ["APPROVER", "OWNER"], expiresTs }, null))
-      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString()}.`);
+      .toBe(`Waiting for approval from an approver or the owner, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`);
   });
 
   test("when the runtime's lifetime ends first, the card says so", () => {
     const expiresTs = 2_000_000_000_000, stops = expiresTs - 60_000;
-    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString()}.`
-      + ` This task's runtime stops at ${new Date(stops).toLocaleString()} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
-    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString()}.`);
+    expect(approvalWaitWords({ rolesAllowed: ["AUDITOR"], expiresTs }, stops)).toBe(`Waiting for approval from an auditor, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`
+      + ` This task's runtime stops at ${new Date(stops).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} (its one-hour lifetime), which withdraws the request if nobody has decided by then.`);
+    expect(approvalWaitWords({ rolesAllowed: [], expiresTs }, expiresTs + 1)).toBe(`Waiting for approval from a reviewer, expires ${new Date(expiresTs).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`);
   });
 });
 
@@ -42,14 +42,20 @@ describe("turn failures in Studio's words", () => {
 
   test("a hook refusal is named by its code, for an untrusted hooks file and for a hook that said no", () => {
     expect(nativeTurnFailure(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"), 1)).toEqual({ kind: "hook", revision: 1, code: "AMC_PROMPT_HOOK_UNTRUSTED" });
-    expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"))).toBe("This workspace's prompt hooks (.amc/hooks.json) are not trusted on this machine, "
-      + "so AMC refused the prompt before it was queued. Nothing was sent to the model. In the workspace folder run amc native-extension hooks inspect to review "
-      + "the hooks and the files they run, then trust them with the amc native-extension hooks trust command it prints.");
+    expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_UNTRUSTED"))).toBe("The hooks that count in this workspace are not trusted on this machine as they are now, or AMC cannot use them, "
+      + "so AMC refused the prompt before it was queued. Nothing was sent to the model. The page Hooks in the console shows the hooks of this workspace and your own for all folders, "
+      + "and says what a person has to do. For the hooks of this workspace alone, run amc native-extension hooks inspect in its folder to review them and the files they run, "
+      + "then trust them with the amc native-extension hooks trust command it prints.");
     expect(nativeTurnFailureWords(hookRefusal("AMC_PROMPT_HOOK_REFUSED"))).toContain("A prompt hook in this workspace refused the prompt before it was queued.");
     expect(() => turnFailureSchema.parse({ kind: "hook", revision: 1, code: "AMC_SOMETHING_ELSE" })).toThrow();
+    // A chat with lines about a person that one of its AIs may not get stops at the same place (docs/ABOUT_YOU.md).
+    expect(turnFailureSchema.parse(nativeTurnFailure(hookRefusal("AMC_ABOUT_YOU_REFUSED"), 3))).toEqual({ kind: "hook", revision: 3, code: "AMC_ABOUT_YOU_REFUSED" });
+    expect(nativeTurnFailureWords(hookRefusal("AMC_ABOUT_YOU_REFUSED"))).toContain("so AMC sent nothing. Start a new chat.");
+    // `/review` in a chat that changed no file (docs/NATIVE_SKILLS.md).
+    expect(nativeTurnFailureWords(hookRefusal("AMC_NO_CHANGE_TO_SHOW"))).toContain("There is no change to look at, so AMC asked the AI nothing.");
   });
 
   test("any other failure keeps the general sentence", () => {
-    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("The native turn did not complete cleanly. Inspect committed evidence; no automatic retry was sent.");
+    expect(nativeTurnFailureWords(new Error("/Users/someone/private/path"))).toBe("AMC could not finish this answer. Look on the page Evidence before you send your message again.");
   });
 });

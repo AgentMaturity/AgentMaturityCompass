@@ -16,7 +16,7 @@
  *   A crash must not lose an accepted write. `fsync` before the rename means a
  *   rotation an operator was told succeeded is on the platter.
  */
-import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { OWNER_ONLY_DIR_MODE, OWNER_ONLY_FILE_MODE, permissionsAreEnforced } from "./credentialsFilePermissions.js";
@@ -38,7 +38,7 @@ export function ensureCredentialsDirectory(path: string): void {
 }
 
 /** Atomically replaces `path` with `text`, owner-readable only. */
-export function writeCredentialsFileAtomic(path: string, text: string): void {
+export function writeCredentialsFileAtomic(path: string, text: string, verify?: (stagedPath: string) => void): void {
   const directory = dirname(path);
   ensureCredentialsDirectory(directory);
   const temporary = join(directory, `.${randomBytes(8).toString("hex")}.tmp`);
@@ -46,7 +46,7 @@ export function writeCredentialsFileAtomic(path: string, text: string): void {
   let descriptor: number | null = null;
   try {
     descriptor = openSync(temporary, "wx", OWNER_ONLY_FILE_MODE);
-    writeSync(descriptor, text, null, "utf8");
+    writeFileSync(descriptor, text, "utf8");
     fsyncSync(descriptor);
   } catch (error) {
     if (descriptor !== null) {
@@ -58,6 +58,7 @@ export function writeCredentialsFileAtomic(path: string, text: string): void {
   closeSync(descriptor);
 
   try {
+    verify?.(temporary);
     // `rename` preserves the temporary's mode, so the replacement file is 0600
     // even when the file it replaced was not — the one case where this store
     // improves permissions, and it does so by writing a new file rather than by

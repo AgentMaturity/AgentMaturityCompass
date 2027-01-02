@@ -91,6 +91,7 @@ export async function* decodeOllama(response: HttpResponse): AsyncIterable<Strea
       }
       const currentModel = text(frame.get("model")?.value, "model", true);
       if (model !== null && model !== currentModel) fail("model identity changed mid-stream");
+      response.reportModel?.(currentModel);
       model = currentModel;
       const timestamp = text(frame.get("created_at")?.value, "created_at", true);
       if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)) fail("invalid created_at");
@@ -162,7 +163,7 @@ export async function* decodeOllama(response: HttpResponse): AsyncIterable<Strea
 }
 
 export const ollamaAdapter: LlmAdapter = Object.freeze({
-  id: OLLAMA_CHAT_ID, version: OLLAMA_CHAT_VERSION,
+  id: OLLAMA_CHAT_ID, version: 1,
   encoderId: OLLAMA_CHAT_ID, encoderVersion: OLLAMA_CHAT_VERSION,
   capabilities: OLLAMA_CAPABILITIES, assertParams: ollamaParams,
   envelope: ollamaEnvelope, decode: decodeOllama,

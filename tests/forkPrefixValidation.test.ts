@@ -70,3 +70,16 @@ describe("fork prefix lifecycle validation", () => {
     }
   });
 });
+
+import { lastFinishedTurn } from "../src/session/forkConversation.js";
+
+test("a copy ends at the last sealed answer while another is running", () => {
+  const rows = history([["turn/start", 1], ["turn/end", 1], ["turn/seal", 1], ["turn/start", 2]]);
+  expect(lastFinishedTurn(rows)).toBe(1);
+  expect(selectForkPrefix(rows, lastFinishedTurn(rows)).rows).toEqual(rows.slice(0, -1));
+});
+
+test("a copy leaves out an unsealed ending and can start before the first answer", () => {
+  expect(lastFinishedTurn(history([["turn/start", 1], ["turn/end", 1]]))).toBe(0);
+  expect(lastFinishedTurn(history([["turn/start", 1], ["turn/end", 1], ["turn/seal", 1]]))).toBeUndefined();
+});

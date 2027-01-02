@@ -13,10 +13,12 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
+import * as eventChecks from "../src/ledger/ledgerEventChecks.js";
+import * as startPolicy from "../src/session/sessionStartPolicy.js";
 import { highWaterPath } from "../src/keys/highWater.js";
 import * as highWater from "../src/keys/highWater.js";
 import { SessionService } from "../src/session/sessionService.js";
-import { lastFullStartReason, lastStartVerification, verifySessionStartHistory } from "../src/session/sessionStartMark.js";
+import { lastFullStartReason, lastStartVerification, sessionsDroppedSinceLastStart, verifySessionStartHistory } from "../src/session/sessionStartMark.js";
 import { workspaceSelfTrust } from "../src/trust/trustContext.js";
 import { lockVault } from "../src/vault/vault.js";
 import { saveStartSummary, StartSummaryInvalid } from "../src/session/sessionStartSummary.js";
@@ -222,6 +224,19 @@ describe("the start summary: digests, save-time validation, and a pointer indepe
     expect(verdict.chain.errors[0]).toMatch(/^This machine's record of the store at its last verified start cannot be read, so sessions lost since cannot be checked\./);
   });
 
+  test("a mark that cannot be read refuses the start, because AMC cannot say what is missing", () => {
+    const workspace = workspaceAt();
+    controlSession(workspace, "known");
+    startAndClose(workspace);
+    raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = 'known'").run());
+    const read = highWater.readHighWater;
+    vi.spyOn(highWater, "readHighWater").mockImplementation((key, ...rest) => {
+      if (key.startsWith("session-start-pointer:")) throw new Error("not readable");
+      return read(key, ...rest);
+    });
+    expect(check(workspace).chain).toEqual({ ok: false, errors: ["This machine's record of the store cannot be read, so sessions lost since cannot be checked."] });
+  });
+
   test("after a person accepts an older head, sessions it dropped are named once and sessions start again", async () => {
     const workspace = workspaceAt();
     startAndClose(workspace);
@@ -369,5 +384,186 @@ describe("start versus amc verify over the review tamper set", () => {
     tamper(workspace, { sealed, recorded, row });
     expect(verify(workspace).ok).toBe(false);
     expect(check(workspace).chain.ok).toBe(false);
+  });
+});
+
+function fullOnce(): void {
+  vi.spyOn(startPolicy, "startAuthenticationPolicy").mockReturnValueOnce({ mode: "full", reason: "workspace-config" });
+}
+
+/** Run a second connection once while this start collects its machine-local marks. `late`: this start has read the mark already. */
+function whileReadingMark(matches: (key: string) => boolean, write: () => void, late = false): () => boolean {
+  const read = highWater.readHighWater;
+  let ran = false;
+  vi.spyOn(highWater, "readHighWater").mockImplementation((key, options) => {
+    const known = read(key, options);
+    if (ran || !matches(key)) return known;
+    ran = true;
+    write();
+    return late ? known : read(key, options);
+  });
+  return () => ran;
+}
+
+const pointer = (key: string) => key.startsWith("session-start-pointer:");
+const rowsMark = (key: string) => key.startsWith("session-start-verified-") && key.endsWith(":rows");
+
+describe("session starts alongside another writer", () => {
+  test("full starts compare the marked position in store order when row ids have gaps", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    expect(check(workspace).chain.ok).toBe(true);
+    raw(workspace, db => db.exec("UPDATE evidence_events SET rowid = rowid + 10000"));
+    for (let pass = 0; pass < 2; pass++) {
+      expect(check(workspace).chain).toEqual({ ok: true, errors: [] });
+      expect(lastStartVerification().mode).toBe("full");
+    }
+  });
+
+  test("a seal with no additional evidence row stays known to the next incremental start", () => {
+    const workspace = workspaceAt(), writer = openLedger(workspace);
+    try {
+      writer.startSession({ sessionId: "one", runtime: "unknown", binaryPath: "test", binarySha256: sha256Hex("test") });
+      writer.appendEvidence({ sessionId: "one", runtime: "unknown", eventType: "audit", payload: "one", inline: true });
+      expect(check(workspace).chain.ok).toBe(true);
+      writer.sealSession("one");
+    } finally { writer.close(); }
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+    raw(workspace, db => db.exec("UPDATE sessions SET session_seal_sig = NULL, session_final_event_hash = NULL, ended_ts = NULL WHERE session_id = 'one'"));
+    expect(check(workspace).chain.errors).toContain("Session one was sealed when this machine last verified the store, and its seal is gone");
+  });
+
+  test("a full pass retains the sessions known by either summary", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    const read = () => JSON.parse(readFileSync(highWaterPath(), "utf8")) as { entries: Record<string, highWater.HighWaterEntry> };
+    const before = read(), key = Object.keys(before.entries).find(pointer)!;
+    const open = new SessionService(workspace);
+    try {
+      open.open(OPEN);
+      expect(check(workspace).chain.ok).toBe(true);
+      const current = read();
+      writeFileSync(highWaterPath(), canonicalize({ ...current, entries: { ...current.entries, [key]: before.entries[key] } }));
+      raw(workspace, db => db.prepare("DELETE FROM sessions WHERE session_id = ?").run(open.sessionId));
+      expect(check(workspace).chain.errors).toContain(`Session ${open.sessionId} had a record when this machine last verified the store, and its record is gone`);
+      expect(lastStartVerification().mode).toBe("full");
+    } finally { open.disposeWithoutClosing(); }
+  });
+
+  test.each(["incremental", "full"])("%s starts see a chat recorded during the mark read", mode => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    let other;
+    const ran = whileReadingMark(mode === "full" ? pointer : rowsMark, () => {
+      controlSession(workspace);
+      other = check(workspace).chain;
+    });
+    if (mode === "full") fullOnce();
+    const result = check(workspace);
+    expect(ran()).toBe(true);
+    expect(other).toEqual({ ok: true, errors: [] });
+    expect(result.chain).toEqual({ ok: true, errors: [] });
+  });
+
+  test.each(["incremental", "full"])("%s starts keep the newest summary when an earlier snapshot finishes last", mode => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    controlSession(workspace);
+    const verifyEvents = eventChecks.verifyEvents;
+    let other;
+    vi.spyOn(eventChecks, "verifyEvents").mockImplementationOnce((...args) => {
+      controlSession(workspace, "parallel");
+      other = check(workspace).chain;
+      verifyEvents(...args);
+    });
+    if (mode === "full") fullOnce();
+    const result = check(workspace);
+    expect(other).toEqual({ ok: true, errors: [] });
+    expect(result.chain).toEqual({ ok: true, errors: [] });
+    raw(workspace, db => db.exec("DELETE FROM sessions WHERE session_id = 'parallel'"));
+    expect(sessionsDroppedSinceLastStart(workspace)).toEqual([sha256Hex("parallel")]);
+    fullOnce();
+    expect(check(workspace).chain.errors).toContain("Session parallel had a record when this machine last verified the store, and its record is gone");
+  });
+
+  test.each(["incremental", "full"])("%s starts never forget a chat that another start has seen, also when its record goes meanwhile", mode => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    let other;
+    const ran = whileReadingMark(pointer, () => {
+      controlSession(workspace, "parallel");
+      other = check(workspace).chain;
+      raw(workspace, db => db.exec("DELETE FROM sessions WHERE session_id = 'parallel'"));
+      controlSession(workspace);
+    }, true);
+    if (mode === "full") fullOnce();
+    check(workspace);
+    expect(ran()).toBe(true);
+    expect(other).toEqual({ ok: true, errors: [] });
+    expect(check(workspace).chain.errors).toContain("Session parallel had a record when this machine last verified the store, and its record is gone");
+  });
+
+  test("a session sealed while a snapshot is open is judged on the next incremental start", () => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    controlSession(workspace);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const verifyEvents = eventChecks.verifyEvents;
+    vi.spyOn(eventChecks, "verifyEvents").mockImplementationOnce((...args) => {
+      controlSession(workspace);
+      vi.setSystemTime(Date.now() + 1_000);
+      verifyEvents(...args);
+    });
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+  });
+
+  test.each(["pointer", "rows", "sessions", "full"])("the reader after writing %s uses a full pass until the summary is published", part => {
+    const workspace = workspaceAt();
+    startAndClose(workspace);
+    controlSession(workspace);
+    const record = highWater.recordHighWater;
+    let result, pass;
+    let ran = false;
+    vi.spyOn(highWater, "recordHighWater").mockImplementation((key, ...args) => {
+      const raised = record(key, ...args);
+      if (!ran && (part === "pointer" ? pointer(key) : key.startsWith("session-start-verified-") && key.endsWith(`:${part}`))) {
+        ran = true;
+        result = check(workspace).chain;
+        pass = lastStartVerification().mode;
+      }
+      return raised;
+    });
+    fullOnce();
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(result).toEqual({ ok: true, errors: [] });
+    expect(pass).toBe("full");
+    expect(check(workspace).chain.ok).toBe(true);
+    expect(lastStartVerification().mode).toBe("incremental");
+  });
+
+  describe.each(["incremental", "full"])("%s comparisons", mode => {
+    test.each([
+      ["missing marked row", "DELETE FROM evidence_events WHERE session_id = 'known'", /The evidence row this machine verified at position \d+ is gone/],
+      ["changed marked row", "UPDATE evidence_events SET writer_sig = '00' WHERE session_id = 'known'", /Event \S+ (differs from the row this machine verified|writer signature invalid)/],
+      ["missing session", "DELETE FROM sessions WHERE session_id = 'known'", /Session known had a record when this machine last verified the store, and its record is gone/],
+      ["missing seal", "UPDATE sessions SET session_seal_sig = NULL, session_final_event_hash = NULL, ended_ts = NULL WHERE session_id = 'known'",
+        /Session known was sealed when this machine last verified the store, and its seal is gone/],
+      ["changed seal", "UPDATE sessions SET session_seal_sig = '00' WHERE session_id = 'known'", /Session known seal signature invalid/]
+    ] as const)("refuse a %s during the read of the marks", (_name, sql, finding) => {
+      const workspace = workspaceAt();
+      startAndClose(workspace);
+      controlSession(workspace, "known");
+      expect(check(workspace).chain.ok).toBe(true);
+      const ran = whileReadingMark(mode === "full" ? pointer : rowsMark, () => raw(workspace, db => db.exec(sql)));
+      if (mode === "full") fullOnce();
+      const result = check(workspace);
+      expect(ran()).toBe(true);
+      expect(result.chain.ok).toBe(false);
+      expect(result.chain.errors).toContainEqual(expect.stringMatching(finding));
+    });
   });
 });

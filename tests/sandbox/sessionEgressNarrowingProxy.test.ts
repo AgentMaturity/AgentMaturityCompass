@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { EgressUnavailable, narrowSessionEgress, proxyEnvironment, sessionEgressNarrowing, startPolicyEgress, withRefusals }
+import { EgressUnavailable, narrowSessionEgress, proxyEnvironment, sessionEgressNarrowing, startPolicyEgress, withoutProxyNote, withRefusals }
   from "../../src/sandbox/egress/sessionEgress.js";
 import type { SandboxPolicy } from "../../src/sandbox/sandboxTypes.js";
 import type { ShellEgressProxy } from "../../src/sandbox/egress/shellEgressProxy.js";
@@ -40,7 +40,7 @@ test("proxyEnvironment sets every proxy variable in both cases and tells Node to
     HTTP_PROXY: "http://amc:t@127.0.0.1:9", http_proxy: "http://amc:t@127.0.0.1:9",
     HTTPS_PROXY: "http://amc:t@127.0.0.1:9", https_proxy: "http://amc:t@127.0.0.1:9",
     ALL_PROXY: "http://amc:t@127.0.0.1:9", all_proxy: "http://amc:t@127.0.0.1:9",
-    NODE_USE_ENV_PROXY: "1"
+    NODE_USE_ENV_PROXY: "1", GIT_HTTP_PROXY_AUTHMETHOD: "basic", PIP_USE_DEPRECATED: "legacy-certs"
   });
 });
 
@@ -89,5 +89,22 @@ describe("withRefusals", () => {
     expect(withRefusals("", proxy(["amc: blocked a"]))).toBe("amc: blocked a\n");
     expect(withRefusals("err\n", proxy(["a", "b"]))).toBe("err\na\nb\n");
     expect(withRefusals("err", proxy(["a"]))).toBe("err\na\n");
+  });
+  test("leaves out what Node says about the proxy that AMC made, also where node --test repeats it", () => {
+    const note = (mark: string) => `${mark}(node:12) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n${mark}(Use \`node --trace-warnings ...\` to show where the warning was created)\n`;
+    expect(withRefusals(`${note("")}err\n`, proxy([]))).toBe("err\n");
+    expect(withoutProxyNote(`TAP version 13\n${note("# ")}not ok 1 - price\n`, proxy([]))).toBe("TAP version 13\nnot ok 1 - price\n");
+    expect(withoutProxyNote(note("# "), null)).toBe(note("# "));
+  });
+
+  test("keeps program text on a line that starts like Node's trace advice", () => {
+    const warning = "(node:12) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.";
+    const advice = "(Use `node --trace-warnings ...` to show where the warning was created)";
+    for (const end of ["\n", "\r\n"]) {
+      for (const line of [advice + " result", "# " + advice, advice + "\rresult"]) {
+        expect.soft(withoutProxyNote(warning + end + line + end, proxy([]))).toBe(line + end);
+      }
+      expect(withoutProxyNote(warning + end + advice + end + "result", proxy([]))).toBe("result");
+    }
   });
 });

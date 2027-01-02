@@ -31,6 +31,7 @@
  * reaches the model verbatim instead of being resolved against, or throwing on,
  * the prompt variable namespace. See PromptContext.literal.
  */
+import { posix } from "node:path";
 import {
   WORKSPACE_INSTRUCTIONS_CONTEXT,
   WORKSPACE_INSTRUCTIONS_ORDER,
@@ -40,12 +41,14 @@ import {
 import {
   captureInstructionWorkspace,
   loadInstructionFiles,
+  type InstructionDuplicate,
   type InstructionLoad,
   type InstructionLoadOptions,
   type InstructionOmissionReason
 } from "./instructionFiles.js";
-import { INSTRUCTION_PRECEDENCE_STATEMENT } from "./instructionPrecedence.js";
+import { folderOf, INSTRUCTION_PRECEDENCE_STATEMENT } from "./instructionPrecedence.js";
 import { describeUntrustedFindings, scanUntrustedText, type UntrustedSourceFindings } from "../../shield/injection/untrustedTextScan.js";
+import { sha256Hex } from "../../utils/hash.js";
 import { cleanLabel, fenceUntrusted, neutraliseAmcMarkers } from "../../utils/untrustedFence.js";
 
 /** How one omission reads in the model's context. */
@@ -59,6 +62,36 @@ const OMISSION_PHRASE: Readonly<Record<InstructionOmissionReason, string>> =
     "import-depth": "was not imported",
     "import-limit": "was not followed"
   });
+
+/**
+ * The same text under two names goes along once. People keep one text for several tools as a copy, or as a file that holds
+ * only the line `@AGENTS.md` (a link is settled by the loader).
+ *
+ * A copy: two files of one folder, brought in by the same event, with the same text after trimming. The stronger one
+ * stays. Equal files in different folders both stay, because each holds for its own folder. An import falls away when the
+ * list holds that very file itself, and so does what came in through it, because that file brings it along.
+ *
+ * Only the text for the model is freed of copies. The setup record and the question about a folder go on naming every file.
+ */
+export function sentOnce(load: InstructionLoad): Pick<InstructionLoad, "included" | "duplicates"> {
+  const kept = new Map<string, string>(), duplicates: InstructionDuplicate[] = [];
+  const strongest = [...load.included].reverse().filter(({ candidate, content, imports }) => {
+    const key = JSON.stringify([imports.length > 0 ? posix.dirname(candidate.displayPath) : folderOf(candidate), candidate.touchEventId ?? null, sha256Hex(content.trim())]), duplicateOf = kept.get(key);
+    if (duplicateOf === undefined) { kept.set(key, candidate.displayPath); return true; }
+    duplicates.push({ displayPath: candidate.displayPath, duplicateOf });
+    return false;
+  });
+  const listed = new Map(load.included.map(file => [file.candidate.displayPath, file.sha256]));
+  return { duplicates: [...load.duplicates, ...duplicates.reverse()], included: strongest.reverse().map(file => {
+    const gone = new Set<string>();
+    // Importers stand before what they import.
+    return { ...file, imports: file.imports.filter(entry => {
+      if (listed.get(entry.displayPath) !== entry.sha256 && !gone.has(entry.importedBy)) return true;
+      gone.add(entry.displayPath);
+      return false;
+    }) };
+  }) };
+}
 
 /**
  * Render one loaded set as the model-facing contribution.
@@ -83,17 +116,17 @@ export function renderInstructionContext(load: InstructionLoad): string {
         "Some workspace instructions could not be fully examined or included below. Treat " +
           "the instructions you have as incomplete, and ask before acting where " +
           "the missing file would plausibly have applied.",
-        ...lines
+        ...new Set(lines)
       ].join("\n")
     );
   }
   if (load.included.length > 0) {
     blocks.push(INSTRUCTION_PRECEDENCE_STATEMENT);
-    for (const file of load.included) {
+    for (const file of sentOnce(load).included) {
       // A subdirectory file reached because the model read there is workspace content anyone with write access could
       // plant; it is never framed as an operator instruction. Nor is a file AMC's scan flagged (HP-20).
       const scan = flagged.get(file.candidate.displayPath);
-      const discovered = file.candidate.touchEventId !== undefined && file.candidate.displayPath.includes("/");
+      const discovered = file.candidate.touchEventId !== undefined && folderOf(file.candidate) !== "";
       const data = discovered || scan !== undefined;
       blocks.push(
         // H1: a path comes from the workspace; on a line AMC writes it is cleaned (no line break, bracket, `;` or marker).
@@ -115,7 +148,7 @@ export function renderInstructionContext(load: InstructionLoad): string {
 }
 
 /** HP-20: what the deterministic scan found in each included file and import; files with no finding are not listed. */
-function scanInstructionLoad(load: InstructionLoad): readonly UntrustedSourceFindings[] {
+export function scanInstructionLoad(load: InstructionLoad): readonly UntrustedSourceFindings[] {
   const sources = load.included.flatMap(file => [{ location: file.candidate.displayPath, content: file.content, sha256: file.sha256 },
     ...file.imports.map(entry => ({ location: entry.displayPath, content: entry.content, sha256: entry.sha256 }))]);
   return sources.flatMap(source => {
@@ -164,6 +197,7 @@ export function createInstructionsContextPlugin(
         ...options,
         workspaceIdentity,
         ...(input.touchedPaths === undefined ? {} : { touchedPaths: input.touchedPaths }),
+        ...(input.touchedFiles === undefined ? {} : { touchedFiles: input.touchedFiles }),
         ...(input.signal === undefined ? {} : { signal: input.signal })
       });
       options.onLoad?.(load);

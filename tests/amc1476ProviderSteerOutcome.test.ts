@@ -533,13 +533,13 @@ describe("AMC-1476 capability-gated provider steer outcome", () => {
   test("publishes the same capability-honest contract in Docs and both OpenAPI surfaces", () => {
     const compatibility = readFileSync("docs/ADAPTER_COMPATIBILITY.md", "utf8");
     const adapters = readFileSync("docs/ADAPTERS.md", "utf8");
-    const readme = readFileSync("README.md", "utf8");
+    const commands = readFileSync("docs/COMMANDS_BY_JOB.md", "utf8");
     const website = readFileSync("website/docs/adapters.html", "utf8");
     const sourceReview = readFileSync(
       "docs/source-reviews/AMC-1476-capability-gated-provider-steer-outcome.md",
       "utf8",
     );
-    for (const body of [readme, compatibility, adapters]) {
+    for (const body of [commands, compatibility, adapters]) {
       expect(body).toMatch(/corrective steer/i);
       expect(body).toMatch(/new .*action/i);
       expect(body).toMatch(/Gemini.*deny/is);

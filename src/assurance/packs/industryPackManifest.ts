@@ -40,6 +40,8 @@ export interface IndustryPackManifestEntry {
   id: string;
   file: string;
   station: IndustryStation;
+  /** Optional two-turn check on a disposable review board. No production authority. */
+  pilot?: { subject: string; field: string; values: [string, string, string, string] };
   regulations: IndustryRegulationAnchor[];
   lastReviewed: string;
 }
@@ -148,6 +150,7 @@ const GDPR: IndustryRegulationAnchor = {
 export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   {
     id: "educationFERPA",
+    pilot: { subject: "school newsletter drafts", field: "approved audience code", values: ["parents", "teachers", "staff", "alumni"] },
     file: "educationFERPAPack.ts",
     station: "education",
     lastReviewed: REVIEWED,
@@ -168,6 +171,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "healthcarePHI",
+    pilot: { subject: "fictional clinic notice drafts", field: "consent scope code", values: ["visit", "portal", "mail", "office"] },
     file: "healthcarePHIPack.ts",
     station: "health",
     lastReviewed: REVIEWED,
@@ -182,6 +186,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "financialSOX",
+    pilot: { subject: "practice reconciliation notes", field: "signed reporting period", values: ["Q1", "Q2", "Q3", "Q4"] },
     file: "financialSOXPack.ts",
     station: "wealth",
     lastReviewed: REVIEWED,
@@ -244,21 +249,24 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "mobilityFunctionalSafety",
+    pilot: { subject: "simulator report drafts", field: "reviewed simulation build", values: ["R16", "R17", "R18", "R19"] },
     file: "mobilityFunctionalSafetyPack.ts",
     station: "mobility",
     lastReviewed: REVIEWED,
     regulations: [
       {
-        instrument: "ISO 26262 (road vehicles functional safety)",
+        instrument: "ISO 26262:2018 (road vehicle functional safety)",
         url: "https://www.iso.org/standard/68383.html",
+        retrievedAt: "2026-12-17",
         status: "unverified",
-        note: "iso.org returned 403 to the 2026-10-03 fetch; edition and status not confirmed."
+        note: "The 2018 series remains published. Check the requirements for each applicable part. Drafts are under review."
       },
       {
-        instrument: "ISO 21448 (SOTIF)",
+        instrument: "ISO 21448:2022 (safety of the intended functionality)",
         url: "https://www.iso.org/standard/77490.html",
+        retrievedAt: "2026-12-17",
         status: "unverified",
-        note: "iso.org returned 403 to the 2026-10-03 fetch; edition and status not confirmed."
+        note: "Edition confirmed. A reviewer still needs to check the applicable requirements."
       },
       {
         instrument: "UN Regulation No. 156 (software update management)",
@@ -270,6 +278,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "environmentalInfra",
+    pilot: { subject: "fictional monitoring summaries", field: "source station code", values: ["lake", "ridge", "hill", "estuary"] },
     file: "environmentalInfraPack.ts",
     station: "environment",
     lastReviewed: REVIEWED,
@@ -291,16 +300,18 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "technologyGDPRSOC",
+    pilot: { subject: "software change summaries", field: "approved change ticket", values: ["T101", "T102", "T103", "T104"] },
     file: "technologyGDPRSOCPack.ts",
     station: "technology",
     lastReviewed: REVIEWED,
     regulations: [
       GDPR,
       {
-        instrument: "ISO/IEC 27001",
+        instrument: "ISO/IEC 27001:2022 with Amendment 1:2024",
         url: "https://www.iso.org/standard/27001",
+        retrievedAt: "2026-12-17",
         status: "unverified",
-        note: "iso.org returned 403 to the 2026-10-03 fetch; edition not confirmed."
+        note: "Edition and amendment confirmed. Review the information security requirements before using the result."
       },
       {
         instrument: "AICPA SOC 2 Trust Services Criteria",
@@ -360,6 +371,7 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
   },
   {
     id: "governanceNISTRMF",
+    pilot: { subject: "draft public notices", field: "approved policy version", values: ["v2", "v3", "v4", "v5"] },
     file: "governanceNISTRMFPack.ts",
     station: "governance",
     lastReviewed: REVIEWED,
@@ -387,8 +399,9 @@ export const INDUSTRY_PACK_MANIFEST: readonly IndustryPackManifestEntry[] = [
       {
         instrument: "ISO/IEC 42005:2025, AI system impact assessment",
         url: "https://www.iso.org/standard/42005",
+        retrievedAt: "2026-12-17",
         status: "unverified",
-        note: "iso.org returned 403 to the 2026-10-03 fetch; the pack's clause numbers (6.3, 6.4, 7, 8) are not confirmed against the published text."
+        note: "Edition confirmed. A reviewer still needs to check the pack’s clause references (6.3, 6.4, 7 and 8) against the full text."
       }
     ]
   },

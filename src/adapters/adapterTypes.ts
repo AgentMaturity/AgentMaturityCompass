@@ -140,6 +140,12 @@ export const adapterDefinitionSchema = z.object({
 export type AdapterDefinition = z.infer<typeof adapterDefinitionSchema>;
 export type AdapterKind = z.infer<typeof adapterKindSchema>;
 export type AdapterRunMode = z.infer<typeof adapterRunModeSchema>;
+
+export function requireAdapterMode(value: unknown): AdapterRunMode {
+  const result = adapterRunModeSchema.safeParse(value);
+  if (!result.success) throw new Error("Invalid adapter mode. Choose SUPERVISE or SANDBOX.");
+  return result.data;
+}
 export type AdapterCapabilityEventId = z.infer<typeof adapterCapabilityEventIdSchema>;
 export type AdapterCapabilityControlId = z.infer<typeof adapterCapabilityControlIdSchema>;
 export type AdapterCapabilityActivation = z.infer<typeof adapterCapabilityActivationSchema>;

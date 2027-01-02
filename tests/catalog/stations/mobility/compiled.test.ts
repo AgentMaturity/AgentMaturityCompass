@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { describe, expect, it } from "vitest";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
 import type { FixtureEnvelope } from "../../../../src/catalog/types.js";
@@ -71,7 +72,7 @@ describe("Mobility real compiled policy and native evidence admission (P3-17)", 
   it("leaves unknown domain facts unresolved and empty production not evaluated", () => {
     const original = harness.plans.find(row => row.profile.deployment.deploymentId === "mobility-port-operations-fixture")!;
     const profile = parseDeploymentProfile({ ...original.profile, domains: { ...original.profile.domains, value: null } });
-    const plan = compilePlan({ profile, catalog: harness.catalog, asOf: "2026-10-19T00:00:00.000Z" });
+    const plan = compilePlan({ profile, catalog: harness.catalog, asOf: CATALOG_AS_OF });
     for (const id of ["L1-MOB-01", "L1-MOB-03"]) {
       const requirement = plan.requirements.find(row => row.controlId === id)!;
       expect(requirement.applicability).toBe("unresolved"); expect(requirement.missingFacts).toContain("domains");

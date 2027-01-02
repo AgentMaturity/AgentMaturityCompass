@@ -82,7 +82,8 @@ export class SandboxRunner {
         stderr: "",
         writableRoots: policy.writableRoots,
         // Nothing was launched, so no process tree can survive (as a backend's own refusal says).
-        treeExitProven: true
+        treeExitProven: true,
+        notStarted: true
       };
     }
 

@@ -30,10 +30,38 @@ describe("What to do now: one next step per screen", () => {
   test("answers carried from an earlier stage: Understand comes first", () => {
     const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble" }) }, { items: [item("ask_complete", { reasonCodes: ["CARRIED_MISSING:riskTier", "ANSWER_MISSING:capabilities"] })] }));
     expect(m.act?.press).toBe("understand");
+    expect(m.act?.label).toBe("Bring in earlier answers");
+  });
+  test("the first buttons tell a new owner what they will create or confirm", () => {
+    for (const [view, label, action] of [
+      [ctx(), "Summarize my answers", "understand"],
+      [ctx({ understandingCurrent: true }), "Confirm summary", "confirm"],
+      [ctx({ project: project({ step: "understood" }) }), "Explain the choices", "explain"],
+      [ctx({ project: project({ step: "explained" }) }), "Draft the plan", "propose"]
+    ] as const) {
+      const html = start.renderStartHere(view as never);
+      const button = html.match(/<button[^>]*class="a4-primary"[^>]*>[^<]+<\/button>/)?.[0] ?? "";
+      expect.soft(button).toContain(`>${label}</button>`);
+      expect.soft(button).toContain(action);
+    }
   });
   test("an understanding of the current answers is confirmed, even after a reload", () => {
     expect(move(ctx({ understandingCurrent: true })).act?.press).toBe("confirm");
     expect(move(ctx()).act?.press).toBe("understand");
+  });
+  test("a summary for confirmation includes the saved answers and their source, including after reopening", () => {
+    const answers = [{ questionId: "agent", value: "Clinic <script>answer()</script>", source: "user" },
+      { questionId: "problem", value: "Check ticket 8", source: "carried" }];
+    const render = (over: Ctx) => start.renderStartHere(ctx({ answers, ...over }) as never);
+    const summary = render({ understandingCurrent: true });
+    expect.soft(summary).toContain("data-saved-answers");
+    expect.soft(summary).toContain("Clinic &lt;script&gt;");
+    expect.soft(summary).toContain("Check ticket 8");
+    expect.soft(summary).toContain('title="carried"');
+    expect.soft(summary).not.toContain("<script>");
+    expect.soft(render({ reflection: { headSeq: 3 } })).toContain("data-saved-answers");
+    expect.soft(render({})).not.toContain("data-saved-answers");
+    expect.soft(render({ understandingCurrent: true, project: project({ hold: true }) })).not.toContain("data-saved-answers");
   });
   test("each later step names its own button", () => {
     expect(move(ctx({ project: project({ step: "understood" }) })).act?.press).toBe("explain");
@@ -47,12 +75,23 @@ describe("What to do now: one next step per screen", () => {
     expect(m.now).not.toContain("plan_unresolved");
     expect(m.act?.focus).toContain("reason");
   });
-  test("with no second person, it says so before a gate is requested, with the exact command when nobody else exists", () => {
+  test("with no second person, owners can invite here and everyone else sees who to ask", () => {
     const lone = { items: [item("members.candidates", { mandatory: false, reasonCodes: ["NO_SECOND_APPROVER"] })] };
-    expect(move(ctx({ project: project({ step: "proposed" }) }, lone)).now).toContain("amc user add --username <name> --role APPROVER");
-    const withCandidate = move(ctx({ project: project({ step: "proposed" }), members: { candidates: [{ principalKey: "LOCAL_USER:u2", username: "alice" }] } }, lone));
+    const p = project({ step: "proposed" });
+    const owner = { project: p, me: { roles: ["OWNER"] }, allowed: { addMember: { allowed: true } } };
+    const html = start.renderStartHere(ctx(owner, lone) as never);
+    expect(html).toContain('data-a4-action="invite-member"');
+    expect(html).not.toMatch(/amc user add|name="inviteAuditor"[^>]*checked/);
+    for (const denied of [{ project: p }, { ...owner, allowed: { addMember: { allowed: false } } }]) {
+      const c = ctx(denied, lone);
+      expect(move(c).act).toBeUndefined();
+      expect(start.renderStartHere(c as never)).not.toContain('name="inviteUsername"');
+    }
+    expect(move(ctx({ project: p }, lone)).now).toContain("Ask an owner of this workspace");
+    const withCandidate = move(ctx({ ...owner, members: { candidates: [{ principalKey: "LOCAL_USER:u2", username: "alice" }] } }, lone));
     expect(withCandidate.act?.focus).toBe("li[data-principal] select");
-    expect(move(ctx({ project: project({ step: "proposed" }) })).act?.press).toBe("request-direction");
+    expect(move(ctx({ project: p })).act).toMatchObject({ label: "Ask for plan approval", press: "request-direction" });
+    expect(move(ctx({ project: project({ step: "reviewed" }) })).act).toMatchObject({ label: "Ask for sign-off", press: "request-completion" });
   });
   test("an author waits on others and is told why; a met direction continues to Build", () => {
     const gates = { direction: { gateId: "g1", status: "PENDING", approvals: 0, required: 1 } };
@@ -71,8 +110,7 @@ describe("What to do now: one next step per screen", () => {
     const readiness = { gates: { completion: { gateId: "g4", status: "PENDING", approvals: 0, required: 2 } },
       items: [item("sod", { reasonCodes: ["QUORUM_UNREACHABLE", "ELIGIBLE:1", "REQUIRED:2"] })] };
     const m = move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }), gates: [{ gateId: "g4", request: { rolesAllowed: ["APPROVER", "OWNER"] } }] }, readiness));
-    expect(m.now).toContain("needs 2 different people other than whoever wrote, built or asked for this step");
-    expect(m.now).toContain("Only 1 can approve it now");
+    expect(m.now).toBe("Two other people have to say yes: approvers or owners. Ask an owner of this workspace to add somebody.");
   });
   test("a requirement that holds the step comes first, with its own button when a card has one", () => {
     const readiness = { gates: { completion: { gateId: "g5", status: "QUORUM_MET" } },
@@ -81,12 +119,13 @@ describe("What to do now: one next step per screen", () => {
     expect(m.now).toMatch(/^First: Run the context probe/);
     expect(m.act?.press).toBe("probe");
   });
-  test("an approver whose role the gate does not take is told which role and the command", () => {
+  test("an approver whose role the gate does not take is told which role and where the owner can review access", () => {
     const gates = { completion: { gateId: "g2", status: "PENDING", approvals: 1, required: 2 } };
     const m = move(ctx({ stage: "adapt", project: project({ stage: "adapt", step: "reviewed" }), me: { userId: "u3", username: "alice" },
       gates: [{ gateId: "g2", excludedKeys: [], request: { rolesAllowed: ["OWNER", "AUDITOR"] } }], allowed: { decide: { reasonCodes: ["GATE_ROLE_NOT_ALLOWED"] } } }, { gates }));
-    expect(m.now).toContain("OWNER or AUDITOR");
-    expect(m.now).toContain("amc user role set alice");
+    expect(m.now).toContain("Only an owner or an auditor can decide this step.");
+    expect(m.now).toContain("People");
+    expect(m.now).not.toContain("amc user");
   });
   test("Assemble: close the build session before Review; open the effect gate after the completion quorum", () => {
     expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "built" }), allowed: { review: { allowed: false, reasonCodes: ["BUILD_SESSION_OPEN"] } } })).now)
@@ -94,6 +133,12 @@ describe("What to do now: one next step per screen", () => {
     const met = { gates: { completion: { gateId: "g3", status: "QUORUM_MET" } }, items: [item("effect_gate", { mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"] })] };
     expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) }, met)).act?.press).toBe("open-effect");
   });
+  test("a blocked stage names the action that will unblock it", () => {
+    const blocked = item("build_sessions_integrity", { status: "BLOCKED", nextAction: { label: "Check this run" } });
+    expect(move(ctx({ stage: "assemble", project: project({ stage: "assemble", step: "reviewed" }) }, { items: [blocked] })).now)
+      .toBe("Something blocks this stage: Check this run.");
+  });
+
   test("Activate on a Studio that is not the deployment host says the preview stops here", () => {
     const blocked = item("deployment.same_host", { status: "BLOCKED", nextAction: { label: "This is where the A4 preview stops today on this Studio." } });
     const m = move(ctx({ stage: "activate", project: project({ stage: "activate", step: "proposed" }) }, { items: [blocked] }));
@@ -124,7 +169,8 @@ describe("who must approve", () => {
     expect(html).toContain("owner cannot approve this one");
     expect(html).toContain("separation of duties");
     expect(html).toContain("Approved so far: bob");
-    expect(html).toContain("amc user add --username &lt;name&gt; --role APPROVER");
+    expect(html).toContain("Members");
+    expect(html).not.toContain("amc user add");
     expect(html).toContain("not an independent review");
   });
 });
@@ -144,8 +190,8 @@ describe("errors read as sentences with the code in small print", () => {
 test("preview off and the demo say what A4 is and the way forward, keeping the preview notice", () => {
   expect(start.previewOffHtml()).toContain("Agent projects are turned off in this workspace");
   expect(start.previewOffHtml()).toContain(view.previewNoticeHtml());
-  expect(start.demoHtml()).toContain("view-only demo");
-  expect(start.demoHtml()).toContain("<code>amc up</code>");
+  expect(start.demoHtml()).toContain("No AI runs and nothing is saved.");
+  expect(start.demoHtml()).toContain("Type <code>amc</code> in a terminal.");
   const page = readFileSync("src/console/assets/a4.js", "utf8");
   expect(page).toContain("start.previewOffHtml()");
   expect(page.indexOf('me.userId === "local-demo"')).toBeLessThan(page.lastIndexOf("await previewOptions()"));
@@ -191,6 +237,8 @@ describe("readiness and the command line name the way on", () => {
   });
   test("the guide starts with the next step, explains the stages and how to add a second person", () => {
     expect(GUIDE_START.startsWith("Next: ")).toBe(true);
+    expect(GUIDE_START).toContain("amc approvals login --username <name> --token-file <file>");
+    expect(GUIDE_START).toContain('amc a4 new "<job>" --name <name> --session-token-file <file>');
     for (const words of ["Aspire", "Activate", "separation of duties", "amc user add --username <name> --role APPROVER", "not an independent review"]) {
       expect(GUIDE_START).toContain(words);
     }
@@ -259,7 +307,7 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
   test("the pack links both ways, and the project page keeps one section open at a time", () => {
     expect(readFileSync("src/console/assets/industryPackView.js", "utf8")).toContain('href="./a4?new=1&amp;pack=${encodeURIComponent(pack.id)}"');
     const page = readFileSync("src/console/assets/a4.js", "utf8");
-    expect(page).toContain("void startFromPack();");
+    expect(page).toContain("void startFromPack().catch(refreshFailure);");
     expect(page).toContain('more.dataset.a4Open = "more";');
     // Acknowledging needs the reason field and the item's button, so that step names the second section to keep open.
     const m = move(ctx({ project: project({ step: "proposed" }) }, { items: [item("sod.self_provisioned")], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } })) as { now: string; also?: string };
@@ -270,9 +318,81 @@ describe("starting an agent project from an Industry Pack (2026-11-14)", () => {
 
   test("alone on a regulated project the guide names inviting a second person, not an acknowledgement that cannot help", () => {
     const alone = item("sod.self_provisioned", { reasonCodes: ["SOD_DEGRADED_SELF_PROVISIONED", "REVIEW_NOT_INDEPENDENT", "NO_SECOND_APPROVER"] });
-    const m = move(ctx({ project: project({ step: "proposed" }) }, { items: [alone], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } })) as { now: string; act?: { focus?: string } };
-    expect(m.now).toContain("Nobody else on this project can approve it");
+    const waiting = { items: [alone], allowed: { requestGate: { reasonCodes: ["sod.self_provisioned"] } } };
+    const p = project({ step: "proposed" });
+    const m = move(ctx({ project: p }, waiting));
+    expect(m.now).toContain("Ask an owner of this workspace");
     expect(m.now).not.toContain("acknowledges");
-    expect(m.act?.focus).toBe(".a4-invite input");
+    expect(m.act).toBeUndefined();
+    const ready = ctx({ project: p, me: { roles: ["OWNER"] }, allowed: { addMember: { allowed: true } } }, waiting);
+    expect(start.renderStartHere(ready as never)).toContain('data-a4-action="invite-member"');
+  });
+});
+
+if (process.env.AMC_PACK_LINK_BROWSER === "1") test("the pack link starts a project with the job of the pack, also when the pack cannot be read", async () => {
+  const { chromium, webkit, expect: check } = await import("@playwright/test");
+  const { submitFixtureLogin } = await import("../e2e/fixture-login.mjs");
+  const { publicTaskHttpFixture } = await import("../helpers/publicTaskHttpFixture.js");
+  const engine = process.env.AMC_SOURCE_WEBKIT === "1" ? webkit : chromium;
+  const f = await publicTaskHttpFixture("success", "sqlite", { pinNewMonitor: true });
+  try {
+    const browser = await engine.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, serviceWorkers: "block" });
+      const errors: string[] = [];
+      page.on("pageerror", e => errors.push(e.message));
+      page.setDefaultTimeout(15_000);
+      await page.route("**/*", route => new URL(route.request().url()).origin === f.base ? route.continue() : route.abort("blockedbyclient"));
+      await page.goto(f.base + "/console/a4?try=1");
+      await page.locator('a[href*="login?next="]').click();
+      await submitFixtureLogin(page, f.identities.owner);
+      await page.waitForURL(url => !url.pathname.endsWith("login"));
+      const id = "digital-health-record";
+      await page.goto(f.base + "/console/industrypacks?pack=" + id);
+      await page.getByRole("link", { name: "Build an agent with this pack" }).click();
+      // The job of the pack stands in the first question, with where it comes from.
+      const form = page.locator("#a4CreateForm"), job = form.getByRole("textbox", { name: "What should it do?" });
+      await check(form).toContainText("From the idea Digital Health Record.");
+      await check(job).toHaveValue(/Find the one record with no consent reference/);
+      for (const answer of [null, "Nothing yet", "My team", "Change a record", "It fits on one page"]) {
+        if (answer) await form.getByRole("button", { name: answer, exact: true }).click();
+        await page.locator("[data-a4-q-next]").click();
+      }
+      await page.getByRole("textbox", { name: "Its name" }).fill("Fictional record helper");
+      await page.getByRole("button", { name: "Write the plan" }).click();
+      await page.waitForURL(url => url.pathname.endsWith("/a4Project"), { timeout: 30_000 });
+      const project = new URL(page.url()).searchParams.get("project");
+      const saved = (await f.request("/api/v1/a4/projects/" + project)).body.data;
+      expect(saved).toMatchObject({ name: "Fictional record helper", industryPack: { id } });
+      // The pack itself cannot be read: the job of the idea is still there and can be changed.
+      await page.route("**/industry-packs/" + id, route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+      await page.goto(f.base + "/console/a4?new=1&pack=" + id);
+      await check(job).toHaveValue(/Find the one record with no consent reference/);
+      await job.fill("Another job");
+      await check(job).toHaveValue("Another job");
+      expect(errors).toEqual([]);
+    } finally { await browser.close(); }
+  } finally { await f.close(); }
+}, 150_000);
+
+describe("a person alone reads the first approval", () => {
+  const solo = (status: string, allowed: boolean) => {
+    const direction = { gateId: "g1", status, required: 1, approvals: 0, excludedKeys: ["LOCAL_USER:u1"] };
+    return move(ctx({ project: project({ step: "proposed" }), gates: [direction],
+      allowed: { decide: { allowed, reasonCodes: allowed ? [] : ["PLAN_UNRESOLVED"] } } },
+    { gates: { direction }, selfApprovalAllowed: true }));
+  };
+  test("an open decision leads to the reason for approving", () => {
+    expect(solo("PENDING", true).act?.focus).toBe('.a4-approvals [name="reason"]');
+  });
+  test("a decision that is not available yet leads to the missing items", () => {
+    const result = solo("PENDING", false);
+    expect(result.now).toContain("You cannot approve this one yet.");
+    expect(result.act).toEqual({ label: "Show what is missing", focus: "#a4Missing" });
+  });
+  test("a refusal leads back to the answers", () => {
+    const result = solo("DENIED", false);
+    expect(result.now).toContain("Change an answer under Ask");
+    expect(result.act?.label).toBe("Change an answer");
   });
 });

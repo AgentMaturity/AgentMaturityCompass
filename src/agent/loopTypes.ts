@@ -177,6 +177,10 @@ export type LoopNotification =
       readonly attempt: number;
       readonly decision: "retry" | "give-up";
       readonly delayMs: number | null;
+      /** Which company was asked, and the code of its failure. */
+      readonly asked?: { readonly provider: string; readonly code: string };
+      /** AMC waits for its own number for one minute. No AI failed. */
+      readonly minute?: true;
     }
   | { readonly kind: "error"; readonly turn: number; readonly step: number; readonly error: unknown }
   /** HP-09: a move to a signed fallback route, or a fallback passed over, in plain words; the signed audit row is the record. */
@@ -317,7 +321,7 @@ export interface CompactionConfig {
   readonly pruneMinBytes: number;
   /** Whether a model-written summary may follow when pruning is not enough. */
   readonly summarize: boolean;
-  /** Boundaries per turn that may compact. */
+  /** Boundaries per turn that may compact. Two summaries of one turn also lie some steps apart (compaction/runningAnswer.ts). */
   readonly maxPerTurn: number;
 }
 

@@ -27,7 +27,7 @@ export type DiagnosticEvidenceReadinessInput = Pick<
   | "evidenceCoverage"
   | "evidenceTrustCoverage"
   | "importProvenance"
-> & Partial<Pick<DiagnosticReport, "recordedActivity" | "ledgerUnpinnedOnly" | "metricValidation">>;
+> & Partial<Pick<DiagnosticReport, "recordedActivity" | "questionApplicability" | "ledgerUnpinnedOnly" | "metricValidation">>;
 
 function readiness(
   status: DiagnosticEvidenceReadiness["status"],
@@ -134,6 +134,11 @@ export function evaluateDiagnosticEvidenceReadiness(
     );
   }
 
+  if (report.questionApplicability?.status === "over_limit") {
+    return readiness("INSUFFICIENT_EVIDENCE", "Grade incomplete", ["APPLICABILITY_OVER_LIMIT"],
+      report.questionApplicability.incompleteReason ?? "Too many questions were marked as not applicable.",
+      "Use amc explain <questionId> --applicable to restore questions and repeat the assessment.");
+  }
   if (report.evidenceCoverage <= 0 && (report.recordedActivity?.events ?? 0) > 0) {
     return readiness(
       "INSUFFICIENT_EVIDENCE",
@@ -198,4 +203,51 @@ export function summarizeDiagnosticEvidenceReadiness(report: DiagnosticEvidenceR
 } {
   const readiness = evaluateDiagnosticEvidenceReadiness(report);
   return { evidenceStatus: readiness.status, claimEligible: readiness.claimEligible };
+}
+
+type EvidenceShares = DiagnosticReport["evidenceTrustCoverage"];
+interface MeasuredRun { evidenceCoverage?: number; integrityIndex?: number; evidenceTrustCoverage?: EvidenceShares }
+
+/**
+ * The integrity value and the evidence shares of a run, null where the run did not measure them. A run that accepted no
+ * evidence records integrity 0 and the shares of the rows AMC wrote itself (observed 1 in an empty folder): neither is a
+ * result. Whatever shows, exports or averages the two reads them here, so a record of an older version says the same.
+ */
+export function measuredEvidence(run: MeasuredRun): { integrityIndex: number | null; shares: EvidenceShares | null } {
+  if (typeof run.evidenceCoverage === "number" && run.evidenceCoverage <= 0) return { integrityIndex: null, shares: null };
+  return { integrityIndex: run.integrityIndex ?? null, shares: run.evidenceTrustCoverage ?? null };
+}
+
+/** The integrity value as a person reads it. */
+export function integrityText(run: MeasuredRun, digits = 3): string {
+  return measuredEvidence(run).integrityIndex?.toFixed(digits) ?? "not measured";
+}
+
+/** Keep signed counts with their displayed shares. A rare tier can disappear after rounding. */
+export function evidenceMix(events: readonly Pick<ParsedEvidenceEvent, "trustTier">[]) {
+  const counts = { observed: 0, attested: 0, selfReported: 0 };
+  for (const row of events) {
+    if (row.trustTier === "OBSERVED" || row.trustTier === "OBSERVED_HARDENED") ++counts.observed;
+    else if (row.trustTier === "ATTESTED") ++counts.attested;
+    else ++counts.selfReported;
+  }
+  const share = (count: number) => events.length ? Number((count / events.length).toFixed(4)) : 0;
+  return { evidenceTierCounts: counts, evidenceTrustCoverage: {
+    observed: share(counts.observed), attested: share(counts.attested), selfReported: share(counts.selfReported)
+  } };
+}
+
+export function runTrustTier(run: DiagnosticReport | null | undefined): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
+  if (!run) return "SELF_REPORTED";
+  const { observed, attested } = measuredEvidence(run).shares ?? { observed: 0, attested: 0 };
+  if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
+    return "OBSERVED_HARDENED";
+  }
+  if (observed >= 0.5) {
+    return "OBSERVED";
+  }
+  if (attested >= 0.5) {
+    return "ATTESTED";
+  }
+  return "SELF_REPORTED";
 }

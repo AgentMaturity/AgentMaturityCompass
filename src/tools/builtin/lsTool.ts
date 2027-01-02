@@ -2,8 +2,8 @@ import { statSync } from "node:fs";
 import { z } from "zod";
 import { defineTool } from "../toolRegistry.js";
 import type { ToolDefinition } from "../toolTypes.js";
-import { insideWorkspace } from "./workspacePath.js";
-import { listDirectory } from "./workspaceWalk.js";
+import { lookIn } from "../chatCopy.js";
+import { listDirectory, type DirectoryListing } from "./workspaceWalk.js";
 
 /**
  * `ls` (SH-TOOLS-02): one directory level, bounded and honest about what it left out.
@@ -22,7 +22,13 @@ const args = z.object({
   maxEntries: z.number().int().positive().max(2_000).default(500)
 }).strict();
 
-export function lsTool(): ToolDefinition {
+/** One entry as a line. `folder_read` lists in the same way. */
+export const listedEntry = (entry: DirectoryListing["entries"][number]): string => entry.kind === "directory" ? `d ${entry.name}/`
+  : entry.kind === "symlink" ? `l ${entry.name}`
+    : entry.kind === "file" ? `f ${entry.name}  ${entry.size ?? "?"}` : `? ${entry.name}`;
+
+/** `copy`: the copy of the folder that the chat works in (../chatCopy.ts). */
+export function lsTool(copy?: string): ToolDefinition {
   return defineTool({
     name: "ls",
     argumentDrift: {},
@@ -39,12 +45,10 @@ export function lsTool(): ToolDefinition {
     },
     body: (execution) => {
       const parsed = args.parse(execution.arguments);
-      const { full, rel } = insideWorkspace(execution.workspace, parsed.path);
+      const { folder, full, rel } = lookIn(execution.workspace, parsed.path, copy);
       if (!statSync(full).isDirectory()) throw new Error(`"${parsed.path}" is not a directory`);
-      const listing = listDirectory(execution.workspace, full, { includeIgnored: parsed.includeIgnored, maxEntries: parsed.maxEntries });
-      const lines = listing.entries.map((entry) => entry.kind === "directory" ? `d ${entry.name}/`
-        : entry.kind === "symlink" ? `l ${entry.name}`
-          : entry.kind === "file" ? `f ${entry.name}  ${entry.size ?? "?"}` : `? ${entry.name}`);
+      const listing = listDirectory(folder, full, { includeIgnored: parsed.includeIgnored, maxEntries: parsed.maxEntries });
+      const lines = listing.entries.map(listedEntry);
       if (listing.directoryIgnored) lines.push(`[amc: ${rel} is hidden by ignore rules, as glob and grep hide it; pass includeIgnored to list it]`);
       else if (lines.length === 0) lines.push(`[amc: ${rel === "" ? "the workspace root" : rel} has no entries to show]`);
       if (listing.dropped > 0) lines.push(`[amc: ${listing.dropped} more entries not shown; raise maxEntries or list a subdirectory]`);

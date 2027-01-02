@@ -21,7 +21,7 @@ const restoration = JSON.parse(readFileSync(resolve(archive, "restoration.json")
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 type Runtime = Awaited<ReturnType<typeof import("../src/studio/studioServer.js").startStudioApiServer>>;
 
-// Each side executes complete modules, including the unchanged real Studio consumer,
+// Each side executes complete modules, including the shared real Studio consumer,
 // dispatcher and admission layer. All other imports use their real built dependencies.
 // Only full original/current source modules are selected; no dependency response is mocked.
 function modules(original: boolean) {
@@ -31,8 +31,10 @@ function modules(original: boolean) {
   const url = (path: string): string => {
     const cached = cache.get(path); if (cached) return cached;
     const row = restoration.files.find(value => value.path === path);
-    const bytes = readFileSync(resolve(original ? row!.archive! : path));
-    if (original && hash(bytes) !== row!.sha256) throw new Error("Complete original changed: " + path);
+    const archived = original ? readFileSync(resolve(row!.archive!)) : null;
+    if (archived && hash(archived) !== row!.sha256) throw new Error("Complete original changed: " + path);
+    // Both router sets run in the same Studio host with its matching session cookie API.
+    const bytes = archived && path !== "src/studio/studioServer.ts" ? archived : readFileSync(resolve(path));
     if (!original && row?.archive && !["src/api/scoreRouter.ts", "src/api/shieldRouter.ts", "src/api/watchRouter.ts"].includes(path)
       && hash(landedBytes(path)) !== row.sha256) throw new Error("Read-only dependency changed: " + path);
     const filename = resolve(path.replace(/^src\//, "dist/").replace(/\.ts$/, ".js"));
@@ -109,6 +111,7 @@ beforeAll(async () => {
   const actualRequire = createRequire(resolve("dist/workspace.js"));
   const { initWorkspace } = actualRequire("./workspace.js") as typeof import("../src/workspace.js");
   const { createTrackedSession, addUser, initUsersConfig } = actualRequire("./auth/authApi.js") as typeof import("../src/auth/authApi.js");
+  const { sessionCookie } = actualRequire("./auth/sessionTokens.js") as typeof import("../src/auth/sessionTokens.js");
   const { issueLeaseToken } = actualRequire("./leases/leaseSigner.js") as typeof import("../src/leases/leaseSigner.js");
   fixture = mkdtempSync(join(tmpdir(), "amc-api-router-parity-"));
   const workspace = join(fixture, "alpha"), other = join(fixture, "beta");
@@ -118,12 +121,14 @@ beforeAll(async () => {
   }
   const session = (workspace: string, roles: Parameters<typeof createTrackedSession>[0]["roles"]) => {
     const user = addUser({ workspace, username: "router-" + roles[0], roles, password: "owned-router-user-fixture" });
-    return "amc_session=" + createTrackedSession({ workspace, userId: user.userId, username: user.username, roles,
+    return sessionCookie(workspace) + "=" + createTrackedSession({ workspace, userId: user.userId, username: user.username, roles,
       ttlMs: 600_000, authSource: "LOCAL_USER" }).token;
   };
   cookie = session(workspace, ["OPERATOR"]); viewerCookie = session(workspace, ["VIEWER"]); otherCookie = session(other, ["OPERATOR"]);
   leaseToken = issueLeaseToken({ workspace, workspaceId: "default", agentId: "default", ttlMs: 600_000, scopes: ["gateway:llm"],
     routeAllowlist: ["/"], modelAllowlist: ["*"], maxRequestsPerMinute: 100, maxTokensPerMinute: 100_000, maxCostUsdPerDay: null }).token;
+  // Initialize the real dispatcher's module graph before loading either in-memory dispatcher.
+  actualRequire("./api/index.js");
   for (const set of [originals, current]) {
     const start = (await set.load("src/studio/studioServer.ts")).startStudioApiServer as typeof import("../src/studio/studioServer.js").startStudioApiServer;
     const runtime = await start({ workspace, host: "127.0.0.1", port: 0, token: "api-router-fixture-admin", maxRequestBytes: 2_000_000 });
@@ -245,6 +250,9 @@ describe("unchanged public admission and other owned routes", () => {
     expect((await parity("/api/v1/export/badge/url?level=8", "GET")).status).toBe(400);
     expect((await parity("/api/v1/export/policy", "POST", {})).status).toBe(400);
     expect((await parity("/api/v1/export/policy", "POST", "{")).status).toBe(500);
+  });
+  test("viewers can read hook health together", async () => {
+    expect((await call(ports[1], "/api/v1/watch/hooks", "GET", undefined, { cookie: viewerCookie })).status).toBe(200);
   });
   test("watch invalid identifiers remain refused", async () => {
     expect((await parity("/api/v1/watch/hook-actions/bad%2Fid", "GET")).status).toBe(400);

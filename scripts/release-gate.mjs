@@ -194,6 +194,9 @@ export async function releaseGate({
     add("openapi-parse", () => step("openapi-parse", "node", ["-e", "import('yaml').then(YAML=>{const fs=require('fs'); YAML.parse(fs.readFileSync('website/openapi.yaml','utf8'));})"], {
       remediation: "Fix website/openapi.yaml syntax."
     }));
+    add("threat-model-review", () => step("threat-model-review", "node", ["scripts/check-threat-model.mjs", "--release"], {
+      remediation: "Review the controls on a current ancestor, update the security map and run the release check in a full checkout."
+    }));
     add("typecheck", () => step("typecheck", "npm", ["run", "typecheck"], {
       timeoutMs: 600_000, remediation: "Fix TypeScript errors."
     }));
@@ -231,7 +234,9 @@ export async function releaseGate({
     }), ["build"]);
     // Match CI: instrument the correctness suite, then measure performance without coverage or file concurrency.
     add("full-test-suite", () => vitestStep("full-test-suite", ["--coverage", "--coverage.reportOnFailure", "--exclude", "tests/performance/**"],
-      7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release."), quick ? [] : ["build"]);
+      7_200_000, "Quick mode skips the full Vitest suite; CI must run it before release.",
+      // Either switch, inherited from the caller, would turn the global coverage floors off; empty means unset.
+      { env: { AMC_COVERAGE_THRESHOLDS: "", AMC_COVERAGE_SHARD: "" } }), quick ? [] : ["build"]);
     add("performance-floors", () => vitestStep("performance-floors", ["tests/performance", "--no-file-parallelism"],
       600_000, "Quick mode skips serial performance floors; run the full release gate.",
       { env: { AMC_SUBJECT_SEARCH_PERF: "1" } }), quick ? [] : ["build"]);
@@ -259,10 +264,22 @@ export async function releaseGate({
     add("docs-drift-public-naming", () => step("docs-drift-public-naming", "npm", ["run", "check:docs-drift"], {
       remediation: "Fix public docs drift, stale quickscore primary path, or forbidden source-name leakage."
     }));
+    add("regulatory-currency", () => step("regulatory-currency", "node", ["scripts/check-regulatory-currency.mjs"], {
+      remediation: "Review the cited official sources, correct stale entries and run pnpm run check:regulatory-currency."
+    }));
+    add("model-pricing", () => quick
+      ? skippedStep("model-pricing", "Quick mode omits external signature and model pricing currency checks.")
+      : step("model-pricing", "node", ["scripts/check-model-pricing.mjs"], {
+        remediation: "Review stale prices and supply the catalogue signature and independent pricing public key."
+      }), ["build"]);
     add("runtime-dependency-audit", () => step("runtime-dependency-audit", "npm", ["run", "audit:runtime"], {
       timeoutMs: 120_000, remediation: "Fix runtime dependency advisories at moderate severity or higher."
     }));
     add("cli-and-domain-smoke", () => cliSmokeStep(root, step), ["build"]);
+    add("backup-restore-qualification", () => vitestStep(
+      "backup-restore-qualification", ["tests/backupQualification.test.ts", "--no-file-parallelism"], 240_000,
+      "", { skip: false, env: { AMC_DRILL_RECEIPT_DIR: join(root, "tmp", "release-gate", "drills") } }
+    ), ["build"]);
     add("install-persona-qa", () => quick
       ? skippedStep("install-persona-qa", "Quick mode skips isolated package install persona QA; run the full release gate before release.")
       : step("install-persona-qa", "npm", ["run", "qa:install-personas", "--", "--json", "--out", "tmp/persona-install-qa/latest.json"], {

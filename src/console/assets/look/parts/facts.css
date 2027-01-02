@@ -1,0 +1,201 @@
+/* Parts made of words (parts/facts.js), and the one green ground that they can stand on. */
+
+.lede {
+  max-width: 58rem;
+}
+
+.lede h1 {
+  outline: 0;
+  overflow-wrap: anywhere;
+}
+
+.lede h1 > span {
+  display: block;
+}
+
+.lede .dim {
+  color: var(--ink-3);
+}
+
+.sub {
+  max-width: 36em;
+  margin-top: 18px;
+  font-size: clamp(17px, calc(1.45vw / var(--z)), 20px);
+  color: var(--ink-2);
+}
+
+.soft {
+  color: var(--ink-2);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--ink);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 5px;
+}
+
+.facts {
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+  gap: 16px;
+  padding: 11px 0;
+}
+
+.facts > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.facts dt {
+  font-size: 15px;
+  color: var(--ink-3);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.points {
+  display: grid;
+  gap: 8px;
+}
+
+.points li {
+  position: relative;
+  padding-left: 22px;
+  line-height: 1.42;
+}
+
+.points li::before {
+  content: "";
+  position: absolute;
+  top: .68em;
+  left: 0;
+  width: 11px;
+  height: 2px;
+  background: currentColor;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+th,
+td {
+  padding: max(5px, var(--row) - 3px) 14px max(5px, var(--row) - 3px) 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  min-width: 7em;
+}
+
+thead th {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.group {
+  border-top: 1px solid var(--line-2);
+}
+
+.group:last-child {
+  border-bottom: 1px solid var(--line-2);
+}
+
+.group > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.group > summary::after {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.group[open] > summary::after {
+  transform: rotate(225deg);
+}
+
+.group > [data-group] {
+  padding: 4px 0 22px;
+}
+
+.labelled {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+
+:is(.labelled, .choice) :is(select, input:not([type=checkbox])) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* The one green ground: an open folder. White words in both looks. */
+.deep {
+  --ink: rgb(255 255 255);
+  --ink-2: rgb(226 246 233);
+  --ink-3: rgb(213 240 223);
+  --line: rgb(255 255 255 / .17);
+  --line-2: rgb(255 255 255 / .28);
+  --edge: rgb(201 234 213);
+  --hover: rgb(255 255 255 / .1);
+  --focus: rgb(255 255 255);
+  --btn: rgb(255 255 255 / .12);
+  --btn-edge: rgb(255 255 255 / .75);
+  color: var(--ink);
+}

@@ -22,7 +22,7 @@ afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup();
  * registers the shell on every host, so a guessed shell call reaches the signed
  * allowlist instead of depending on whether this machine has Bubblewrap.
  */
-function fixture(allowedTools: ToolDefinition[], mode?: "code", unconfinedShellHost = false) {
+function fixture(allowedTools: ToolDefinition[], mode?: "code", unconfinedShellHost = false, more: Partial<Parameters<typeof agentToolset>[0]> = {}) {
   if (unconfinedShellHost) {
     Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
     cleanups.push(() => Object.defineProperty(process, "platform", platform));
@@ -41,7 +41,7 @@ function fixture(allowedTools: ToolDefinition[], mode?: "code", unconfinedShellH
   session.open({ agentId: "default", harnessVersion: "subset-fixture", compositionDigest: "fixture", policyDigest: "fixture" });
   session.startTurn({ trigger: "user" }); session.startStep();
   const tools = agentToolset({ workspace, agentId: "default", sessionId: session.sessionId, recorder: session, ...(mode ? { mode } : {}),
-    ...(unconfinedShellHost ? { unconfinedShell: "cli-flag" as const } : {}) });
+    ...(unconfinedShellHost ? { unconfinedShell: "cli-flag" as const } : {}), ...(more.toolNames ? { expectedToolsDigest: loadVerifiedToolsConfigSnapshot(workspace).digestSha256! } : {}), ...more });
   cleanups.push(() => { tools.close(); session.disposeWithoutClosing(); });
   let sequence = 0;
   return { workspace, config, tools, session, names: () => tools.seam.schemas()?.map(tool => tool.name).sort() ?? [],
@@ -113,4 +113,13 @@ test("late delegation/workflow registrations remain signed per tool and code tra
   const snapshot = loadVerifiedToolsConfigSnapshot(f.workspace);
   expect(selectSupportedNativeTools(snapshot)).toEqual([]);
   expect(checkToolsetReadiness(f.workspace, { snapshot, additionalCapabilities: NATIVE_DELEGATION_CAPABILITIES }).ready).toBe(true);
+});
+
+test("beside a fixed list stand only the tools that a person chose and that this session really brings", () => {
+  const signed = [read, ...["glob", "delegate", "mcp_notes_1", "mcp_other_2"].map(name => ({ name, actionClass: "READ_ONLY" as const }))];
+  const f = fixture(signed, undefined, false, { toolNames: ["fs.read"], chosenBesideList: ["mcp_notes_1", "glob", "mcp_other_2"],
+    additionalCapabilities: [...NATIVE_DELEGATION_CAPABILITIES, { name: "mcp_notes_1", actionClass: "READ_ONLY" }] });
+  for (const name of ["delegate", "mcp_notes_1", "mcp_other_2"]) f.tools.registry.define({ name, actionClass: "READ_ONLY", description: "Synthetic registered capability",
+    parameters: { type: "object", properties: {} }, body: () => ({ ok: true, output: "fixture" }) });
+  expect(f.names()).toEqual(["fs.read", "mcp_notes_1"]);
 });

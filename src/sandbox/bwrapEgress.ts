@@ -1,4 +1,4 @@
-import { lstatSync, opendirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -15,9 +15,8 @@ import { join } from "node:path";
  * The seccomp filter is relaxed only as far as the relay needs: socket() for
  * AF_UNIX, AF_INET and AF_INET6, socketpair() for AF_UNIX, and connect(); every
  * other family (netlink, packet, ...) and io_uring stay denied. Because a
- * pathname Unix socket on a read-only mount can still be connected to, launch is
- * refused when the workspace holds a socket file (write grants are already
- * walked for them). Abstract Unix sockets are per network namespace, so the
+ * pathname Unix socket on a read-only mount can still be connected to, every socket
+ * file in the workspace is covered by /dev/null (writeGrant.ts finds them). Abstract Unix sockets are per network namespace, so the
  * host's are out of reach.
  */
 export const EGRESS_MOUNT = "/amc-egress";
@@ -28,7 +27,7 @@ type Instruction = [code: number, jt: number, jf: number, k: number];
 const KILL_PROCESS = 0x80000000, ERRNO_EPERM = 0x00050001, ALLOW = 0x7fff0000;
 const AF_UNIX = 1, AF_INET = 2, AF_INET6 = 10;
 /** socket, socketpair, connect, then io_uring's three entry points (same numbers on both ABIs). */
-const SOCKET_CALLS = { x64: [41, 53, 42], arm64: [198, 199, 203] } as const;
+export const SOCKET_CALLS = { x64: [41, 53, 42], arm64: [198, 199, 203] } as const;
 const IO_URING = [425, 426, 427] as const;
 
 export function encodeBpf(instructions: readonly Instruction[]): Buffer {
@@ -80,22 +79,6 @@ export function linuxSocketEgressFilter(arch: "x64" | "arm64"): Buffer {
     [0x06, 0, 0, ERRNO_EPERM],
     [0x06, 0, 0, ALLOW]
   ]);
-}
-
-/** Refuse a tree that holds a socket file (or more entries than can be checked); links are not followed. */
-export function refuseSocketFiles(root: string, budget = 20_000): void {
-  const pending = [root];
-  let remaining = budget;
-  while (pending.length) {
-    const path = pending.pop()!;
-    if (--remaining < 0) throw new Error("The workspace has too many files to check for socket files before opening a network relay; use a smaller workspace.");
-    const info = lstatSync(path);
-    if (info.isSocket()) throw new Error("The workspace holds a socket file, which a command with a network relay could connect to; remove it or use another workspace.");
-    if (!info.isDirectory()) continue;
-    const directory = opendirSync(path);
-    try { for (let entry = directory.readSync(); entry !== null; entry = directory.readSync()) pending.push(join(path, entry.name)); }
-    finally { directory.closeSync(); }
-  }
 }
 
 /** Runs inside the sandbox: listen on 127.0.0.1, forward to AMC's proxy socket, run the command with the proxy set. */

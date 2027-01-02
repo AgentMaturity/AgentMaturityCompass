@@ -1,3 +1,5 @@
+import type { ToolBlastRadiusConsent } from "./blastRadiusConsent.js";
+import { commandInputs, privateToolhubCommand } from "./commandArguments.js";
 import type { Ledger } from "../ledger/ledger.js";
 import { defaultGatewayConfig, loadGatewayConfig } from "../gateway/config.js";
 import { redactBody } from "../gateway/redaction.js";
@@ -56,12 +58,46 @@ function redactToolPayload(workspace: string, payload: Record<string, unknown> |
 
 /**
  * A copy of call facts for evidence meta and digests (a denial's message and the blast-radius consent quote argument
- * paths): where the workspace opted in, redacted as a payload is, so neither the copy nor a digest over it can be matched
- * against guessed raw arguments. Elsewhere the value itself.
+ * paths). Apply the gateway rules everywhere and the protected data walk where enabled, before hashing.
  */
 export function redactedEvidenceValue(workspace: string, value: unknown): unknown {
-  if (value === undefined || !protectedDataOptedIn(workspace)) return value;
-  return JSON.parse(redactToolPayload(workspace, JSON.stringify(value)).redacted) as unknown;
+  if (value === undefined) return value;
+  const stored = redactToolPayload(workspace, JSON.stringify(value));
+  if (!stored.wasRedacted) return value;
+  try { return JSON.parse(stored.redacted) as unknown; } catch { return MARKER; }
+}
+
+/** The same text may appear in args, the consent, and stdout (even for a
+ * simulation). A rule hiding one argument must cover the other copies, too. */
+export function toolEvidencePrivacy(workspace: string, toolName: string, args: Record<string, unknown>, consent?: ToolBlastRadiusConsent) {
+  const privateCommand = Object.hasOwn(commandInputs, toolName) &&
+    (privateToolhubCommand(toolName, args) || redactToolPayload(workspace, { args, blastRadiusConsent: consent }).wasRedacted ||
+      (consent !== undefined && redactToolPayload(workspace, JSON.stringify(consent)).wasRedacted));
+  if (!consent) return { privateCommand, blastRadiusConsent: undefined };
+  const hidden = { resources: [MARKER], accounts: [MARKER] };
+  const visible = privateCommand ? {
+    ...consent, consentPrompt: MARKER, impactSummary: { ...consent.impactSummary, ...hidden },
+    executedScope: consent.executedScope && { ...consent.executedScope, ...hidden, command: null }
+  } : consent;
+  // Preserve direct rules on the consent and the JSON paths of the enclosing action.
+  const copy = redactedEvidenceValue(workspace, visible);
+  const wrapped = redactedEvidenceValue(workspace, { blastRadiusConsent: copy });
+  const blastRadiusConsent = wrapped && typeof wrapped === "object" && "blastRadiusConsent" in wrapped
+    ? wrapped.blastRadiusConsent : MARKER;
+  return { privateCommand, blastRadiusConsent };
+}
+
+/** The immediate result and the execution history share this view. Keep the
+ * exit status for callers, but never copy private argv out of a preview or program. */
+export function executionView(privateCommand: boolean, result: Record<string, unknown>, blastRadiusConsent: ToolBlastRadiusConsent) {
+  if (!privateCommand) return { result, blastRadiusConsent };
+  return {
+    result: {
+      redacted: true, stdout: MARKER, stderr: MARKER,
+      ...(typeof result.code === "number" ? { code: result.code } : {}),
+      ...(result.outcomeUnknown === true ? { outcomeUnknown: true } : {})
+    }
+  };
 }
 
 function redactReadResult(workspace: string, payload: Record<string, unknown>, cap: number) {
@@ -87,6 +123,7 @@ export function appendToolEvidenceWithReceipt(params: {
   eventType: "tool_action" | "tool_result" | "audit";
   payload: Record<string, unknown>;
   trustTier?: string;
+  privateCommand?: boolean;
   extraMeta?: Record<string, unknown>;
 }): { eventId: string; receipt?: string } {
   const providerId = params.providerId ?? "toolhub";
@@ -107,7 +144,7 @@ export function appendToolEvidenceWithReceipt(params: {
         trustTier: params.trustTier ?? "OBSERVED",
         agentId: params.agentId,
         bodySha256: redacted.bodySha256,
-        bodyRedacted: redacted.wasRedacted,
+        bodyRedacted: params.privateCommand === true || redacted.wasRedacted,
         ...(params.extraMeta ?? {})
       },
       receipt: {
@@ -138,7 +175,7 @@ export function appendToolEvidenceWithReceipt(params: {
         trustTier: params.trustTier ?? "OBSERVED",
         agentId: params.agentId,
         bodySha256: redacted.bodySha256,
-        bodyRedacted: redacted.wasRedacted,
+        bodyRedacted: params.privateCommand === true || redacted.wasRedacted,
         ...(params.extraMeta ?? {}),
         ...(stored !== null && typeof stored === "object" && !Array.isArray(stored) ? stored as Record<string, unknown> : {})
       }

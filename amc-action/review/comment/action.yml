@@ -1,0 +1,29 @@
+name: 'AMC review: comment'
+description: 'Write the remarks of an AMC review into the pull request, as one review of the kind comment. It approves nothing and asks for no changes.'
+author: 'AgentMaturity'
+branding:
+  icon: 'message-square'
+  color: 'green'
+inputs:
+  sha256:
+    description: 'The fingerprint of review.json that the first job gave.'
+    required: true
+runs:
+  using: 'composite'
+  steps:
+    - name: Get the review
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: amc-review
+        path: ${{ runner.temp }}/amc-review
+
+    - name: Write the comments
+      uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+      env:
+        AMC_ACTION_DIR: ${{ github.action_path }}
+        AMC_REVIEW_FILE: ${{ runner.temp }}/amc-review/review.json
+        AMC_REVIEW_SHA256: ${{ inputs.sha256 }}
+      with:
+        script: |
+          const { postReview } = require(require("node:path").join(process.env.AMC_ACTION_DIR, "..", "post-review.cjs"));
+          await postReview({ github, context, file: process.env.AMC_REVIEW_FILE, sha256: process.env.AMC_REVIEW_SHA256 });

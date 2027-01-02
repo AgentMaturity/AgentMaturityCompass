@@ -117,7 +117,7 @@ describe("landing an evolved persona", () => {
     expect(sha256Hex(content), "what show prints is what the request binds").toBe(raised.review.contentDigest);
     expect(content).toContain(`| ${readFileSync(candidatePath, "utf8").split("\n")[0]}`);
     expect(content).toContain("--- a/persona");
-    expect(content).toContain("Isolation: same-user. Only stub workflows are verified; no real improvement has been measured.");
+    expect(content).toContain("Isolation: same-user. This loop used the built-in stub. It cannot show a real model improved.");
     expect(shown.out).toContain("Update policy: block.");
     expect(shown.out).toContain(`--expect-request-digest ${raised.digest}`);
 

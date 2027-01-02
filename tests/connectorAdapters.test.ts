@@ -31,6 +31,8 @@ const channels: Record<ConnectorChannel["type"], ConnectorChannel> = {
   jira: { ...common, type: "jira", url: "https://jira.example", projectKey: "AMC", issueTypeId: "10001" },
   servicenow: { ...common, type: "servicenow", url: "https://now.example" },
   teams: { ...common, type: "teams", url: "https://teams.example" },
+  slack: { ...common, type: "slack", url: "https://hooks.slack.example" },
+  web: { ...common, type: "web", url: "https://news.example" },
   splunk_hec: { ...common, type: "splunk_hec", url: "https://splunk.example:8088", port: 8088 },
   https_json: { ...common, type: "https_json", url: "https://sink.example/amc/events" }
 };
@@ -61,6 +63,20 @@ describe("connector request shapes", () => {
   ] as const)("%s matches its request golden", (fixture, kind, eventName, details, target) => {
     const request = buildConnectorRequest(channels[kind], metadata(eventName, details), target);
     expect({ ...request, body: JSON.parse(request.body) as unknown }).toEqual(golden[fixture]);
+  });
+
+  it.each([
+    ["WORKSPACE_STOPPED", "Home", "home"],
+    ["AGENT_QUIET", "Agents", "fleet"],
+    ["PROJECT_WAITING", "Approvals", "approvals"]
+  ])("directs a Teams reader to the right page for %s", (name, label, path) => {
+    const event = metadata(name, { sinceTs: ts - 60000, text: prompt }, "@everyone");
+    const teams = { ...common, type: "teams" as const, url: "https://teams.example" };
+    const plain = buildConnectorRequest({ ...teams, linkBaseUrl: undefined }, event);
+    expect(plain.body).toContain("Open " + label + " in AMC.");
+    expect(plain.body).not.toContain("@everyone");
+    expect(plain.body).not.toContain(prompt);
+    expect(buildConnectorRequest(teams, event).body).toContain(common.linkBaseUrl + "/console/" + path);
   });
 
   it.each(Object.values(channels))("omits secrets and prompt text in $type", channel => {

@@ -8,6 +8,7 @@ import { runTransformTrackerAsync } from "./transformTracker.js";
 import { writeTransformAttestationAsync } from "./transformAttestations.js";
 import type { TransformPublicationChecks } from "./transformPublication.js";
 import { compactTransformStatus } from "./transformReports.js";
+import { ADMIN_TOKEN_STATEMENT_REFUSED, AdminTokenApprovalRefusedError } from "../approvals/adminTokenApproval.js";
 
 export function getTransformMapForApi(workspace: string): {
   map: ReturnType<typeof loadTransformMap>;
@@ -274,6 +275,12 @@ export async function trackNodeTransformPlanForApiAsync(params: {
   }, checks);
 }
 
+
+/** The role a Studio caller attests as. The admin token names no person, so it is refused before anything is signed. */
+export function transformAttestRole(auth: { isAdmin: boolean; roles: ReadonlySet<string> }): "OWNER" | "AUDITOR" {
+  if (auth.isAdmin) throw new AdminTokenApprovalRefusedError(ADMIN_TOKEN_STATEMENT_REFUSED);
+  return auth.roles.has("AUDITOR") ? "AUDITOR" : "OWNER";
+}
 
 export async function attestAgentTransformTaskForApiAsync(params: {
   workspace: string;

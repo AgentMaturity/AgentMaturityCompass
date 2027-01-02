@@ -61,7 +61,7 @@ function prepareItem(item: IntegrationQueueItemInput, nowTs: number) {
   const maxRounds = clampMaxRounds(item.maxRounds), orderedSequence = typeof item.orderedSequence === "number" ? item.orderedSequence : null;
   const row = { queueId, channelId: item.channelId, channelType: item.channelType, eventName: item.eventName, agentId: item.agentId,
     payloadBody: item.payloadBody, payloadSha256, orderedSequence, maxRounds, createdTs: nowTs };
-  return { ...row, bindingDigest: queueBindingDigest(row) };
+  return { ...row, noticeKeys: item.noticeKeys?.slice(), bindingDigest: queueBindingDigest(row) };
 }
 function insertStatement(db: Database.Database) {
   return db.prepare(`
@@ -282,9 +282,17 @@ export function prepareIntegrationEnqueue(params: EnqueueInput, options: { befor
         const exists = db.prepare("SELECT queue_id FROM integration_delivery_queue WHERE queue_id = ?");
         for (const row of rows) if (exists.get(row.queueId)) throw new Error("integration queue target already exists");
         const insert = insertStatement(db);
-        const queued = rows.map((row, index) => insertItem(insert, row, signatures[index]!.signature.toString("base64")));
+        // Keep the logical source marker after delivery, pruning and dead-letter retry.
+        const seen = db.prepare("SELECT 1 FROM integration_notice_keys WHERE notice_key=?");
+        const remember = db.prepare("INSERT INTO integration_notice_keys(notice_key, queue_id) VALUES (?,?)");
+        const queued = rows.flatMap((row, index) => {
+          const keys = row.noticeKeys ?? [];
+          if (keys.some(key => seen.get(key))) return [];
+          for (const key of keys) remember.run(key, row.queueId);
+          return [insertItem(insert, row, signatures[index]!.signature.toString("base64"))];
+        });
         // Observe only this transaction's own returned writes; no new caller input or authority is adopted.
-        const written = rows.map(row => db.prepare("SELECT * FROM integration_delivery_queue WHERE queue_id = ?").get(row.queueId) as IntegrationQueueRow);
+        const written = queued.map(row => db.prepare("SELECT * FROM integration_delivery_queue WHERE queue_id = ?").get(row.queueId) as IntegrationQueueRow);
         return { queued, written };
       }).immediate();
       publishedRows = committed.written; return committed.queued;

@@ -16,8 +16,7 @@ const ALLOWED: GrcFramework[] = ["SOC2", "NIST_AI_RMF", "ISO_42001", "EU_AI_ACT"
 
 /**
  * The agent's newest run by ts, from its runs folder and the legacy .amc/runs, skipping other agents'
- * runs. Unlike resolveRunReport("latest") it does not prefer an older run marked VALID: the unverified
- * status in a run file never decides which run is exported. The seal is checked by the caller.
+ * runs. The unverified status in a run file never decides which run is exported. The seal is checked by the caller.
  */
 function newestRun(workspace: string, agentId: string): DiagnosticReport {
   const id = resolveAgentId(workspace, agentId);

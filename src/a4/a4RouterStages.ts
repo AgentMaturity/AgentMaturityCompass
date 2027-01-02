@@ -18,6 +18,7 @@ import { effectiveTrustTier, eventMeta, readerTrustFor } from "../claims/evidenc
 import { signArtifactFile } from "../lifecycle/artifactSignature.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { checkIndustryBinding } from "./industryBinding.js";
 import { auditA4 } from "./a4Audit.js";
 import { a4ProjectsRoot, putPrivate } from "./a4Blobs.js";
 import { compactSpec, writeDerived } from "./a4Derived.js";
@@ -35,18 +36,28 @@ import {
 import { flatSlots,
   a4ResourceDigestsSchema, clientRequestIdSchema, gatePolicyDigestOf, headSeqSchema, reasonSchema, type A4ChainLink, type A4Principal, type A4Question, type A4Stage, type A4Step
 } from "./a4Schema.js";
-import { PRODUCERS as ACTIVATE_PRODUCERS, QUESTIONS as ACTIVATE_QUESTIONS } from "./spec/activate.js";
+import { STATIONS } from "../domains/stations.js";
+import { INTEGRATION_PATHS } from "./assemblePaths.js";
+import { CHOICES as ACTIVATE_CHOICES, PRODUCERS as ACTIVATE_PRODUCERS, QUESTIONS as ACTIVATE_QUESTIONS } from "./spec/activate.js";
 import { PRODUCERS as ADAPT_PRODUCERS, QUESTIONS as ADAPT_QUESTIONS } from "./spec/adapt.js";
 import {
-  hypothesisDigestOf, previousHypotheses, PRODUCERS as ASPIRE_PRODUCERS, QUESTIONS as ASPIRE_QUESTIONS, stageSpecOf, understandingCurrent
+  CHOICES as ASPIRE_CHOICES, hypothesisDigestOf, previousHypotheses, PRODUCERS as ASPIRE_PRODUCERS, QUESTIONS as ASPIRE_QUESTIONS, stageSpecOf, understandingCurrent
 } from "./spec/aspire.js";
-import { PRODUCERS as ASSEMBLE_PRODUCERS, QUESTIONS as ASSEMBLE_QUESTIONS } from "./spec/assemble.js";
+import { AUTONOMY, PRODUCERS as ASSEMBLE_PRODUCERS, QUESTIONS as ASSEMBLE_QUESTIONS } from "./spec/assemble.js";
 import { openA4Store, type A4ChangeSpec, type A4RequestKey, type A4TransitionResult } from "./a4Store.js";
 import { assertStagingRevocable, revokeStagingAfterDeny } from "./a4Deploy.js";
 import { buildRetryAllowed } from "./assembleBuild.js";
 import { handleAssembleRoute } from "./assembleResolve.js";
 import { handleAdaptRoute } from "./adaptContextPlugin.js";
 import { handleMechanicRoute } from "./a4Mechanic.js";
+
+/** The choices here use the stage validators' values. Adapt uses the versioned catalog and carried stations. */
+const aspireChoices: typeof ASPIRE_CHOICES = { ...ASPIRE_CHOICES, stations: STATIONS };
+export const STAGE_CHOICES = {
+  aspire: aspireChoices,
+  assemble: { autonomy: AUTONOMY, path: INTEGRATION_PATHS },
+  activate: ACTIVATE_CHOICES
+};
 
 /** Each stage's question bank as its lane publishes it (P1-59…P1-62). */
 export const STAGE_QUESTIONS: Readonly<Record<A4Stage, readonly A4Question[]>> = {
@@ -137,7 +148,10 @@ const STEP_SCHEMAS = {
   answers: z.strictObject({ ...base, answers: z.array(z.strictObject({ questionId: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/), value: z.unknown() })).min(1).max(200) }),
   understand: z.strictObject({ ...base, content }),
   // Corrections are new answers: POST …/answers, then understand again (design §9.3); a confirmation carries none.
-  "confirm-understanding": z.strictObject({ ...base, confirmed: z.literal(true), corrections: z.union([z.string().max(0), z.array(z.string()).max(0)]).optional() }),
+  "confirm-understanding": z.strictObject({ ...base, confirmed: z.literal(true),
+    checked: z.array(z.enum(["riskTier", "governance", "markets"])).max(3)
+      .refine(ids => new Set(ids).size === ids.length, "Mark each answer only once.").optional(),
+    corrections: z.union([z.string().max(0), z.array(z.string()).max(0)]).optional() }),
   explain: z.strictObject({ ...base, content, level: z.enum(["novice", "practitioner", "expert"]) }),
   propose: z.strictObject({ ...base, spec: z.record(z.string(), z.unknown()), parentRevisionNo: z.number().int().min(0).optional() }),
   build: z.strictObject({ ...base, content }),
@@ -207,8 +221,11 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
   if (def.output !== null && producer === undefined && STAGE_PRODUCERS[stage].length > 0) {
     throw a4Fail(409, "A4_PRODUCER_REGISTERED", `${stage} has registered producers; its lane records ${kind}, not the no-producer path.`);
   }
-  const fields = body as { content?: string; level?: "novice" | "practitioner" | "expert"; spec?: Record<string, unknown>; parentRevisionNo?: number;
+  const fields = body as { checked?: string[]; content?: string; level?: "novice" | "practitioner" | "expert"; spec?: Record<string, unknown>; parentRevisionNo?: number;
     answers?: Array<{ questionId: string; value?: unknown }>; expectedHeadSeq: number };
+  if (fields.checked !== undefined && stage !== "aspire") {
+    throw a4Fail(400, "INPUT_INVALID", "These checks belong to the job summary. Open that summary to mark them.");
+  }
   if (def.output !== null && producer === undefined && fields.content === undefined) {
     throw a4Fail(400, "INPUT_INVALID", `content: ${stage} has no producer, so ${kind} records what you write.`);
   }
@@ -230,6 +247,12 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
     // Explain and Propose build on Understand's facts, so they and the confirmation need an Understand of the current answers.
     if ((stage === "aspire" || stage === "assemble") && UNDERSTANDING_STEPS.has(kind)) {
       const { spec, answers } = stageSpecOf(state, stage);
+      if (fields.checked?.includes("markets")) {
+        const markets = answers.find(answer => answer.questionId === "markets")?.value;
+        if (!Array.isArray(markets) || !markets.length) {
+          throw a4Fail(400, "INPUT_INVALID", "The country is still open. Name a country or leave it unchecked.");
+        }
+      }
       if (!understandingCurrent(spec, answers)) {
         throw a4Fail(409, "A4_NOT_READY", "Understand has not run on the current answers; run Understand again, then confirm it.", { reasonCodes: ["UNDERSTANDING_STALE"] });
       }
@@ -297,6 +320,7 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
           if (bank.length > 0 && !bank.some((question) => question.id === answer.questionId)) throw a4Fail(400, "A4_UNKNOWN_QUESTION", `no question ${answer.questionId} at ${stage}`);
           merged.set(answer.questionId, { questionId: answer.questionId, value: answer.value ?? null, source: "user", answeredAtRevision: revisionNo, dependencyDigest: "" });
         }
+        if (stage === "aspire") checkIndustryBinding(state, new Map([...merged].map(([key, answer]) => [key, answer.value])));
         // dependencyDigest = sha256(canonical answers of dependsOn), recomputed for the answers given now (design §9.2).
         for (const answer of fields.answers!) {
           const dependsOn = bank.find((question) => question.id === answer.questionId)?.dependsOn ?? [];
@@ -333,6 +357,7 @@ async function stageStep(route: A4Route, projectId: string, stage: A4Stage, kind
         specs.push({ kind: "STEP", stage, payload: { ...(produced?.record ?? {}), from: project.step, to: def.to, claimKind: "self_reported", producer: producer?.id ?? null,
           ...(def.output !== null && producer === undefined ? { reasonCodes: [NO_PRODUCER] } : {}),
           ...(fields.level !== undefined ? { level: fields.level } : {}),
+          ...(fields.checked !== undefined ? { checked: fields.checked } : {}),
           // `reviewed` needs an observed ref or an explicit not_evaluated output with its reason (design §9.1).
           ...(kind === "review" ? { observed: observed ? "present" : { status: "not_evaluated", reasonCodes: notEvaluated } } : {}) },
           head: { step: def.to } });
@@ -505,6 +530,7 @@ async function observeHypothesis(route: A4Route, projectId: string, hypothesisId
 /** Stage, gate, effect and hypothesis POSTs. Returns false when none matches. */
 export async function handleA4StageRoute(route: A4Route, projectId: string, tail: string): Promise<boolean> {
   if (route.method !== "POST") return false;
+  if (tail === "/stages/adapt/storage") return (await import("./a4PlanStorage.js")).handlePlanStorage(route, projectId);
   if (await handleAssembleRoute(route, projectId, tail) || await handleAdaptRoute(route, projectId, tail) || await handleMechanicRoute(route, projectId, tail)) return true;
   const { store } = route;
   const step = /^\/stages\/([a-z]+)\/(answers|understand|confirm-understanding|explain|propose|build|review)$/.exec(tail);
@@ -570,9 +596,10 @@ export async function handleA4StageRoute(route: A4Route, projectId: string, tail
     const stage = stageInput(effect[1]);
     const effectId = effect[2]!;
     if (effect[3] === "open") {
-      const { body, request } = await readJson(route, z.strictObject({ ...base, gateId: gateIdSchema }));
+      const { body, request } = await readJson(route, z.strictObject({ ...base, gateId: gateIdSchema,
+        expectedRegistrySha256: z.string().regex(/^[a-f0-9]{64}$/).optional() }));
       return respond(route, projectId, request, () => openEffectGate(store, projectId, { ...callOf(route, request), stage, effectId, gateId: body.gateId,
-        expectedHeadSeq: body.expectedHeadSeq }), 201);
+        expectedRegistrySha256: body.expectedRegistrySha256, expectedHeadSeq: body.expectedHeadSeq }), 201);
     }
     const { body, request } = await readJson(route, z.strictObject({ ...base, attemptId: z.string().regex(/^a4e_[0-9a-f]{32}$/) }));
     const replay = priorReplay(store, request, projectId);

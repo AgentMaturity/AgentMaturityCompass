@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { CallToolResultSchema, ProgressNotificationSchema, type JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NativeMcpHttpTransport, NATIVE_MCP_HTTP_LIMITS, type NativeMcpHttpServer } from "../src/mcp/nativeMcpHttpTransport.js";
+import { statelessRequestMeta } from "../src/mcp/protocol/version.js";
 import { discoverNativeMcpCatalog } from "../src/mcp/nativeMcpClient.js";
 import {
   NativeMcpReconnectBudget, NativeMcpReconnectCursors, NATIVE_MCP_RECONNECT_LIMITS,
@@ -63,7 +64,7 @@ function sse(wire: Wire, parts: readonly (string | Uint8Array)[], tail: "end" | 
 function harness(hook: Hook = () => undefined, options: Partial<NativeMcpHttpServer> = {}) {
   const calls: Wire[] = [], errors: Error[] = [];
   const headers = { Authorization: `Bearer ${SECRET}` };
-  const server: NativeMcpHttpServer = { transport: "streamable-http", id: "p03", url: ENDPOINT, origin: ORIGIN,
+  const server: NativeMcpHttpServer = { workspace: process.env.AMC_GUARD_RECEIPTS_WORKSPACE!, transport: "streamable-http", id: "p03", url: ENDPOINT, origin: ORIGIN,
     headers, timeoutMs: 5000, notificationLifetimeMs: 60_000, ...options };
   const transport = new NativeMcpHttpTransport(server, server.timeoutMs!);
   const client = new Client({ name: "p03-regression", version: "1" }, { capabilities: {} });
@@ -400,7 +401,7 @@ describe("P03 installed-SDK native HTTP recovery", () => {
 
   test("authentication failure is not replaced by a second failure terminating the same session", async () => {
     const h = harness(wire => wire.rpc?.method === "tools/list" || wire.method === "DELETE" ? reply(401, SECRET) : undefined);
-    await expect(discoverNativeMcpCatalog(h.server, process.cwd())).rejects.toThrow(/headerRefs/);
+    await expect(discoverNativeMcpCatalog(h.server, h.server.workspace!)).rejects.toThrow(/headerRefs/);
     expect(h.posts("initialize")).toHaveLength(1); expect(h.calls.filter(wire => wire.method === "DELETE")).toHaveLength(1);
   });
 
@@ -413,5 +414,136 @@ describe("P03 installed-SDK native HTTP recovery", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(await calling).toMatchObject({ content: [{ text: "slow original result" }] });
     expect(h.posts("tools/call")).toHaveLength(1); expect(h.resumes()).toHaveLength(0);
+  });
+});
+
+describe("HTTP review and bearer renewal", () => {
+  const auth = { issuer: ORIGIN, scopes: ["read"], tokenExpiresAt: new Date(0).toISOString() };
+  const probe: JSONRPCMessage = { jsonrpc: "2.0", id: "discover", method: "server/discover", params: { _meta: statelessRequestMeta() } };
+
+  test("renews before the first post and redacts both generations", async () => {
+    const accessToken = "synthetic-new-access";
+    const renewAuth = vi.fn(async () => ({ accessToken, receipt: { ...auth, tokenExpiresAt: null } }));
+    const h = harness(undefined, { auth, renewAuth });
+    await h.connect();
+    await h.client.listTools();
+    expect(renewAuth).toHaveBeenCalledTimes(1);
+    expect(h.posts("initialize")[0]?.headers.get("authorization")).toBe("Bearer " + accessToken);
+    expect(h.posts("tools/list")[0]?.headers.get("authorization")).toBe("Bearer " + accessToken);
+    expect(h.transport.redactString(SECRET + " Bearer " + accessToken)).toBe("[REDACTED] [REDACTED]");
+    expect(h.transport.containsSensitiveMaterial(accessToken)).toBe(true);
+  });
+
+  test("a refused renewal stops dispatch and withholds the provider's words", async () => {
+    const h = harness(undefined, { auth, renewAuth: async () => { throw new Error(SECRET); } });
+    await expect(h.connect()).rejects.toThrow();
+    expect(h.transport.failureCode).toBe("AUTH_REQUIRED");
+    expect(h.transport.failureMessage).toContain("could not be renewed");
+    expect(h.transport.failureMessage).not.toContain(SECRET);
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test("a probe recognizes a legacy response and cannot run again on the same connection", async () => {
+    const h = harness(() => reply(404, "no discovery"));
+    const receive = vi.fn();
+    h.transport.onmessage = receive;
+    await h.transport.start();
+    expect(() => h.transport.useStateless()).toThrow(/requires the protocol probe/);
+    h.transport.beginStatelessProbe();
+    await h.transport.send(probe);
+    expect(receive.mock.calls[0]?.[0]).toMatchObject({ id: "discover", error: { code: -32601 } });
+    expect(() => h.transport.beginStatelessProbe()).toThrow(/must precede/);
+    await h.transport.close();
+    await expect(h.transport.start()).rejects.toMatchObject({ code: "CLOSED" });
+    await expect(h.transport.send(probe)).rejects.toMatchObject({ code: "CLOSED" });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test.each(["null", "[]", '{"id":"discover","result":{}}', '{"jsonrpc":"2.0","id":"other","result":{}}'])(
+    "a malformed or unrelated discovery reply stays out of the catalog %#", async body => {
+      const h = harness(() => reply(200, body));
+      await h.transport.start();
+      h.transport.beginStatelessProbe();
+      await expect(h.transport.send(probe)).rejects.toMatchObject({ code: "PROTOCOL_ERROR" });
+      expect(h.calls).toHaveLength(1);
+    });
+
+  test("a reply stream refuses a request from the server", async () => {
+    const h = harness(wire => sse(wire, [frame("one", { jsonrpc: "2.0", id: 5, method: "tools/list" })]));
+    await h.transport.start();
+    h.transport.beginStatelessProbe();
+    await expect(h.transport.send(probe)).rejects.toThrow(/sent a request/);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("a catalog change in a discovery stream stops further calls even after a valid reply", async () => {
+    const h = harness(wire => sse(wire, [
+      "retry: 5000\n\n",
+      frame("one", { jsonrpc: "2.0", method: "notifications/tools/list_changed" }),
+      frame("two", { jsonrpc: "2.0", id: "discover", result: {} })
+    ]));
+    const received = vi.fn();
+    h.transport.onmessage = received;
+    await h.transport.start();
+    h.transport.beginStatelessProbe();
+    await h.transport.send(probe);
+    expect(received.mock.calls[0]?.[0]).toMatchObject({ id: "discover", result: {} });
+    await expect(h.transport.waitForRecovery()).rejects.toMatchObject({ code: "NOT_DISPATCHED" });
+    await expect(h.transport.send({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "save" } })).rejects.toThrow(/catalog changed/);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("a renewed value that cannot travel in a header stops the request", async () => {
+    const h = harness(undefined, { auth, renewAuth: async () => ({ accessToken: "two\nlines", receipt: auth }) });
+    await expect(h.connect()).rejects.toThrow();
+    expect(h.transport.failureCode).toBe("AUTH_REQUIRED");
+    expect(h.calls).toHaveLength(0);
+  });
+
+  test("a stalled notification recovery stops the catalog reader at its own deadline", async () => {
+    const h = harness(wire => wire.method === "GET" ? sse(wire, [frame("checkpoint")]) : undefined, { timeoutMs: 100 });
+    await h.connect();
+    const waiting = expect(h.transport.waitForRecovery()).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(100);
+    await waiting;
+    expect(h.transport.failureCode).toBe("TIMED_OUT");
+    expect(h.transport.failureMessage).toContain("notification recovery timed out");
+    expect(h.resumes()).toHaveLength(0);
+  });
+
+  test("a request error without an id carries its own details back to the discovery caller", async () => {
+    const error = { code: -32600, message: "invalid request", data: { field: "version" } };
+    const h = harness(() => reply(400, JSON.stringify({ jsonrpc: "2.0", id: null, error })));
+    const received = vi.fn();
+    h.transport.onmessage = received;
+    await h.transport.start();
+    h.transport.beginStatelessProbe();
+    await h.transport.send(probe);
+    expect(received.mock.calls[0]?.[0]).toEqual({ jsonrpc: "2.0", id: "discover", error });
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("a refused current token asks for sign-in without replaying the request", async () => {
+    const h = harness(() => reply(401), { auth: { ...auth, tokenExpiresAt: null } });
+    await expect(h.connect()).rejects.toThrow();
+    expect(h.transport.failureMessage).toContain("OAuth access token was refused (HTTP 401)");
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("a discovery stream refuses a reply for a different request", async () => {
+    const h = harness(wire => sse(wire, [frame("one", { jsonrpc: "2.0", id: "other", result: {} })]));
+    await h.transport.start();
+    h.transport.beginStatelessProbe();
+    await expect(h.transport.send(probe)).rejects.toThrow(/crossed request streams/);
+    expect(h.calls).toHaveLength(1);
+  });
+
+  test("invalid timeouts and oversized or multiline headers stop the mount", () => {
+    const { server } = harness();
+    expect(() => new NativeMcpHttpTransport(server, 0)).toThrow(/timeout/);
+    expect(() => new NativeMcpHttpTransport({ ...server, url: "invalid" }, 10)).toThrow(/absolute endpoint/);
+    expect(() => new NativeMcpHttpTransport({ ...server, headers: { authorization: "one\ntwo" } }, 10)).toThrow(/single-line/);
+    const headers = { first: "a".repeat(8192), second: "b".repeat(8192) };
+    expect(() => new NativeMcpHttpTransport({ ...server, headers }, 10)).toThrow(/accepted size/);
   });
 });

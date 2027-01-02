@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isCanonicalSignatureBase64 } from "../../utils/json.js";
+import { assertNoDuplicateJsonKeys, isCanonicalSignatureBase64 } from "../../utils/json.js";
 
 const blobIndexV1RowSchema = z.object({
   v: z.literal(1),
@@ -22,6 +22,32 @@ const blobIndexV2RowSchema = z.strictObject({ ...blobIndexV1RowSchema.omit({ has
   ts: z.number().int().positive().safe(), prev: z.union([hex, z.literal("")]), payloadSha256: hex, authoritySha256: hex, hash: hex });
 export const blobIndexRowSchema = z.discriminatedUnion("v", [blobIndexV1RowSchema, blobIndexV2RowSchema]);
 export type BlobIndexRow = z.infer<typeof blobIndexRowSchema>;
+
+/** The file of one saved text: a locked one has a signed line in the index, the name of an older one is the digest of its words. */
+export const isPayloadFile = (path: string): boolean =>
+  /^\.amc[\\/]blobs[\\/](?:v1[\\/])?(?:blob_[a-z2-7]{26}\.blob|[a-f0-9]{64}\.txt)$/.test(path);
+
+/** Writers append one newline-terminated JSON object. Check exactly that framing on
+ * every read, so a successful migration check also admits the next append. */
+export const maxBlobIndexRowBytes = 4096;
+export function parseBlobIndexLine(line: string): BlobIndexRow {
+  if (!line.trim() || Buffer.byteLength(line) >= maxBlobIndexRowBytes) throw new Error("Empty or oversized blob index row.");
+  const value = JSON.parse(line) as unknown;
+  assertNoDuplicateJsonKeys(line);
+  return blobIndexRowSchema.parse(value);
+}
+
+export function parseBlobIndex(text: string | null): BlobIndexRow[] {
+  if (text === null) return [];
+  if (!text.endsWith("\n")) throw new Error("The blob index ends in an incomplete row.");
+  const ids = new Set<string>();
+  return text.slice(0, -1).split("\n").map(line => {
+    const row = parseBlobIndexLine(line);
+    if (ids.has(row.blobId)) throw new Error("A blob id occurs twice in the index.");
+    ids.add(row.blobId);
+    return row;
+  });
+}
 
 const blobIndexV1SignatureSchema = z.object({
   v: z.literal(1),

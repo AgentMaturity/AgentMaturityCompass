@@ -22,15 +22,17 @@ export const REMOVED_MARK = sha256Hex("amc.esign-policy-removal/v1");
 const ESIGN_POLICY_RECOVERY = "An owner can restore the latest signed ledger and esign policy files from a trusted backup, "
   + "or run amc esign policy remove --session-token-file <owner-session-file>.";
 
+/** Where the owner was. Rows from before this field have none: they all came from a terminal. */
+const by = z.enum(["terminal", "page"]).optional();
 const changeSchema = z.discriminatedUnion("change", [
-  z.object({ schema: z.literal("amc.esign-policy-change/v1"), actor: z.string().min(1), change: z.literal("install"), policySha256: hexDigestSchema }),
-  z.object({ schema: z.literal("amc.esign-policy-change/v1"), actor: z.string().min(1), change: z.literal("remove"), policySha256: hexDigestSchema })
+  z.object({ schema: z.literal("amc.esign-policy-change/v1"), actor: z.string().min(1), change: z.literal("install"), by, policySha256: hexDigestSchema }),
+  z.object({ schema: z.literal("amc.esign-policy-change/v1"), actor: z.string().min(1), change: z.literal("remove"), by, policySha256: hexDigestSchema })
 ]);
 
 export type EsignPolicyState =
   | { state: "absent" }
   | { state: "invalid"; missing: string }
-  | { state: "verified"; policy: EsignPolicy; sequence: number; policySha256: string };
+  | { state: "verified"; policy: EsignPolicy; sequence: number; policySha256: string; by: "terminal" | "page" };
 
 /**
  * The high-water kind "esign-policy" is not in the closed HighWaterKind union and src/keys/highWater.ts may not be
@@ -77,7 +79,7 @@ export function readEsignPolicy(workspace: string): EsignPolicyState {
     if (installed?.change !== "install" || installed.policySha256 !== policySha256) {
       return invalid("The signed esign policy does not match the latest installation. Install it explicitly.");
     }
-    return { state: "verified", policy: parsed.data, sequence: installed.sequence, policySha256 };
+    return { state: "verified", policy: parsed.data, sequence: installed.sequence, policySha256, by: installed.by ?? "terminal" };
   } catch (error) {
     if (error instanceof AntiRollbackError) return invalid(`${error.code}: The esign policy differs from this machine's record. ${ESIGN_POLICY_RECOVERY}`);
     return invalid(`The esign policy, its signature or its installation record could not be read or verified. ${ESIGN_POLICY_RECOVERY}`);

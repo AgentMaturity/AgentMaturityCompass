@@ -1,14 +1,14 @@
 /**
  * Python SDK Generator
  *
- * Generates a pip-installable Python SDK package from the AMC Bridge API
- * specification. The generator outputs the full package structure needed
- * for `pip install .` or distribution via PyPI.
+ * Bundle the same Python SDK as the source distribution. The explicit file list
+ * prevents local environments, caches and credentials from entering the package.
  */
 
 import { BRIDGE_MODEL_ROUTES, matchBridgeRoute } from "../bridge/bridgeModelRouter.js";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 
 export interface PythonSdkFile {
   path: string;
@@ -26,18 +26,32 @@ export interface PythonSdkPackage {
 
 /**
  * Generate the complete Python SDK package.
- * Reads the actual Python source files from src/sdk/python/ and packages them.
+ * Use the canonical sdk/python tree in source and the same files bundled with the CLI.
  */
 export function generatePythonSdkPackage(sdkDir?: string): PythonSdkPackage {
-  const baseDir = sdkDir ?? join(__dirname, "python");
+  const bundled = import.meta.url.endsWith("/pythonSdkGenerator.ts") ? "../../sdk/python/" : "./python/";
+  const baseDir = sdkDir ?? fileURLToPath(new URL(bundled, import.meta.url));
   const files: PythonSdkFile[] = [];
 
   const sourceFiles = [
-    { name: "__init__.py", description: "Package init — exports public API" },
-    { name: "amc_client.py", description: "Core AMC client with all provider methods" },
-    { name: "amc_middleware.py", description: "Framework middleware (FastAPI, Flask, LangChain)" },
+    { name: "amc_sdk/__init__.py", description: "Public agent imports" },
+    { name: "amc_sdk/approval_watch.py", description: "Watching for a question that waits" },
+    { name: "amc_sdk/ask.py", description: "One question to an AI" },
+    { name: "amc_sdk/client.py", description: "Agent client" },
+    { name: "amc_sdk/execution.py", description: "Execution status" },
+    { name: "amc_sdk/industry.py", description: "Industry packs" },
+    { name: "amc_sdk/mcp_status.py", description: "Tool server status" },
+    { name: "amc_sdk/proof.py", description: "Evidence verification" },
+    { name: "amc_sdk/py.typed", description: "Agent typing marker" },
+    { name: "BRIDGE.md", description: "Bridge integration guide" },
+    { name: "amc_client/__init__.py", description: "Public Bridge imports" },
+    { name: "amc_client/client.py", description: "Bridge client" },
+    { name: "amc_client/middleware.py", description: "FastAPI, Flask and LangChain adapters" },
+    { name: "amc_client/py.typed", description: "Python typing marker" },
+    { name: "amc_middleware.py", description: "Compatible middleware imports" },
+    { name: "README.md", description: "Install and connect" },
     { name: "pyproject.toml", description: "Package metadata and dependencies" },
-    { name: "test_amc_client.py", description: "Unit tests for the Python SDK" },
+    { name: "tests/test_amc_client.py", description: "Unit tests for the Python SDK" },
   ];
 
   for (const sf of sourceFiles) {
@@ -57,12 +71,29 @@ export function generatePythonSdkPackage(sdkDir?: string): PythonSdkPackage {
   }
 
   return {
-    packageName: "amc-bridge-client",
-    version: "0.1.0",
+    packageName: "amc-sdk",
+    version: "0.2.0",
     files,
-    installCommand: "pip install .",
-    testCommand: "pytest test_amc_client.py -v",
+    installCommand: "python -m pip install .",
+    testCommand: "python -I -m pytest tests/test_amc_client.py -v",
   };
+}
+
+/** Write the bundled files only into a new directory. A failed export can
+ * leave a partial directory, so a retry must choose a new name. */
+export function exportPythonSdk(destination: string) {
+  const pkg = generatePythonSdkPackage();
+  const location = resolve(destination);
+  try {
+    mkdirSync(location, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("That location already exists. Choose a new folder name.");
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("Create the parent directory first. Choose a new folder inside it.");
+    throw error;
+  }
+  for (const dir of ["amc_sdk", "amc_client", "tests"]) mkdirSync(join(location, dir), { mode: 0o700 });
+  for (const file of pkg.files) writeFileSync(join(location, file.path), file.content, { flag: "wx", mode: 0o600 });
+  return pkg;
 }
 
 /**
@@ -77,12 +108,17 @@ export function listPythonSdkEndpoints(): Array<{
   return [
     { method: "POST", path: "/bridge/openai/v1/chat/completions", sdkMethod: "openai_chat", provider: "OpenAI" },
     { method: "POST", path: "/bridge/openai/v1/responses", sdkMethod: "openai_responses", provider: "OpenAI" },
+    { method: "POST", path: "/bridge/openai/v1/batches", sdkMethod: "openai_batches", provider: "OpenAI" },
+    { method: "POST", path: "/bridge/openai/v1/embeddings", sdkMethod: "openai_embeddings", provider: "OpenAI" },
+    { method: "POST", path: "/bridge/openai/v1/images/generations", sdkMethod: "openai_images", provider: "OpenAI" },
+    { method: "POST", path: "/bridge/openai/v1/audio/speech", sdkMethod: "openai_audio_speech", provider: "OpenAI" },
     { method: "POST", path: "/bridge/anthropic/v1/messages", sdkMethod: "anthropic_messages", provider: "Anthropic" },
     { method: "POST", path: "/bridge/gemini/v1beta/models/{model}:generateContent", sdkMethod: "gemini_generate_content", provider: "Gemini" },
     { method: "POST", path: "/bridge/openrouter/v1/chat/completions", sdkMethod: "openrouter_chat", provider: "OpenRouter" },
     { method: "POST", path: "/bridge/xai/v1/chat/completions", sdkMethod: "xai_chat", provider: "xAI" },
     { method: "POST", path: "/bridge/local/v1/chat/completions", sdkMethod: "local_chat", provider: "Local" },
     { method: "POST", path: "/bridge/telemetry", sdkMethod: "report_telemetry", provider: "Telemetry" },
+    { method: "POST", path: "/bridge/evidence", sdkMethod: "report_evidence", provider: "Evidence" },
   ];
 }
 
@@ -95,10 +131,8 @@ export function listPythonSdkEndpoints(): Array<{
  * `docs/SDK.md` published it as "100% Bridge endpoint coverage".
  *
  * The denominator now comes from the router (`BRIDGE_MODEL_ROUTES`), which is
- * where the answer lives. Measured against it the real figure is 7 of 11: the
- * SDK reaches neither `batches`, `embeddings`, `images/generations` nor
- * `audio/speech`. That number is allowed to be below 1, which is the whole
- * difference between a measurement and a slogan.
+ * where the answer lives. New routes appear as missing until the SDK adds a
+ * matching method. The result measures route coverage only.
  *
  * `outsideModelRouter` is the other direction: SDK endpoints the model router
  * does not match. That is NOT the same as "broken" — `/bridge/telemetry` lands

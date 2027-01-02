@@ -167,6 +167,12 @@ it("requires both live host and workspace sessions plus an exact signed host gra
     }).token;
     const trace = "a".repeat(32),
       span = "b".repeat(16);
+    const forwarded = await fetch(base + "/v1/traces", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-amc-lease": lease, "x-forwarded-for": "192.0.2.35" },
+      body: "{}"
+    });
+    expect(forwarded.status).toBe(403);
     const sent = await fetch(base + "/v1/traces", {
       method: "POST",
       headers: { "content-type": "application/json", "x-amc-lease": lease },
@@ -261,7 +267,10 @@ it("requires both live host and workspace sessions plus an exact signed host gra
       expect.stringMatching(/^amc_host_session=;.*Max-Age=0/),
       expect.stringMatching(/^amc_session=;.*Max-Age=0/),
     ]));
-    expect((await get(list)).status).toBe(403);
+    // Logout invalidates the parent identity before the workspace can check its trace grant.
+    const signedOut = await get(list);
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.text()).not.toMatch(/findings|support-bot|spans/i);
     session = await signIn();
     let started!: () => void;
     const running = new Promise<void>((resolve) => {

@@ -21,6 +21,7 @@
  * carries `body` as a `Buffer` the adapter receives rather than produces, and
  * the runtime is what puts it there.
  */
+import { assertWayOut, wayOutFailure } from "../../net/networkFailure.js";
 
 /** One outbound request. `body` is transmitted verbatim. */
 export interface HttpRequest {
@@ -49,6 +50,10 @@ export interface HttpResponse {
   /** Lowercased header names; repeated headers already joined by the transport. */
   readonly headers: Readonly<Record<string, string>>;
   readonly body: AsyncIterable<Uint8Array>;
+  /** Hears each model name that the provider gives. An echoed name cannot authenticate model weights. */
+  readonly reportModel?: (name: unknown) => void;
+  /** For reviewed trials: refuse a frame that holds the same key twice. Ordinary chats keep the last one. */
+  readonly strictFrames?: true;
   /** Opt-in disposal even when a decoder refuses before reading the body. */
   readonly close?: () => Promise<void>;
 }
@@ -125,6 +130,21 @@ async function* readableToIterable(stream: ReadableStream<Uint8Array>, cancelOnR
 }
 
 /**
+ * Node's `fetch` gives up by itself after five silent minutes. AMC's own clock (streamTimeouts.ts) counts instead, so
+ * this one is switched off for a request that has a signal. Node keeps its sender under this name. Without it the five
+ * minutes stay. A new sender of the same kind checks certificates as the old one does.
+ */
+const patientSender = (() => {
+  let sender: object | undefined;
+  return (): object | undefined => {
+    void new Headers(); // Node makes its sender when something of fetch is used for the first time.
+    const own = (globalThis as Record<symbol, unknown>)[Symbol.for("undici.globalDispatcher.1")];
+    if (sender !== undefined || own === null || typeof own !== "object" || !["Agent", "EnvHttpProxyAgent"].includes(own.constructor.name)) return sender;
+    return sender = new (own.constructor as new (options: { headersTimeout: 0; bodyTimeout: 0 }) => object)({ headersTimeout: 0, bodyTimeout: 0 });
+  };
+})();
+
+/**
  * The production transport: the platform's `fetch`.
  *
  * Kept deliberately thin. Everything interesting — status classification, retry
@@ -132,6 +152,8 @@ async function* readableToIterable(stream: ReadableStream<Uint8Array>, cancelOnR
  * becomes a place where behaviour hides.
  */
 export const fetchTransport: HttpTransport = async (request) => {
+  assertWayOut(request.url);
+  const dispatcher = request.signal === undefined ? undefined : patientSender();
   const response = await fetch(request.url, {
     method: request.method,
     headers: { ...request.headers },
@@ -139,8 +161,9 @@ export const fetchTransport: HttpTransport = async (request) => {
     // may be a large request body.
     body: new Uint8Array(request.body),
     ...(request.signal !== undefined ? { signal: request.signal } : {}),
-    ...(request.redirect === undefined ? {} : { redirect: request.redirect })
-  });
+    ...(request.redirect === undefined ? {} : { redirect: request.redirect }),
+    ...(dispatcher === undefined ? {} : { dispatcher })
+  } as RequestInit).catch(wayOutFailure(request.url));
   return {
     status: response.status,
     headers: lowercaseHeaders(response.headers),

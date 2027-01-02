@@ -108,7 +108,6 @@ describe("AMC Core Spec wording (P1-30)", () => {
 
     const tomlManifests = [
       "sdk/python/pyproject.toml",
-      "src/sdk/python/pyproject.toml",
       "integrations/pytest-amc/pyproject.toml",
       "platform/python/pyproject.toml",
     ];

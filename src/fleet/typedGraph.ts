@@ -5,6 +5,7 @@ import type { ActionClass } from "../types.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { assertDistinctPath, containedPath } from "../utils/pathSafety.js";
 
 export const typedGraphNodeTypeSchema = z.enum(["agent", "human", "tool", "workflow", "memory", "policy"]);
 export const typedGraphEdgeTypeSchema = z.enum(["handoff", "delegation", "tool_call", "memory_read", "memory_write", "approval", "observation"]);
@@ -155,7 +156,7 @@ export function agentTypedMultiAgentGraphPath(workspace: string, agentId: string
 }
 
 function typedMultiAgentGraphPath(workspace: string, graphId: string): string {
-  return join(graphRoot(workspace), `${graphId}.json`);
+  return containedPath(graphRoot(workspace), "the typed graphs folder", `${graphId}.json`); // an id may hold a separator, so it is held to the store
 }
 
 export function typedMultiAgentGraphDigest(graph: TypedMultiAgentGraph): string {
@@ -383,6 +384,7 @@ export function writeTypedMultiAgentGraph(input: {
   const graph = typedMultiAgentGraphSchema.parse(input.graph);
   ensureDir(graphRoot(input.workspace));
   const graphPath = typedMultiAgentGraphPath(input.workspace, graph.graphId);
+  assertDistinctPath(graphRoot(input.workspace), graphPath);
   const latestPath = latestTypedMultiAgentGraphPath(input.workspace);
   const payload = `${JSON.stringify(graph, null, 2)}\n`;
   writeFileAtomic(graphPath, payload, 0o644);

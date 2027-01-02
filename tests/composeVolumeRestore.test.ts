@@ -24,7 +24,7 @@ function documented(redirect: string, root: string): string {
 }
 
 describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2026-11-08)", () => {
-  it.each(["legacy", "sharded"])("restores the %s checkpoint layout and keeps a post-backup signed kill in force", async layout => {
+  it.each(["legacy", "sharded"])("inspects the archived %s layout without rolling back a newer control, signed kill or machine state", async layout => {
     const root = mkdtempSync(join(tmpdir(), "amc-compose-restore-"));
     const checkpoints = join(root, "workspace", "control-checkpoints");
     const state = join(root, "home", "amc", ".config", "amc", "state");
@@ -52,17 +52,24 @@ describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2
       const mirrorFile = join(mirrorDir, record.killId + ".json");
       expect(existsSync(mirrorFile)).toBe(true);
 
-      // Rollback step 3: the restored .amc replaces the live one, then the documented volume restore.
+      // This models the candidate at the original path before activation. Keep the live checkpoints in place.
       renameSync(join(workspace, ".amc"), join(workspace, ".amc.rolled-back"));
       renameSync(join(root, "bundle-amc"), join(workspace, ".amc"));
-      const restore = spawnSync("sh", ["-c", documented("< \\./amc-volumes-", root)], { input: archive.stdout });
+      const stage = doc.split("\n").find(line => line.trim().startsWith("mkdir -m 700 ./amc-review && tar -xzf"));
+      expect(stage).toBeDefined();
+      const restore = spawnSync("sh", ["-c", stage!.trim().split(" < ")[0]!], { input: archive.stdout, cwd: root });
       expect(restore.status, restore.stderr.toString()).toBe(0);
 
-      const status = runtimeFirewallStatus(workspace);
-      expect({ integrity: status.integrity, mode: status.mode, revision: status.policyRevision }, status.reason)
+      process.env.AMC_CONTROL_CHECKPOINT_DIR = join(root, "amc-review", "workspace", "control-checkpoints");
+      const archived = runtimeFirewallStatus(workspace);
+      expect({ integrity: archived.integrity, mode: archived.mode, revision: archived.policyRevision }, archived.reason)
         .toEqual({ integrity: "trusted", mode: "observe", revision: 1 });
+      expect(existsSync(join(root, "amc-review/home/amc/.config/amc/state/high-water.json"))).toBe(true);
+      process.env.AMC_CONTROL_CHECKPOINT_DIR = checkpoints;
+      expect(runtimeFirewallStatus(workspace).integrity).toBe("invalid");
       expect(existsSync(join(state, "high-water.json"))).toBe(true);
-      expect(existsSync(join(state, "written-after-backup.json"))).toBe(false);
+      expect(existsSync(join(state, "written-after-backup.json"))).toBe(true);
+
       // Kill records only add stops: a kill issued after the backup stays until an owner releases it.
       expect(existsSync(mirrorFile)).toBe(true);
       expect(killSwitchStatus(workspace)).toMatchObject({ active: true, kills: [{ killId: record.killId }], unverifiable: [] });
@@ -82,7 +89,11 @@ describe("Compose volume backup and restore as COMPOSE.md writes them (skeptic 2
     expect(backup).not.toMatch(/ exec -T -w \/data\/amc amc-studio sh -c '[^']*amc backup create/);
     const rollback = doc.slice(doc.indexOf("## Rollback\n"), doc.indexOf("## TLS for a public hostname\n"));
     const offlineVerify = rollback.search(/run --rm --no-deps -T -w \/data\/amc --entrypoint sh amc-studio\s+-c '[^']*amc verify all --json --expect-monitor "\$1"' sh "\$pin"/);
-    expect(offlineVerify).toBeGreaterThan(rollback.indexOf("tar -xzf - -C /"));
+    expect(rollback).toContain("tar -xzf - -C ./amc-review");
+    expect(rollback).toContain("--to /data/amc --pubkey");
+    expect(rollback).toContain("--workspace /data/.operator");
+    expect(rollback).not.toMatch(/-delete|--to \/data\/amc\/\.restore/);
+    expect(offlineVerify).toBeGreaterThan(rollback.indexOf("--to /data/amc --pubkey"));
     expect(offlineVerify).toBeLessThan(rollback.lastIndexOf("up -d --no-build"));
     expect(rollback).toMatch(/exit 0 and PASS for both `ledger-hash-chain` and `ledger-trust-root`/);
     expect(rollback).toContain("The turn must verify against the pinned monitor.");

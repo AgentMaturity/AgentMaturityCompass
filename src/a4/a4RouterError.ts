@@ -6,11 +6,16 @@ import type { ServerResponse } from "node:http";
 import { ZodError } from "zod";
 import { apiError, isRequestBodyError } from "../api/apiHelpers.js";
 import { EgressBlocked, isEgressRefusal } from "../residency/checkEgress.js";
+import { commandUpdateFailure } from "../setup/updateNotice.js";
 import { A4BlobError } from "./a4Blobs.js";
 import { A4TransitionPublicationError } from "./a4TransitionSigning.js";
 import { A4StoreError } from "./a4Store.js";
 
 export const A4_API_PREFIX = "/api/v1/a4";
+
+export function a4Fail(status: number, code: string, message: string, detail?: unknown): A4StoreError {
+  return new A4StoreError(status, code, message, detail);
+}
 
 /**
  * Every A4 integrity failure's detail (design §17: the project reads BLOCKED). The problems name failed rows, member
@@ -32,7 +37,14 @@ export function sendA4Error(res: ServerResponse, error: unknown, projectId: stri
   // Client input is parsed through parseInput (400); a ZodError here is a stored row or record that does not parse.
   if (error instanceof ZodError) return send(409, "A4_INTEGRITY_FAILED", A4_UNPARSED_RECORD);
   if (isEgressRefusal(error)) return send(403, error instanceof EgressBlocked ? "AMC_RESIDENCY_EGRESS_BLOCKED" : error.code, error.message);
-  if (error instanceof A4TransitionPublicationError) return send(error.status, error.code, error.message, { detail: error.detail });
+  if (error instanceof A4TransitionPublicationError) {
+    // Async gate publication wraps assertAllowed. Keep its public item summary alongside publication progress.
+    const refusal = error.code === "A4_NOT_READY" && error.cause instanceof A4StoreError ? error.cause.detail : null;
+    const detail = refusal && typeof refusal === "object" && "reasonCodes" in refusal && Array.isArray(refusal.reasonCodes)
+      && "items" in refusal && Array.isArray(refusal.items)
+      ? { ...error.detail, reasonCodes: refusal.reasonCodes, items: refusal.items } : error.detail;
+    return send(error.status, error.code, error.message, { detail });
+  }
   if (error instanceof A4StoreError) {
     const stale = error.code === "A4_STALE_HEAD" && projectId !== null
       ? { head: error.detail ?? null, diff: `${A4_API_PREFIX}/projects/${projectId}/transitions` } : {};
@@ -46,5 +58,7 @@ export function sendA4Error(res: ServerResponse, error: unknown, projectId: stri
   if (typeof tagged.status === "number" && typeof tagged.code === "string") return send(tagged.status, tagged.code, text);
   if (/blocked in agent mode/.test(text)) return send(403, "AGENT_MODE", text);
   if (/vault locked/i.test(text)) return send(423, "A4_VAULT_LOCKED", "Unlock the vault to record this.");
+  const update = commandUpdateFailure(error);
+  if (update) return send(409, "UPDATE_REQUIRED", update);
   send(500, "A4_INTERNAL", "The A4 request could not be completed; reload the project before retrying.");
 }

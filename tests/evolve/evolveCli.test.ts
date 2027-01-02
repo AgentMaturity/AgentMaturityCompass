@@ -46,7 +46,7 @@ describe("amc evolve", () => {
     await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "cli");
     expect(process.exitCode).toBeUndefined();
     expect(out.join("\n")).toContain("verdict: TEST_SPENT");
-    expect(out.join("\n")).toContain("Only stub workflows are verified; no real improvement has been measured.");
+    expect(out.join("\n")).toContain("This loop used the built-in stub. It cannot show a real model improved.");
     out = [];
     await amc("evolve", "show", "cli", "--json");
     expect(JSON.parse(out.join("\n"))).toMatchObject({ verdict: "TEST_SPENT", isolation: "same-user", claimKind: "synthetic_example" });
@@ -125,7 +125,7 @@ describe("amc evolve", () => {
     writeReceipt(ws, body);
   });
 
-  it("a crash between the close and the seal, or before the close: show names the state and the command, and run completes it from the journal", async () => {
+  it("a crash at the seal or at the close leaves the loop open: show names the state and the command, and run completes it from the journal", async () => {
     claimTest(ws, { loopId: "earlier", winnerPersonaDigest: "w", baselinePersonaDigest: "b", route: {}, attemptSettings: {},
       testDigests: drawSplits(loadEvalSuite(join(DIR, "suite.yaml"))).digests.test, testPromptDigests: [] });
     const seal = vi.spyOn(SqliteSessionEventStore.prototype, "sealSession").mockImplementationOnce(() => { throw new Error("crash before the seal"); });
@@ -134,9 +134,9 @@ describe("amc evolve", () => {
     seal.mockRestore();
     process.exitCode = undefined; err = [];
     await amc("evolve", "show", "sealgap");
-    expect(err.join("\n")).toMatch(/journal was closed but its seal was not written.*amc evolve run --loop-id sealgap/);
+    expect(err.join("\n")).toMatch(/loop sealgap has not finished\..*amc evolve run --loop-id sealgap/);
     process.exitCode = undefined; out = [];
-    await amc("evolve", "run", "--suite", "gone.yaml", "--safety-suite", "gone.yaml", "--persona-file", "gone.txt", "--loop-id", "sealgap");
+    await run("--persona-file", join(DIR, "baseline-persona.txt"), "--loop-id", "sealgap");
     expect(out.join("\n")).toContain("verdict: TEST_SPENT");
     expect(verifyEvolveReceipt(ws, "sealgap").problems).toEqual([]);
     const close = vi.spyOn(SessionService.prototype, "close").mockImplementationOnce(() => { throw new Error("crash before the close"); });

@@ -89,7 +89,8 @@ if (sha256(tarballPath) !== manifest.npmTarball.sha256) {
 }
 
 const tarballListing = list("tar", ["-tzf"], tarballPath);
-for (const entry of ["package/package.json", "package/dist/cli.js", "package/scripts/postinstall.js", "package/LICENSE"]) {
+for (const entry of ["package/package.json", "package/dist/cli.js", "package/scripts/postinstall.js", "package/LICENSE",
+  "package/THIRD_PARTY_NOTICES", "package/dist/console/assets/look/fonts/jbmono-latin.woff2", "package/dist/console/assets/look/fonts/OFL.txt"]) {
   if (!tarballListing.includes(entry)) {
     fail(`npm tarball is missing ${entry}`);
   }
@@ -106,13 +107,14 @@ for (const pkg of manifest.packages ?? []) {
     fail(`archive hash mismatch for ${pkg.platform}`);
   }
   const base = `amc-${manifest.packageVersion}-${pkg.platform}`;
-  const appResources = `${base}/Agent Maturity Compass Studio.app/Contents/Resources`;
+  const appResources = `${base}/AMC.app/Contents/Resources`;
   const platformEntries = pkg.kind === "windows"
     ? [
       `${base}/install.ps1`,
       `${base}/install.cmd`,
-      `${base}/Agent Maturity Compass Studio.ps1`,
-      `${base}/Agent Maturity Compass Studio.cmd`,
+      `${base}/Open AMC.ps1`,
+      `${base}/Open AMC.cmd`,
+      `${base}/startLink.mjs`,
       `${base}/amc-studio.ico`,
       `${base}/README.md`,
       `${base}/LEGAL_NOTICE.md`,
@@ -125,16 +127,17 @@ for (const pkg of manifest.packages ?? []) {
       `${base}/agent-maturity-compass-${manifest.packageVersion}.tgz`,
       ...(pkg.platform === "macos-universal"
         ? [
-          `${base}/Agent Maturity Compass Studio.app/Contents/Info.plist`,
-          `${base}/Agent Maturity Compass Studio.app/Contents/PkgInfo`,
-          `${base}/Agent Maturity Compass Studio.app/Contents/MacOS/Agent Maturity Compass Studio`,
-          `${base}/Agent Maturity Compass Studio.app/Contents/Resources/README.md`,
-          `${base}/Agent Maturity Compass Studio.app/Contents/Resources/launch-studio.sh`,
+          `${base}/AMC.app/Contents/Info.plist`,
+          `${base}/AMC.app/Contents/PkgInfo`,
+          `${base}/AMC.app/Contents/MacOS/AMC`,
+          `${base}/AMC.app/Contents/Resources/README.md`,
+          `${base}/AMC.app/Contents/Resources/launch-studio.sh`,
           `${appResources}/agent-maturity-compass-${manifest.packageVersion}.tgz`
         ]
         : [
           `${base}/launch-studio.sh`,
           `${base}/amc-studio.sh`,
+          `${base}/startLink.mjs`,
           ...[48, 128, 256, 512].map((size) => `${base}/icons/hicolor/${size}x${size}/apps/agent-maturity-compass-studio.png`)
         ])
     ];
@@ -166,7 +169,7 @@ for (const pkg of manifest.packages ?? []) {
   // The Studio launchers install the runtime too, so each must pin the same digest.
   const launcherEntries = pkg.platform === "macos-universal"
     ? [`${appResources}/launch-studio.sh`]
-    : pkg.kind === "windows" ? [`${base}/Agent Maturity Compass Studio.ps1`] : [`${base}/launch-studio.sh`];
+    : pkg.kind === "windows" ? [`${base}/Open AMC.ps1`] : [`${base}/launch-studio.sh`];
   for (const entry of launcherEntries) {
     const launcher = readArchiveEntry(archivePath, entry, zip).toString("utf8");
     if (!launcher.includes(manifest.npmTarball.sha256)) {

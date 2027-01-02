@@ -80,7 +80,7 @@ jq -n \
       -H "x-amc-admin-token: $AMC_ADMIN_TOKEN" \
       -H "content-type: application/json" \
       --data-binary @- \
-      http://localhost:3000/api/v1/proof/check
+      http://localhost:3212/api/v1/proof/check
 ```
 
 The HTTP API accepts schema-validated manifest and input objects. For the current toy lane, the manifest must also match AMC's canonical toy source text, clause hashes, review metadata, and source-to-rule structure; schema shape alone cannot produce `proven`. The API does not accept `outFile` and never writes a proof artifact to a caller-selected server path; use the artifact returned in the response. The local CLI remains file-oriented and supports `--out`.

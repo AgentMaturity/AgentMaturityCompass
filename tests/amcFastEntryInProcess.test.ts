@@ -1,6 +1,6 @@
 /**
- * src/amc.ts (the `amc` bin entry) run in-process: the --version fast path, the compile cache location, the argv[1]
- * rewrite and the dist resolver hook. cli.js, the native guard and node:module's two start-up APIs are replaced, so no
+ * src/amc.ts (the `amc` bin entry) run in-process: the --version fast path, the compile cache location, argv[1]
+ * and the dist resolver hook. cli.js, the native guard and node:module's two start-up APIs are replaced, so no
  * hook is installed in this worker and nothing is written under node_modules.
  */
 import { join, resolve } from "node:path";
@@ -22,6 +22,11 @@ let compileCacheDirs: string[] = [];
 let hooks: { resolve: ResolveHook }[] = [];
 
 function mockStartup(api: { compileCache: boolean; registerHooks: boolean }) {
+  // The proxy restart needs a real executable. This entry runs with a synthetic argv[1].
+  vi.doMock("../src/net/companyNetwork.js", () => ({
+    networkEnvironment: (env: NodeJS.ProcessEnv) => env,
+    startAgain: () => { throw new Error("The in-process entry must stay in this worker."); }
+  }));
   vi.doMock("../src/cli.js", () => { cliLoads += 1; return {}; });
   vi.doMock("../src/storage/nativeGuard.js", () => { guardLoads += 1; return {}; });
   vi.doMock("node:module", async (importOriginal) => {
@@ -59,6 +64,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.argv = savedArgv;
+  vi.doUnmock("../src/net/companyNetwork.js");
   vi.doUnmock("../src/cli.js");
   vi.doUnmock("../src/storage/nativeGuard.js");
   vi.doUnmock("node:module");
@@ -94,12 +100,9 @@ describe("normal start-up", () => {
     expect(hooks).toHaveLength(1);
   });
 
-  it("names cli.js in argv[1] when the entry itself was run, and leaves any other argv[1] alone", async () => {
-    await runEntry(["score"], entryPath);
-    expect(process.argv[1]).toBe(join(srcDir, "cli.js"));
-    vi.resetModules();
-    await runEntry(["score"], "/usr/local/bin/amc");
-    expect(process.argv[1]).toBe("/usr/local/bin/amc");
+  it.each([entryPath, "/usr/local/bin/amc"])("leaves argv[1] alone, so a program that AMC starts from itself takes the quick entry too: %s", async (started) => {
+    await runEntry(["score"], started);
+    expect(process.argv[1]).toBe(started);
   });
 
   it("still loads cli.js on a Node without enableCompileCache or registerHooks (Node 20)", async () => {

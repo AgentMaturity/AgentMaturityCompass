@@ -11,7 +11,7 @@ import { capturePassportDirectories, PassportPublicationError } from "../passpor
 import { verifyAuditorSignatureBytes } from "./orgSignatureBytes.js";
 import { captureOrgScorecardAuthority, type OrgEffectOptions } from "./orgPublication.js";
 
-function latestOrgScorecardPath(workspace: string): string {
+export function latestOrgScorecardPath(workspace: string): string {
   return join(orgScorecardsDir(workspace), "latest.json");
 }
 

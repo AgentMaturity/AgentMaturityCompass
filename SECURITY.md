@@ -101,10 +101,12 @@ If correlation ratio is low or receipts are invalid, AMC emits `TRACE_*` audits,
 - Private signing keys are stored encrypted with AES-256-GCM in vault files.
 - Vault unlock is required before signing operations.
 - Studio API binds to `127.0.0.1` by default.
-- Compass Console uses RBAC sessions (`/auth/login`, HttpOnly `amc_session`) for interactive access.
+- Compass Console uses RBAC sessions (`/auth/login`, HttpOnly session cookie) for interactive access.
 - `x-amc-admin-token` remains available for CLI/bootstrap operations.
 - Studio token is generated locally at `.amc/studio/admin.token` and is not given to evaluated agents.
 - Signed `users.yaml` controls role mappings; invalid signature forces read-only protections.
+
+Studio's CLI bridge (`POST /cli/exec`, `/cli/batch`, `/cli/validate`, `GET /cli/commands`) needs the OPERATOR or OWNER role; an agent token is refused. The admin token and an OWNER have the full bridge: any command, with `confirm: true` for destructive ones. An OPERATOR may run only a short read-only allow list (`amc help`, and `amc commands` without `--out`), parsed strictly, and never a `user`, `lease`, `host`, `vault`, `mode`, `agent-loop` or signing command. The server caps the timeout at 300 seconds and a batch at 20 commands. A bridged child receives the allow-listed base environment and AMC's non-secret settings (plus the evidence-store pointer and hash salt), never the vault passphrase, the credential-store pointer, the PKCS#11 PIN, a provider key or an unrelated token; it has no terminal, so a command that signs is refused there and must be run in a terminal. The console's "Run the full score" uses its own route, `POST /agents/:id/full-score` (OWNER or OPERATOR), which runs the fixed score command for that agent with Studio's environment so the score is signed. In host mode the bridge does not exist, and "Run the full score" and the console's "Run baseline" (`POST /onboarding/run`) answer 404 with a sentence that says to run the score from a terminal; see "Host Mode (Multi-Workspace) Limits" in `docs/SECURITY.md`.
 
 If config signatures are invalid (`fleet.yaml`, `agent.config.yaml`, `gateway.yaml`), AMC emits `CONFIG_SIGNATURE_INVALID`, applies integrity penalties, and caps maximum maturity at level 3 until repaired.
 

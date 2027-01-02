@@ -33,6 +33,8 @@ Context pack:
 - CGX pack is a minimized runtime context for agent operation.
 - It includes allowlists, top transform tasks, equalizer targets, and truth constraints.
 - Pack is signed and transparency-logged.
+- Building it again with nothing changed keeps the pack, its time and its fingerprint. An approved prompt that is bound to
+  the pack stays approved.
 
 Fail-closed behavior:
 - invalid CGX policy signature fails workspace readiness (`/readyz` 503).

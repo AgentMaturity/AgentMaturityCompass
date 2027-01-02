@@ -2,7 +2,13 @@
 
 AMC domain packs extend the base 244-question AMC rubric with industry-specific questions across 41 packs and 7 domain stations.
 
-**Industry Packs in plain words.** The 41 packs organize sector-specific questions and available executed tests across seven stations. Run tests with `amc domain pack test --pack digital-health-record --agent <agentId> --executed-attempts 1`. To fill out the questionnaire instead, use `amc domain pack self-assess --pack <packId>` (the legacy `run` spelling still works) or start an A4 Forge agent project from a pack in the Compass Console.
+## Open an industry pack
+
+1. In **Find**, open **Industry Packs**. Under **Pick your field**, choose a station and press **Open** beside a pack.
+2. Answer the questions and press **Score**. AMC skips unanswered questions. The result is self-reported. In a terminal, use `amc domain pack self-assess --pack <packId>`. The older `run` spelling still works.
+3. Choose **Review evidence for this field** to inspect records separately. To start a project with suggested rules, choose **Build an agent with this pack**. Check the suggested job, answer the questions and review the choices before you press **Write the plan**.
+
+**Score** does not run tests against an agent. For that, use `amc domain pack test --pack digital-health-record --agent <agentId> --executed-attempts 1`.
 
 The pack test runs only the available synthetic aspects through the configured agent's gateway and verified plan. Results list converted, captured and unconverted question IDs and link to the sealed assurance run by ID. No converted aspects means no target invocation, no run and `not_evaluated`; questionnaire answers are never a fallback. Even when a fixture reports a local pass or fail, the pack's production verdict remains `not_evaluated`. Studio exposes `POST /industry-packs/:id/test` for operators and owners with JSON `{ "agentId": "...", "executedAttempts": 1 }`; the MCP equivalent is `amc_test_industry_pack`. Omit the attempt setting for 25 attempts. See [Executed assurance tests](assurance/EXECUTED_TESTS.md) for coverage and limitations.
 
@@ -238,7 +244,7 @@ External regulatory and standards anchors confirm this is a real operational sur
 - `amc domain assurance` invokes no agent, so it grades nothing; an assurance pack that is not registered is listed as not evaluated by id. Use `amc assurance run` against a real agent for observed results.
 - The commands exit 0 for a not-evaluated result and 1 for bad arguments. `--json` returns `status`, `reasons`, `claimKind` and `statusDimensions`.
 
-`--example` prints labelled synthetic output so you can see the report shape. It starts and ends with the banner `SYNTHETIC EXAMPLE — illustrative values, not evidence. Never cite this output.`, carries claim kind `synthetic_example` (and a `banner` field in JSON), stamps the banner into any `--output` file and writes nothing under `.amc/`. Signing paths (`amc certify`, `amc assurance cert-issue`, `amc bundle export`, `amc attest`, `amc passport create`, `amc audit binder create`, `amc notary sign`) refuse a `synthetic_example` result.
+`--example` prints labelled synthetic output so you can see the report shape. It starts and ends with a `SYNTHETIC EXAMPLE` warning, carries claim kind `synthetic_example` (and a `banner` field in JSON), stamps the banner into any `--output` file and writes nothing under `.amc/`. Signing paths (`amc certify`, `amc assurance cert-issue`, `amc bundle export`, `amc attest`, `amc passport create`, `amc audit binder create`, `amc notary sign`) refuse a `synthetic_example` result.
 
 ## Module Activation Matrix (Domain Highlights)
 
@@ -345,7 +351,7 @@ amc domain assess --agent agent-1 --domain logistics
 
 ## Domain Proof Lane Boundary
 
-Domain packs score regulated vertical controls; they do not automatically prove that a specific legal, clinical, tax, benefits, or policy answer is correct. The Domain Proof Lane adds a bounded source-to-rule path for that narrower claim:
+Domain packs score industry controls. Each legal, clinical, tax, benefits or policy answer still needs a separate check. Legal content is experimental. The Domain Proof Lane adds a bounded source-to-rule path for that narrower claim:
 
 ```bash
 amc proof check --domain governance \

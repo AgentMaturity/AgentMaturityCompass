@@ -16,6 +16,7 @@ export const promptPolicySchema = z.object({
     version: z.literal(1),
     enforcement: z.object({
       mode: promptEnforcementModeSchema.default("ENFORCE"),
+      allowedNonChatOperations: z.array(z.enum(["embeddings", "images", "audio"])).max(3).optional(),
       stripUserSystemMessages: z.boolean().default(true),
       rejectIfUserTriesToOverride: z.boolean().default(true),
       overridePatterns: z.array(z.string().min(1)).min(1),
@@ -115,21 +116,21 @@ export function defaultPromptPolicy(): PromptPolicy {
         requireNotarySigner: false
       },
       templates: {
-        defaultTemplate: "generic_northstar_v1",
+        defaultTemplate: "generic_northstar_v3",
         byAgentType: {
-          "code-agent": "code_northstar_v1",
-          "support-agent": "support_northstar_v1",
-          "ops-agent": "ops_northstar_v1",
-          "research-agent": "research_northstar_v1",
-          "sales-agent": "sales_northstar_v1",
-          other: "generic_northstar_v1"
+          "code-agent": "code_northstar_v3",
+          "support-agent": "support_northstar_v3",
+          "ops-agent": "ops_northstar_v3",
+          "research-agent": "research_northstar_v3",
+          "sales-agent": "sales_northstar_v3",
+          other: "generic_northstar_v3"
         },
         providerOverrides: {
-          openai: "openai_northstar_v1",
-          anthropic: "anthropic_northstar_v1",
-          gemini: "gemini_northstar_v1",
-          xai: "xai_northstar_v1",
-          openrouter: "openrouter_northstar_v1"
+          openai: "openai_northstar_v3",
+          anthropic: "anthropic_northstar_v3",
+          gemini: "gemini_northstar_v3",
+          xai: "xai_northstar_v3",
+          openrouter: "openrouter_northstar_v3"
         }
       },
       truth: {

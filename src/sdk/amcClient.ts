@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { keepBridgeBytes } from "./bridgeResponse.js";
 import { assertNoSelfScoring, requireBridgeUrl } from "./amcGuards.js";
 import { hashSdkValue, redactSdkText } from "./amcEvidence.js";
 import { sendBridgeTelemetry } from "./amcTelemetry.js";
@@ -86,6 +87,10 @@ export interface AMCBridgeResponse<T = unknown> {
   requestId: string | null;
   receipt: string | null;
   correlationId: string | null;
+  /** SHA-256 of the received bytes before any JSON parsing. */
+  bodySha256?: string;
+  contentType?: string | null;
+  outputValidation?: string | null;
 }
 
 function resolveClientConfig(config: AMCClientConfig): Required<Pick<AMCClientConfig, "bridgeUrl" | "token">> & AMCClientConfig {
@@ -122,6 +127,8 @@ export class AMCClient {
     try {
       response = await this.fetchImpl(`${this.bridgeUrl}${path}`, {
         method: "POST",
+        redirect: "error",
+        credentials: "omit",
         headers,
         body: JSON.stringify(payload)
       });
@@ -135,8 +142,14 @@ export class AMCClient {
       });
     }
 
-    const bodyText = await response.text();
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const contentType = response.headers.get("content-type");
+    const mime = contentType?.split(";", 1)[0]?.trim().toLowerCase();
+    const audio = response.ok && path === "/bridge/openai/v1/audio/speech"
+      && (!mime || mime.startsWith("audio/") || mime === "application/octet-stream");
     const parsed = (() => {
+      if (audio) return bytes as unknown as T;
+      const bodyText = new TextDecoder().decode(bytes);
       try {
         if (bodyText.trim().length === 0) {
           return ({ raw: "" } as unknown) as T;
@@ -155,13 +168,16 @@ export class AMCClient {
         return ({ raw: bodyText } as unknown) as T;
       }
     })();
-    return {
+    return keepBridgeBytes({
       status: response.status,
       body: parsed,
+      bodySha256: createHash("sha256").update(bytes).digest("hex"),
+      contentType,
+      outputValidation: response.headers.get("x-amc-output-validation"),
       requestId: response.headers.get("x-amc-bridge-request-id"),
       receipt: response.headers.get("x-amc-receipt"),
       correlationId: response.headers.get("x-amc-correlation-id")
-    };
+    }, bytes);
   }
 
   async openaiChat<T = unknown>(payload: OpenAIChatPayload): Promise<AMCBridgeResponse<T>> {

@@ -36,12 +36,14 @@ export interface OriginPolicy {
   /** The signed cap, already clamped to HARD_MAX_BYTES. */
   readonly maxBytes: number;
   readonly policyDigestSha256: string;
+  readonly searchCredential?: string;
 }
 
 /** Thrown for every policy refusal, so callers can tell refusal from failure. */
 export class NativeToolRefusal extends Error {
   readonly code = "AMC_NATIVE_TOOL_REFUSED";
-  constructor(tool: string, reason: string) {
+  /** `kind`: for a caller that says it to a person in other words. "way": the reason is a sentence of AMC about the proxy or a certificate. */
+  constructor(tool: string, readonly reason: string, readonly kind?: "secret" | "size" | "unknown" | "inside" | "way") {
     super(`${tool} refused: ${reason}`);
     this.name = "NativeToolRefusal";
   }
@@ -81,6 +83,7 @@ export function loadOriginPolicy(workspace: string, tool: string): OriginPolicy 
     origins,
     hosts: [...new Set([...origins].map((origin) => canonicalHost(new URL(origin).hostname)))],
     maxBytes: Math.min(definition.maxBytes ?? DEFAULT_MAX_BYTES, HARD_MAX_BYTES),
+    ...(tool === "web_search" && definition.allow?.searchCredential ? { searchCredential: definition.allow.searchCredential } : {}),
     policyDigestSha256: snapshot.digestSha256
   };
 }

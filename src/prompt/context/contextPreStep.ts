@@ -43,6 +43,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { InboxMessage, PreStepDecision, PreStepInput } from "../../agent/loopTypes.js";
+import { OVERFLOW_DECISION_AUDIT } from "../../session/overflowRetryRule.js";
+import { sha256Hex } from "../../utils/hash.js";
 import { joinContextSections, renderContextSections } from "../assembly/interpolate.js";
 import type { AssembledContext } from "../assembly/promptTypes.js";
 import type { TouchedInstructionPath } from "./contextTypes.js";
@@ -59,10 +61,14 @@ export interface ContextPreStepInit {
   readonly newMessageId?: () => string;
   /** Read committed tool paths at this boundary, including earlier turns. */
   readonly touchedPaths?: (input: PreStepInput) => readonly TouchedInstructionPath[];
+  /** Asked after `touchedPaths`, at the same step. */
+  readonly touchedFiles?: (input: PreStepInput) => readonly string[];
   /** Recover the last committed context when composing a resumed session. */
   readonly previousSnapshot?: (input: PreStepInput) => string | undefined;
   /** Commit attribution before returning the snapshot for delivery. A refusal stops the step. */
   readonly onSnapshot?: (input: PreStepInput, contexts: readonly AssembledContext[], snapshot: string) => void;
+  /** The parts as they go out, with a short line for one that stands in the chat already. `onSnapshot` still gets the whole parts. */
+  readonly withoutRepeats?: (input: PreStepInput, contexts: readonly AssembledContext[]) => readonly AssembledContext[];
 }
 
 /** A registered seam: the hook the loop runs, and the registration it owns. */
@@ -74,6 +80,26 @@ export interface ContextPreStepSeam {
   ) => Promise<PreStepDecision>;
   /** Remove the contexts this seam registered. Idempotent via the registry. */
   dispose(): void;
+}
+
+/** Overflow recovery keeps user messages. Reuse only the snapshot delivered to the refused step, byte for byte. */
+function alreadyDelivered({ contextSession, step, turn }: PreStepInput, snapshot: string): boolean {
+  if (step === 1 || !contextSession) return false;
+  const rows = contextSession.readEvents();
+  let retry = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row.session_id !== contextSession.sessionId) continue;
+    if (row.event_type === "step/start" || row.event_type === "user/message") break;
+    if (row.event_type !== "audit") continue;
+    const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
+    if (meta.turn !== turn || meta.step !== step - 1) continue;
+    if (meta.auditType === OVERFLOW_DECISION_AUDIT) retry = meta.decision === "retry";
+    if (retry && meta.auditType === "NATIVE_COMPOSITION_PROVENANCE" && meta.phase === "context-delivery") {
+      return meta.payloadSha256 === sha256Hex(snapshot);
+    }
+  }
+  return false;
 }
 
 /**
@@ -117,7 +143,8 @@ export function createContextPreStep(init: ContextPreStepInit): ContextPreStepSe
       turn: input.turn,
       step: input.step,
       signal: input.signal,
-      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) })
+      ...(init.touchedPaths === undefined ? {} : { touchedPaths: init.touchedPaths(input) }),
+      ...(init.touchedFiles === undefined ? {} : { touchedFiles: init.touchedFiles(input) })
     });
     const assembly = init.registry.assemble({
       ...(sessionId === undefined ? {} : { sessionId }),
@@ -126,9 +153,9 @@ export function createContextPreStep(init: ContextPreStepInit): ContextPreStepSe
     const contexts = renderContextSections({ ...assembly, contexts: assembly.contexts.map(context =>
       observed.has(context.name) ? { ...context, text: observed.get(context.name)! } : context) });
     const hasContext = contexts.length > 0;
-    const snapshot = hasContext ? joinContextSections(contexts) : activeSessions.has(sessionId) ? clearedSnapshot : "";
+    const snapshot = hasContext ? joinContextSections(init.withoutRepeats?.(input, contexts) ?? contexts) : activeSessions.has(sessionId) ? clearedSnapshot : "";
     input.signal.throwIfAborted();
-    if (snapshot.length === 0) return decision;
+    if (snapshot.length === 0 || (decision.messages.length === 0 && alreadyDelivered(input, snapshot))) return decision;
     init.onSnapshot?.(input, contexts, snapshot);
     // A shared parent/child seam must clear only the session that received the old snapshot.
     if (hasContext) activeSessions.add(sessionId);

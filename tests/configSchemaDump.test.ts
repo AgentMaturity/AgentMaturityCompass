@@ -19,6 +19,7 @@ describe("config JSON Schema dump", () => {
     const schema = JSON.parse(text);
     expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
     expect(schema.required).toEqual(["agents"]);
+    expect(schema.properties.security.properties.trustBoundaryMode.default).toBe("isolated");
     expect(text).toBe(`${JSON.stringify(schema, null, 2)}\n`);
     function checkKeys(value: unknown): void {
       if (Array.isArray(value)) value.forEach(checkKeys);

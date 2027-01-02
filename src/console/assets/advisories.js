@@ -22,14 +22,15 @@ export async function renderAdvisoriesPage(params) {
       ${rows.length ? `<div class="row wrap">
         <label><span class="muted">Advisory</span><select id="advisoryAckId">${rows.map((row) => `<option value="${htmlEscape(row.advisoryId ?? row.id ?? "")}">${htmlEscape(row.summary ?? row.title ?? row.category ?? row.advisoryId ?? "")}</option>`).join("")}</select></label>
         <label><span class="muted">Note (optional)</span><input id="advisoryAckNote" maxlength="500" /></label>
-        <button id="advisoryAckBtn" data-roles="OWNER,OPERATOR">Acknowledge</button>
-      </div>` : "<p>No advisories for this agent right now.</p>"}
+        <button id="advisoryAckBtn" class="btn go" data-roles="OWNER,OPERATOR">Acknowledge</button>
+      </div>` : "<p>Warnings will appear here if AMC finds a problem in this agent’s records.</p>"}
       <div id="advisoryAckOut" aria-live="polite"></div>
     `)}
-    ${card("Active Advisory Cards", `<div id="advisoryCards"></div>`)}
+    ${card("Warnings to review", `<div id="advisoryCards"></div>`)}
     ${card("The full record", recordDetails(rows))}
   `;
   renderAdvisoryCards(document.getElementById("advisoryCards"), rows);
+  if (!rows.length) return;
   document.getElementById("advisoryAckBtn")?.addEventListener("click", async () => {
     const advisoryId = document.getElementById("advisoryAckId")?.value || "";
     const note = document.getElementById("advisoryAckNote")?.value.trim() || "Acknowledged";

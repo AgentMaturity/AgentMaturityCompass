@@ -35,7 +35,7 @@ describe("the standalone verifier package", () => {
   });
 
   test("imports only node: built-ins, its own modules and the listed shared trust modules", () => {
-    const shared = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts"].map(path => resolve(path));
+    const shared = ["src/trust/admissionRule.ts", "src/trust/sessionSealFormat.ts", "src/trust/caseArchive.ts"].map(path => resolve(path));
     const sharedTargets = new Set(shared.map(path => path.replace(/\.ts$/, "")));
     const packageRoot = resolve(PACKAGE) + sep;
     const shipped = [...files(join(PACKAGE, "src"), /\.ts$/), ...files(join(PACKAGE, "dist"), /\.js$/), ...files(join(PACKAGE, "bin"), /\.mjs$/),

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { createApprovalForIntent, createApprovalForIntentAsync, decideApprovalForIntent, SUBJECT_ERASURE_APPROVAL_TOOL } from "../src/approvals/approvalEngine.js";
 import { approvalRequestBindingDigest, listApprovalDecisions, loadApprovalRequestRecord, prepareApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
+import { waitingList } from "../src/approvals/waitingList.js";
 import { decideApprovalInStudio } from "../src/approvals/approvalStudioService.js";
 import { addUser, createSession, initUsersConfig, revokeSessionByToken } from "../src/auth/authApi.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -86,6 +87,8 @@ test("requires a live requester login and refuses the same stable account at rev
   expect(report).toMatchObject({ erasureApprovalRequirement: "Erasure requires two separately signed-in reviewer accounts, neither of them the requester." });
   const request = loadApprovalRequestRecord({ workspace, agentId: "default", approvalRequestId: report.approval!.approvalId, requireValidSignature: true });
   expect(request.initiator).toBe(user.userId);
+  // Studio takes neither answer for an erasure, so the admin token is not offered a no.
+  expect(waitingList(workspace, { workspace, principalId: "bootstrap-admin" } as never).items).toMatchObject([{ id: request.approvalRequestId, you: "terminal" }]);
   expect(() => requestSubjectErasureApproval(workspace, requestId, "default", alternateFile)).toThrow("requester");
   expect(() => decideApprovalForIntent({ workspace, agentId: "default", approvalId: request.approvalRequestId,
     decision: "APPROVED", mode: "EXECUTE", reason: "Reviewed", username: user.username, userId: user.userId,

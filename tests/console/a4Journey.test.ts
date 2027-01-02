@@ -90,6 +90,48 @@ describe("an approval drawn as people", () => {
 });
 
 describe("the project panel", () => {
+  test("next steps distinguish saved answers, a recorded approval, a release and a later tuning cycle", () => {
+    const delivery = (environment: string) => ({ id: "deployment.receipt", status: "READY",
+      reasonCodes: ["SELF_REPORTED", "RECORDED_STATUS:succeeded", "ENVIRONMENT:" + environment, "RECEIPT:abc"] });
+    const render = (step: string, fields = {}, items = [delivery("production")]) => start.renderStartHere({ project: { ...project, stage: "activate", step, ...fields },
+      stage: "activate", me: { userId: "u1" }, gates: [], members: { candidates: [] }, questions: [], allowed: {},
+      readiness: { status: "READY", items, allowed: {}, gates: {} } } as never);
+    expect(render("asked").match(/id="a4StartTitle".*?<\/h3>/)?.[0]).toContain("Review your answers");
+    expect(render("direction_approved")).not.toContain("Get approval to build");
+    const finished = { ...project, stage: "activate", step: "completion_approved", deployedReleaseId: "r7" };
+    const production = { items: [delivery("production")] };
+    const home = start.homeCardHtml({ projects: [finished], latestReadiness: production } as never);
+    expect(home).not.toContain("move on to the next step");
+    expect(home).toContain("Tune");
+    expect(states(home)).toEqual(Array(4).fill("done"));
+    const closed = render("completion_approved", { deployedReleaseId: "r7" });
+    expect(closed).toContain("Sign-off recorded");
+    expect(closed).not.toContain("Get final approval");
+    expect(states(closed)).toEqual(Array(12).fill("done"));
+    expect(projectState({ ...finished, hold: true })).toBe("stop");
+    expect(projectState({ ...finished, step: "asked" })).toBe("now");
+    expect(projectState({ ...finished, stage: "adapt" })).toBe("now");
+    expect(projectState({ ...finished, deployedReleaseId: null })).not.toBe("done");
+    expect(projectState(finished, { status: "BLOCKED" })).not.toBe("done");
+    const next = { ...finished, baseReleaseId: "r7" };
+    const staging = { items: [delivery("staging")] };
+    expect.soft(projectState(next, staging)).not.toBe("done");
+    expect.soft(projectState(next, production)).not.toBe("done");
+    expect.soft(projectState(finished, staging)).not.toBe("done");
+    expect.soft(projectState(finished, null)).not.toBe("done");
+    expect.soft(projectState(finished, { items: [{ ...delivery("production"), status: "BLOCKED" }] })).not.toBe("done");
+    expect(projectState({ ...next, deployedReleaseId: "r8" }, production)).toBe("done");
+    const pending = start.homeCardHtml({ projects: [next], latestReadiness: staging } as never);
+    expect.soft(pending).not.toMatch(/Release recorded|move on to the next step/);
+    expect.soft(pending).toContain("production receipt");
+    const signoff = render("completion_approved", next, staging.items);
+    expect.soft(signoff).not.toContain("Activate is complete");
+    expect.soft(signoff).toContain("production receipt");
+    const reopened = { ...next, stage: "aspire", revisionNo: 5, createdByKey: "LOCAL_USER:u1" };
+    expect.soft(start.homeCardHtml({ projects: [reopened], owner: reopened.createdByKey } as never)).not.toContain("Try this draft");
+    expect.soft(view.renderProjectList([reopened], new Map(), reopened.createdByKey)).not.toContain("Try this draft");
+  });
+
   test("one step panel: the route, what it needs, one primary action, the rest one click away", () => {
     const ctx = { project: { ...project, stage: "aspire", step: "understood" }, stage: "aspire", me: { userId: "u1" }, gates: [], members: { candidates: [] },
       questions: [], allowed: {}, readiness: { status: "WAITING", items: [], allowed: {}, gates: {} } };
@@ -104,10 +146,15 @@ describe("the project panel", () => {
 });
 
 describe("folds never hide what a person must see", () => {
-  test("a sample answer filled into a closed fold opens that fold; the Members card stays when the panel sends a person there", () => {
+  test("the Members card stays available for a blocked approval even when the action goes to Missing requirements", () => {
+    // Filling a closed section is exercised on the signed-in form in adaptCatalogTerms.test.ts.
+    const html = start.renderStartHere({ project, stage: project.stage, me: { userId: "u1" },
+      gates: [], members: { candidates: [] }, questions: [], allowed: {},
+      readiness: { status: "BLOCKED", items: [{ id: "sod", mandatory: true, status: "BLOCKED" }], allowed: {}, gates: {} }
+    } as never);
+    expect(html).toContain('data-a4-keep=".a4-members"');
+    expect(html).toContain('data-a4-go="#a4Missing"');
     const source = readFileSync("src/console/assets/a4.js", "utf8");
-    const fill = source.slice(source.indexOf("function fillEmptyAnswers"), source.indexOf("async function startFromPack"));
-    expect(fill).toMatch(/field\.closest\("details"\)[\s\S]*fold\.open = true/);
     expect(source).toContain("dataset.a4Keep");
     expect(source).not.toMatch(/\/Members card\/\.test/);
   });
@@ -164,8 +211,8 @@ describe("one state for a project on every screen", () => {
     const adapt = start.renderStartHere({ project: k, stage: "adapt", me: { userId: "u1" }, gates: [], members: { candidates: [] }, questions: [],
       allowed: {}, readiness: { status: "COMPLETE", items: [], allowed: {}, gates: {} }, headReadiness: stopped } as never);
     expect(states(adapt).slice(0, 4)).toEqual(["done", "done", "done", "stop"]);
-    expect(adapt).toContain("Viewing Fit rules");
-    expect(adapt).toContain("This is Fit rules. The project is at Release it: Answer the questions.");
+    expect(adapt).toContain("Viewing Rules");
+    expect(adapt).toContain("This is Rules. The project is at Go live: Answer the questions.");
     expect(adapt).toMatch(/route-step is-done is-viewed/);
   });
 

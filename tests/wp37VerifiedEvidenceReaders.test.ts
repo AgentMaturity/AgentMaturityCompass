@@ -242,16 +242,20 @@ describe("WP37 sealed assurance reads", () => {
 
   test("the Studio/API projection agrees with the runner on an insufficient-evidence report", () => {
     const ws = workspace();
-    // The API reads the default agent's reports.
+    // A signed claim with no source rows cannot supply findings, even when the score is zero.
     writeSealedReport(ws, join(getAgentPaths(ws, "default").reportsDir, "assurance"), "a1",
       assuranceReport("a1", 1000, 0, { agentId: "default", evidenceStatus: "INSUFFICIENT_EVIDENCE" }));
 
-    const detail = assuranceRunDetailForApi({ workspace: ws, runId: "a1" });
+    expect(assuranceRunDetailForApi({ workspace: ws, runId: "a1" }).run).toBeNull();
+    writeProvenancedAssuranceReport(ws, { name: "a2",
+      packs: [{ packId: "injection", scenarios: [{ scenarioId: "s1", pass: false, inconclusive: true }] }] });
+    const detail = assuranceRunDetailForApi({ workspace: ws, runId: "a2" });
     expect(detail.run).not.toBeNull();
     // The runner persists null correlation and 0 observed share for gates it never measured; the projection used to claim 1/1.
     expect(detail.run?.evidenceGates.correlationRatio).toBeNull(); // not measured, never a measured 0
     expect(detail.run?.evidenceGates.observedShare).toBe(0);
     expect(detail.run?.score.status).toBe("INSUFFICIENT_EVIDENCE");
+    expect(detail.run?.score.riskAssuranceScore).toBeNull();
     expect(detail.run?.score.pass).toBe(false);
   });
 

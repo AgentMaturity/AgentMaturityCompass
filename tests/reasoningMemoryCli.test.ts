@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import chalk from "chalk";
@@ -69,6 +69,20 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); cleanupMemoryFixtures(); });
 
 describe("amc memory prints item text escaped", () => {
+  test("retrieve --rebuild-native restores the reviewed file without granting unreviewed lessons", async () => {
+    const ws = memoryWorkspace();
+    const create = async (id: string) => JSON.parse((await amc(ws, "writeback", episode(ws, id).episodeId,
+      "--consumer", "native", "--summary", id, "--json")).join("\n")).items[0];
+    const item = await create("approved-cobalt");
+    await create("pending-violet");
+    const review = reviewReasoningMemory({ workspace: ws, memoryId: item.memoryId, reviewedSha256: item.itemSha256,
+      decision: "accept", factor: { user: "fixture", host: "fixture", how: "typed-passphrase", checked: "fixture" } });
+    const file = join(ws, ".amc/memory/reasoning/native.md");
+    writeFileSync(file, "");
+    expect(JSON.parse((await amc(ws, "retrieve", "--rebuild-native", "--json")).join("\n"))).toEqual({ agentId: "default", rebuilt: true });
+    expect(readFileSync(file, "utf8")).toContain(review.auditEventId);
+    expect(readFileSync(file, "utf8")).not.toContain("pending-violet");
+  });
   test("writeback, show and retrieve", async () => {
     const ws = memoryWorkspace();
     const written = await amc(ws, "writeback", episode(ws, "cli-writeback").episodeId, "--summary", `Lesson ${HOSTILE}`);

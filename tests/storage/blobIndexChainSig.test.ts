@@ -1,8 +1,11 @@
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { existsSync, linkSync, renameSync, mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as files from "../../src/utils/fs.js";
+import { Ledger, openLedger } from "../../src/ledger/ledger.js";
+import { verifyBlobStore } from "../../src/storage/blobs/blobVerify.js";
 import { initWorkspace } from "../../src/workspace.js";
 import {
   storeEncryptedBlob,
@@ -93,6 +96,211 @@ describe("blob index chain-head signature", () => {
       const forged = { ...last, blobId: "blob_forged", prev: last.hash, hash: "e".repeat(64) };
       writeFileSync(indexPath(workspace), lines.join("\n") + "\n" + JSON.stringify(forged) + "\n");
       expect(verifyBlobIndexSignature(workspace).valid).toBe(false);
+    });
+  });
+
+  it("adds a row without rewriting the file and leaves the existing bytes intact", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 18);
+      const path = indexPath(workspace);
+      const before = statSync(path, { bigint: true });
+      const prefix = readFileSync(path);
+      expect(prefix.length).toBeGreaterThan(4096);
+      storeN(workspace, 1);
+      expect(statSync(path, { bigint: true }).ino).toEqual(before.ino);
+      expect(readFileSync(path).subarray(0, prefix.length)).toEqual(prefix);
+      expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: true, rows: 19 });
+    });
+  });
+
+  it("refuses to sign over a shorter index, a damaged last row or a missing sidecar", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 2);
+      const path = indexPath(workspace);
+      const bytes = readFileSync(path, "utf8");
+      const sidecar = readFileSync(path + ".sig");
+      const lines = bytes.trimEnd().split("\n");
+      const last = JSON.parse(lines[1]!);
+      last.ts += 1;
+      for (const broken of [lines[0] + "\n", bytes.slice(0, -7), lines[0] + "\n" + JSON.stringify(last) + "\n"]) {
+        writeFileSync(path, broken);
+        expect(() => storeN(workspace, 1)).toThrow();
+        expect(readFileSync(path, "utf8")).toBe(broken);
+        expect(readFileSync(path + ".sig")).toEqual(sidecar);
+      }
+      writeFileSync(path, bytes);
+      renameSync(path + ".sig", path + ".sig.saved");
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path, "utf8")).toBe(bytes);
+    });
+  });
+
+  it("refuses an invalid signature on a matching head and preserves an orphaned sidecar", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const path = indexPath(workspace), sig = path + ".sig";
+      const before = readFileSync(path), sidecar = readFileSync(sig);
+      const invalid = JSON.stringify({ ...JSON.parse(sidecar.toString("utf8")), signature: Buffer.alloc(64).toString("base64") });
+      writeFileSync(sig, invalid);
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path)).toEqual(before);
+      expect(readFileSync(sig, "utf8")).toBe(invalid);
+      writeFileSync(sig, sidecar);
+      renameSync(path, path + ".saved");
+      expect(verifyBlobIndexSignature(workspace).valid).toBe(false);
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(sig)).toEqual(sidecar);
+    });
+  });
+
+  it("detects an older valid index pair against the signed ledger, even when every payload still exists", () => {
+    withWorkspace(workspace => {
+      const path = indexPath(workspace);
+      const ledger = openLedger(workspace);
+      const record = (sessionId: string) => {
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: sessionId, inline: false, meta: {} });
+        ledger.sealSession(sessionId);
+      };
+      try {
+        record("first-blob");
+        const index = readFileSync(path), head = readFileSync(path + ".sig");
+        record("second-blob");
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: true });
+        writeFileSync(path, index);
+        writeFileSync(path + ".sig", head);
+        // The older pair is internally authentic. Only a separate record can reveal that it was rolled back.
+        expect(verifyBlobIndexSignature(workspace).valid).toBe(true);
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: false, errors: [expect.stringMatching(/signed index/)] });
+        expect(() => storeN(workspace, 1)).toThrow(/signed index|continuity/i);
+        expect(readFileSync(path)).toEqual(index);
+        expect(readFileSync(path + ".sig")).toEqual(head);
+        renameSync(path, path + ".before");
+        renameSync(path + ".sig", path + ".sig.before");
+        expect(verifyBlobStore(workspace).ok).toBe(false);
+        expect(() => storeN(workspace, 1)).toThrow(/signed index|continuity/i);
+        expect(existsSync(path)).toBe(false);
+        expect(existsSync(path + ".sig")).toBe(false);
+      } finally { ledger.close(); }
+    });
+  });
+
+  it("checks the canonical location even when a retention sweep cleared the live path and a legacy reference lacks a hint", () => {
+    withWorkspace(workspace => {
+      const ledger = openLedger(workspace);
+      const path = indexPath(workspace);
+      try {
+        storeN(workspace, 1);
+        const prefix = readFileSync(path), signature = readFileSync(path + ".sig");
+        const sessionId = "retained-record";
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: sessionId, inline: false, meta: {} });
+        ledger.sealSession(sessionId);
+        const event = ledger.getAllEvents().find(item => item.blob_ref)!;
+        ledger.pruneEventPayloadColumns([event.id], Date.now());
+        expect(verifyBlobStore(workspace).ok).toBe(true);
+        const withoutHint = { ...event, blob_ref: null };
+        const mock = vi.spyOn(Ledger.prototype, "getAllEvents").mockReturnValueOnce([withoutHint]);
+        try {
+          writeFileSync(path, prefix); writeFileSync(path + ".sig", signature);
+          expect(verifyBlobStore(workspace).errors.join(" ")).toMatch(/signed index/);
+          expect(verifyBlobStore(workspace).errors.join(" ")).toMatch(/signed index/);
+          expect(() => storeN(workspace, 1)).toThrow(/signed index|continuity/i);
+        } finally { mock.mockRestore(); }
+      } finally { ledger.close(); }
+    });
+  });
+
+  it("leaves ordinary .blob attachments outside AMC's managed content directory alone", () => {
+    withWorkspace(workspace => {
+      const ledger = openLedger(workspace);
+      try {
+        const sessionId = "attachment";
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: "plain",
+          payloadPath: "artifacts/report.blob", meta: {} });
+        ledger.sealSession(sessionId);
+        expect(ledger.getAllEvents().some(row => row.payload_path === "artifacts/report.blob")).toBe(true);
+        expect(verifyBlobStore(workspace)).toMatchObject({ ok: true, checkedBlobRefs: 1 });
+        storeN(workspace, 1);
+      } finally { ledger.close(); }
+    });
+  });
+
+  it("verification and publication agree that an empty line interrupts the signed history", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 2);
+      const path = indexPath(workspace);
+      const original = readFileSync(path, "utf8");
+      writeFileSync(path, original.replace("\n", "\n\n"));
+      expect(verifyBlobStore(workspace).ok).toBe(false);
+      expect(() => storeN(workspace, 1)).toThrow();
+      writeFileSync(path, original);
+      expect(verifyBlobStore(workspace).ok).toBe(true);
+      storeN(workspace, 1);
+    });
+  });
+
+  it("permits a legacy plaintext reference even if migration 5 used the filename as its blob hint", () => {
+    withWorkspace(workspace => {
+      const ledger = openLedger(workspace);
+      try {
+        const sessionId = "legacy-record";
+        ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "test", binarySha256: "fixture" });
+        ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "stdout", payload: sessionId, inline: true, meta: {} });
+        ledger.sealSession(sessionId);
+        const event = ledger.getAllEvents().find(item => item.event_type === "stdout")!;
+        const filename = event.payload_sha256 + ".txt";
+        const path = join(".amc", "blobs", filename);
+        writeFileSync(join(workspace, path), sessionId);
+        const mock = vi.spyOn(Ledger.prototype, "getAllEvents").mockReturnValueOnce([
+          { ...event, payload_inline: null, canonical_payload_inline: null, payload_path: path, canonical_payload_path: path, blob_ref: filename }
+        ]);
+        try { expect(verifyBlobStore(workspace)).toMatchObject({ ok: true, checkedBlobRefs: 1 }); }
+        finally { mock.mockRestore(); }
+      } finally { ledger.close(); }
+    });
+  });
+
+  it("refuses an earlier damaged row before extending a still authentic tail", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 18);
+      const path = indexPath(workspace), signature = readFileSync(path + ".sig");
+      const rows = readFileSync(path, "utf8").split("\n");
+      const original = JSON.parse(rows[0]!);
+      rows[0] = JSON.stringify({ ...original, payloadSha256: "0".repeat(64) });
+      const edited = rows.join("\n");
+      writeFileSync(path, edited);
+      expect(verifyBlobIndexSignature(workspace).valid).toBe(true);
+      expect(() => storeN(workspace, 1)).toThrow(/chain|continuity/i);
+      expect(readFileSync(path, "utf8")).toBe(edited);
+      expect(readFileSync(path + ".sig")).toEqual(signature);
+    });
+  });
+
+  it("binds the exact row snapshot inspected to the signed head even during a concurrent replacement", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const index = indexPath(workspace);
+      const earlier = readFileSync(index, "utf8");
+      storeN(workspace, 1);
+      const read = files.readUtf8;
+      const spy = vi.spyOn(files, "readUtf8").mockImplementation(path => path === index ? earlier : read(path));
+      try {
+        expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: false, rows: 1 });
+      } finally { spy.mockRestore(); }
+      expect(verifyBlobIndexChain(workspace)).toMatchObject({ ok: true, rows: 2 });
+    });
+  });
+
+  it("refuses to publish onto a linked index", () => {
+    withWorkspace(workspace => {
+      storeN(workspace, 1);
+      const path = indexPath(workspace);
+      const before = readFileSync(path);
+      linkSync(path, path + ".another");
+      expect(() => storeN(workspace, 1)).toThrow();
+      expect(readFileSync(path + ".another")).toEqual(before);
     });
   });
 

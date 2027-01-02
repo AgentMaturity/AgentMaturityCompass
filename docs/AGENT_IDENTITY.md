@@ -109,7 +109,8 @@ A lease issued with `delegation: { chainDigest, spiffeId }` is version 2. It car
 `spiffeId` (the SPIFFE ID the issuer verified for the leaf delegate, or null). On every verification AMC loads the chain
 by its digest from `.amc/delegation/chains/`, verifies it, and refuses the lease when the chain is missing, does not
 verify, is revoked, does not end at the lease's agent and SPIFFE ID, or ends before the lease does. Version 1 leases
-keep working.
+keep working. A lease of either version that names a user is refused once that user is not active
+([Leases issued for a user](LEASES.md#leases-issued-for-a-user)).
 
 The authorization record (P1-02) copies the chain digest and SPIFFE ID of a v2 lease into `delegation.chainDigest` and
 `delegation.spiffeId`, next to the principal it already records. The started-action receipt's intent
@@ -134,6 +135,27 @@ or verified also counts as regulated.
 1. Issue a lease per agent with `amc lease issue` and the same scopes the static token held.
 2. Send it in `x-amc-lease` (or `Authorization: Bearer`) instead of `x-amc-agent-token`.
 3. Remove the static token from the agent's environment before activating a compiled plan.
+
+## Who started a run
+
+The gateway adds `runIdentity` to the metadata of leased `llm_request` and `llm_response` records.
+The Bridge does the same for `HOOK_SESSION_EVENT` reports authenticated with a lease. The hook's account of
+what happened stays self-reported. Older records and calls without a verified lease can lack this object.
+
+| Field | What it tells you |
+| --- | --- |
+| `schema` | `amc.run-identity/v1` identifies the record format. |
+| `acting.agentId` | The agent named in the verified lease. |
+| `acting.runAs` and `acting.spiffeId` | The final delegate's execution identity and optional workload ID. Without a matching chain AMC uses the lease's agent ID and leaves the workload ID empty. |
+| `triggering` | The human at the start of the delegation chain, identified by provider and subject, or the service that started it, identified by service ID. For an older lease naming a local user, this holds that user's ID with kind `user`. |
+| `triggeringBasis` | `delegation-chain` or `lease-principal` says where the identity came from. `none-named` means the lease names no principal. `delegation-chain-unavailable` means AMC could not confirm a matching chain for this record. In both cases `triggering` is null. |
+| `credential` | The lease version, lease ID, carrier and optional chain digest. The bearer token stays out of the record. |
+
+Pairing codes and `amc lease issue` without a principal can produce leases that name no user.
+An ID records who the lease was issued for. AMC refuses a lease whose named user is not active, so a record written under
+such a lease was written while that user was active. Records from versions before this check do not show that.
+Anyone holding a bearer credential can present it. A SPIFFE ID verified at issuance identifies the workload
+at that point. A later call alone cannot establish which process sent it.
 
 ## Decision log
 
@@ -166,8 +188,11 @@ The entry follows the shape of the OpenID AuthZEN Authorization API 1.0 evaluati
 
 Subject fields come only from AMC's own records. The record's `agentSuppliedMetadata` is never read.
 
-Principal subjects are personal data. Exports that leave the operator's control should pseudonymize
-`subject.properties.principal`.
+Principal subjects are personal data. AMC keeps local user UUIDs and short `svc-` service labels in run
+identities. It substitutes a `sha256:` digest for other subjects and service IDs, including email addresses.
+Use opaque technical names for agents, providers and workloads. A digest can still identify a person.
+Pseudonymize `subject.properties.principal` and `runIdentity.triggering.subject` in copies that leave the
+operator's control. Keep the original signed records intact for verification.
 
 ## Integration notes
 
@@ -203,3 +228,25 @@ No new dependency was added.
 NYDFS Part 500 (agents and their credentials in the asset inventory) and HIPAA §164.312 (unique identity and audit
 controls) are candidate mappings for this evidence. They wait for expert review and are not claimed here. AMC output
 is evidence of conformity, never proof of compliance.
+
+## Check a saved run
+
+The current checker accepts `amc.signed-run/v2`. Early `v1` preview files lack the run controls required for verification. If you see `UNSUPPORTED_RUN_SUMMARY`, return to the original signed session and use **Save evidence** again or repeat the export below with a new filename. Keep the new code separately. Without the original session, this checker cannot verify an early file. Renaming or editing it cannot add the missing evidence.
+
+Use **Save evidence** on a checked [guided task](A4_FORGE.md#try-one-task-before-asking-for-approval). The Studio owner can save the signed summary of a completed example even after the draft changes. Keep the check code somewhere you trust. A recipient needs a trusted copy of the offline checker and an independent copy of the code. The checker uses Web Crypto with Ed25519 and sends no requests. Keep the file in its original format.
+
+For native sessions, `amc session show SESSION_ID` displays the recorded agent, requested models and available trigger. This is an unchecked history read. To make a signed summary, use a signed SQLite workspace, the monitor fingerprint you recorded at setup and a new filename.
+
+```sh
+amc session export SESSION_ID --manifest --out run.json --expect-monitor MONITOR_SHA256
+amc session verify-export run.json --run-code AMC1-CODE_FROM_EXPORT --json
+```
+
+The second command works outside the workspace. The code binds the exact signed payload to an artifact signing key. A file and code from the same untrusted source could both be replaced. The checker verifies the signature and match. It cannot inspect the full ledger, a later key revocation, missing runs, external actions or provider internals. Use the CLI with your trust policy to account for known distrust. Use `--portable` when you need the underlying trace and receipts.
+
+### What the record means
+
+- The issuer checks the ledger against a trusted monitor and verifies the session seal before signing. The saved record identifies that monitor, the session root and the last sealed event. An operator controlling signing keys can make new claims. Keep independent copies and protect the keys.
+- A verified lease can name the triggering user or service separately from the agent. A delegated lease needs a matching chain. A signed Studio task can identify its signed-in user when saved through Studio. When a delegate acts under a distinct name the record adds a delegate fingerprint. The exported trigger is a stable, pseudonymous fingerprint within that monitor. It is linkable across runs. Missing identity stays unknown. Hook reports remain self-reported.
+- The record distinguishes the requested model and parameters from what you can verify about the service. AMC includes hashes of the recorded prompt, settings, tool offers, policy and replies. Each request lists the tools offered to the model at that step. The separate harness list describes the initial composition. A missing request list means the schema bytes were unavailable. An empty list means the request offered no tools. Neither list proves invocation. Each turn records how it ended. Guided downloads require a completed reply. Missing or unreadable settings give no assurance. A server pin describes a configuration at the time of recording.
+- The file contains technical identifiers and hashes. Predictable inputs may be guessable from their hashes. Treat the file as sensitive. It does not contain the full transcript. The signer's claim about the record does not prove accuracy, safety, compliance, consent or independent review.

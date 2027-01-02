@@ -230,13 +230,15 @@ describe("P08 prompt-scoped cancellation and admission (unexecuted)", () => {
     expect(h.frames.filter(frame => frame.method === "session/update")).toEqual([]);
   });
 
-  test("workspace aliases resolve to the process root, but additional roots and client MCP commands remain refused", async () => {
+  test("workspace aliases resolve to the process root, additional roots remain refused, and servers of the client are left out", async () => {
     const h = harness(); await h.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
     const alias = join(h.workspace, "alias"); symlinkSync(h.workspace, alias, "dir");
     expect((await h.call("session/new", { cwd: alias, mcpServers: [] })).result).toMatchObject({ sessionId: expect.any(String) });
     expect((await h.call("session/new", { cwd: h.workspace, additionalDirectories: [h.workspace], mcpServers: [] })).error).toMatchObject({ code: -32602 });
-    expect((await h.call("session/new", { cwd: h.workspace, mcpServers: [{ name: "unreviewed", command: "never-run", args: [], env: [] }] })).error).toMatchObject({ code: -32602 });
-    expect(h.sessionFactory).toHaveBeenCalledTimes(1);
+    expect((await h.call("session/new", { cwd: h.workspace, mcpServers: [{ name: "unreviewed", command: "never-run", args: [], env: [] }] })).result)
+      .toMatchObject({ sessionId: expect.any(String), _meta: { "dev.agentmaturity.amc": { serversLeftOut: ["unreviewed"] } } });
+    expect(h.sessionFactory).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(h.sessionFactory.mock.calls)).not.toContain("never-run");
   });
 
   test("release reserves its idle slot before async validation and a failed release cannot be reused", async () => {

@@ -2,7 +2,7 @@
 "agent-maturity-compass": major
 ---
 
-Security: close five G0 follow-ups that left fail-open paths (P0-55).
+Check the trust settings before using a passport or an evidence report.
 
 - `POST /api/v1/passport/trust-token/verify` no longer checks a token's HMAC. It refuses a body that carries `secret` (or any pin or allow flag) with 400, and answers `status: "not_evaluated"`, `valid: false`, the token's `tokenSha256` and the reason, with the route's claim label: a trust token is an HMAC under a shared secret and names no signer the server operator's trust list can admit.
 - `POST /api/v1/score/trust/verify-claim` no longer checks an agent identity claim's HMAC or grants trust. It refuses a body that carries `sharedSecret` (or any pin or allow flag) with 400, and answers `status: "not_evaluated"`, `trusted: false`, `trustLevel: "untrusted"`, `grantedScopes: []`, the claim's `claimSha256` and the reason: like a trust token, a claim is an HMAC under a shared secret and names no signer the server operator's trust list can admit. It used to check the claim under a body secret, else `AMC_TRUST_SECRET`, else the well-known `amc-trust-default`, so anyone could forge a claim it reported as `full` trust. `POST /api/v1/score/trust/create-claim` no longer signs under `amc-trust-default`: without a body `sharedSecret` or the server's `AMC_TRUST_SECRET` it answers 400.

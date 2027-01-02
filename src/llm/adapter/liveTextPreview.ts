@@ -1,7 +1,7 @@
 import { createHash, type Hash } from "node:crypto";
 import type { StreamChunk } from "../streamChunk.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { LIVE_TEXT_FLUSH_BYTES, LIVE_TEXT_FLUSH_MS, liveTextCommittedMeta, liveTextMismatchMeta, liveTextSettledMeta, type LiveTextBlockCommit,
+import { liveTextCommittedMeta, liveTextMismatchMeta, liveTextPauseMs, liveTextSettledMeta, type LiveTextBlockCommit,
   type LiveTextVerdict } from "../../session/liveTextCommitRule.js";
 import type { RecordedSettlement } from "./streamRecorder.js";
 
@@ -9,7 +9,11 @@ export type LiveTextPreviewEvent = {
   readonly sessionId: string;
   readonly headerEventId: string;
   readonly trust: "provisional";
-} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "end"; readonly truncated: boolean; readonly mismatch?: true });
+} & ({ readonly kind: "text"; readonly text: string }
+  /** The AI began to think. Only for the terminal chat, and never with a word of what it thinks: that comes from the record. */
+  | { readonly kind: "thinking" }
+  /** `failed`: the request failed or was stopped, so another request's text may take the place of this text. */
+  | { readonly kind: "end"; readonly truncated: boolean; readonly mismatch?: true; readonly failed?: true });
 
 /**
  * Chat sets LIVE_FRAME_ENV=1 on its turn child, which then starts the live reply's header and end lines with LIVE_FRAME.
@@ -31,40 +35,50 @@ export class LiveTextPreview {
   private stopped = false;
   private truncated = false;
   private mismatch = false;
+  private failed = false;
   private readonly secret: string;
   private readonly ordinals = new Map<number, number>();
   private readonly digests = new Map<number, BlockDigest>();
   private readonly dirty = new Set<number>();
   private readonly committed = new Map<number, LiveTextBlockCommit>();
-  private pending: string[] = [];
-  private pendingBytes = 0;
-  private lastFlushAt: number | null = null;
+  private timer?: ReturnType<typeof setTimeout>;
+  private pending = "";
+  private nextFlushAt = -Infinity;
   constructor(private readonly input: { sessionId: string; headerEventId: string; secret: string | null;
     notify?: (event: LiveTextPreviewEvent) => void;
-    /** Appends one signed audit row with this meta to the session; throws when it cannot. */
-    record: (meta: Record<string, unknown>) => void; now: () => number }) {
+    /** Appends one signed audit row with this meta to the session and says its number there; throws when it cannot. */
+    record: (meta: Record<string, unknown>) => { readonly seq: number }; now: () => number }) {
     this.secret = this.clean(input.secret ?? "");
   }
 
   push(chunk: StreamChunk): void {
     if (this.stopped || !this.input.notify) return;
-    if (chunk.type === "block-start") { this.ordinals.set(chunk.index, this.ordinals.size); return; }
+    if (chunk.type === "block-start") {
+      this.ordinals.set(chunk.index, this.ordinals.size);
+      if (chunk.blockKind === "thinking" && process.env[LIVE_FRAME_ENV] === "1") this.notify({ kind: "thinking" });
+      return;
+    }
     if (chunk.type === "text-delta" && !this.truncated) {
       const ordinal = this.ordinals.get(chunk.index);
       if (ordinal === undefined) return;
+      if (chunk.text === "") return; // nothing to sign, and it must not use up the first flush
       this.digest(ordinal, chunk.text);
-      this.pending.push(chunk.text);
-      this.pendingBytes += Buffer.byteLength(chunk.text);
+      this.pending += chunk.text;
     }
     const closes = chunk.type === "finish" || (chunk.type === "block-end" && chunk.block.kind === "text");
     if (chunk.type !== "text-delta" && !closes) return;
     const now = this.input.now();
-    if (closes || this.lastFlushAt === null || this.pendingBytes >= LIVE_TEXT_FLUSH_BYTES
-      || now - this.lastFlushAt >= LIVE_TEXT_FLUSH_MS) this.flush(now);
+    if (closes || now >= this.nextFlushAt) this.flush(now);
+    else if (this.pending) {
+      if (this.timer) this.timer.refresh();
+      else this.timer = setTimeout(() => this.flush(this.input.now()), 400);
+    }
   }
 
   /** Close the commitments against what the stream recorder wrote. No row when nothing was committed. */
   settled(settlement: RecordedSettlement): void {
+    clearTimeout(this.timer);
+    this.failed = settlement.failed;
     if (this.committed.size === 0) return;
     const blocks = [...this.committed.values()].map(commit => {
       const assembled = settlement.assembly.blocks.find(block => block.ordinal === commit.ordinal);
@@ -104,46 +118,54 @@ export class LiveTextPreview {
     this.dirty.add(ordinal);
   }
 
-  /** Write the commitment, then release the text it covers. A refused write releases nothing more. */
+  /** Write the commitment, then release the text it covers in one piece. A refused write releases nothing more. */
   private flush(now: number): void {
-    if (this.pending.length === 0) return;
-    this.lastFlushAt = now;
+    clearTimeout(this.timer); this.timer = undefined;
+    if (this.pending === "") return;
     const blocks = [...this.dirty].map(ordinal => {
       const state = this.digests.get(ordinal)!;
       return { ordinal, bytes: state.bytes, sha256: state.hash.copy().digest("hex") };
     });
-    const texts = this.pending;
-    this.pending = []; this.pendingBytes = 0; this.dirty.clear();
-    try { this.input.record(liveTextCommittedMeta(this.input.headerEventId, blocks)); }
+    const text = this.pending;
+    this.pending = ""; this.dirty.clear();
+    try { this.nextFlushAt = now + liveTextPauseMs(this.input.record(liveTextCommittedMeta(this.input.headerEventId, blocks)).seq); }
     catch { this.truncated = true; return; }
     for (const block of blocks) this.committed.set(block.ordinal, block);
-    for (const text of texts) this.release(text);
+    this.release(text);
   }
 
   private release(text: string): void {
     if (this.truncated) return;
-    // Retain a possible credential suffix across chunk and block boundaries.
+    // Hold back an ending that may still become the credential, across chunk and block boundaries.
     // Reasoning, arguments and tool payloads never enter the presentation channel.
     // Scrub the displayed representation, so removing a control character
     // cannot join two apparently harmless fragments into a credential.
     this.buffer += this.clean(text);
     const secret = this.secret;
     if (secret) this.buffer = this.buffer.split(secret).join("<redacted>".includes(secret) ? "" : "<redacted>");
-    const keep = secret ? secret.length - 1 : 0;
-    let safeLength = Math.max(0, this.buffer.length - keep);
+    let safeLength = this.buffer.length - this.unfinishedSecret();
     if (safeLength > 0 && /[\uD800-\uDBFF]/.test(this.buffer[safeLength - 1]!)) safeLength--;
     this.emit(this.buffer.slice(0, safeLength));
     this.buffer = this.buffer.slice(safeLength);
   }
 
+  /** The length of the longest ending of the buffer that begins the credential; 0 when none does. */
+  private unfinishedSecret(): number {
+    let length = Math.max(0, Math.min(this.secret.length - 1, this.buffer.length));
+    while (length > 0 && !this.buffer.endsWith(this.secret.slice(0, length))) length -= 1;
+    return length;
+  }
+
   finish(): void {
     if (this.stopped) return;
     // Text received after the last flush has no commitment, so it is not shown; the end line then says truncated.
-    const uncommitted = this.pending.length > 0;
-    this.pending = [];
+    clearTimeout(this.timer);
+    const uncommitted = this.pending !== "";
+    this.pending = "";
     if (this.secret) this.buffer = this.buffer.split(this.secret).join("<redacted>".includes(this.secret) ? "" : "<redacted>");
     this.emit(this.buffer); this.buffer = ""; this.stopped = true;
-    this.notify({ kind: "end", truncated: this.truncated || uncommitted, ...(this.mismatch ? { mismatch: true as const } : {}) });
+    this.notify({ kind: "end", truncated: this.truncated || uncommitted, ...(this.mismatch ? { mismatch: true as const } : {}),
+      ...(this.failed ? { failed: true as const } : {}) });
   }
 
   private emit(text: string): void {
@@ -162,7 +184,7 @@ export class LiveTextPreview {
 
   private clean(text: string): string { return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ""); }
 
-  private notify(event: { kind: "text"; text: string } | { kind: "end"; truncated: boolean; mismatch?: true }): void {
+  private notify(event: { kind: "text"; text: string } | { kind: "thinking" } | { kind: "end"; truncated: boolean; mismatch?: true; failed?: true }): void {
     try { this.input.notify?.({ ...event, sessionId: this.input.sessionId, headerEventId: this.input.headerEventId, trust: "provisional" }); }
     catch { /* A failed presentation sink cannot change execution or its signed outcome. */ }
   }

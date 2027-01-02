@@ -44,6 +44,18 @@
  */
 export const MAX_WIRE_LINE_BYTES = 262_144;
 
+/**
+ * The longest record between Studio and the program of a chat, which Studio starts itself. A message there may carry
+ * pictures as base64. Every other door keeps {@link MAX_WIRE_LINE_BYTES}.
+ */
+export const MAX_CHAT_LINE_BYTES = 12_582_912;
+
+/** What a runtime says about its own input (`limits.inputFrameBytes`), kept between the two numbers above. */
+export function inputFrameBytes(limits: unknown): number {
+  const said = limits !== null && typeof limits === "object" ? (limits as { inputFrameBytes?: unknown }).inputFrameBytes : undefined;
+  return typeof said === "number" && Number.isSafeInteger(said) ? Math.min(Math.max(said, MAX_WIRE_LINE_BYTES), MAX_CHAT_LINE_BYTES) : MAX_WIRE_LINE_BYTES;
+}
+
 /** One complete record, as it arrived. Bytes, so a digest can commit to them. */
 export interface WireLine {
   /** A copy. Safe to hold, digest, and outlive the chunk it came from. */
@@ -108,6 +120,8 @@ export class NdjsonFramer {
   private ordinal = 0;
   private poisoned: WireRefusal | null = null;
 
+  constructor(private readonly maxLineBytes = MAX_WIRE_LINE_BYTES) {}
+
   /**
    * Feed bytes, take whatever complete records they completed.
    *
@@ -129,7 +143,7 @@ export class NdjsonFramer {
       // -- so it is refused now rather than after a peer has been allowed to
       // buffer without bound. The ordinal is the record being read, not the last
       // one that finished, which would blame a record that was already accepted.
-      return this.pendingLength > MAX_WIRE_LINE_BYTES
+      return this.pendingLength > this.maxLineBytes
         ? { lines: [], refusal: this.poison(this.ordinal + 1, this.pendingLength) }
         : { lines: [], refusal: null };
     }
@@ -151,7 +165,7 @@ export class NdjsonFramer {
         ? raw.subarray(0, raw.length - 1)
         : raw;
 
-      if (body.length > MAX_WIRE_LINE_BYTES) {
+      if (body.length > this.maxLineBytes) {
         this.retain(pending);
         return { lines, refusal: this.poison(this.ordinal, body.length) };
       }
@@ -162,7 +176,7 @@ export class NdjsonFramer {
     }
 
     this.retain(pending);
-    if (this.pendingLength > MAX_WIRE_LINE_BYTES) {
+    if (this.pendingLength > this.maxLineBytes) {
       return { lines, refusal: this.poison(this.ordinal + 1, this.pendingLength) };
     }
     return { lines, refusal: null };
@@ -184,7 +198,7 @@ export class NdjsonFramer {
     this.retain(Buffer.alloc(0));
     this.poisoned = {
       code: "line-too-long",
-      reason: `record ${ordinal} is ${size} bytes, over the ${MAX_WIRE_LINE_BYTES}-byte limit`,
+      reason: `record ${ordinal} is ${size} bytes, over the ${this.maxLineBytes}-byte limit`,
       ordinal
     };
     return this.poisoned;

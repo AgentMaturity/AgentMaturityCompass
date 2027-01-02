@@ -17,7 +17,7 @@ function localCard(params, title, body) {
   if (typeof params.card === "function") {
     return params.card(title, body);
   }
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
+  return `<section class="card"><h2>${esc(title)}</h2>${body}</section>`;
 }
 
 function badge(value, bad = false) {
@@ -154,18 +154,18 @@ function renderDrilldown(params, data) {
         <p><strong>Row:</strong> <code>${esc(data.rowHash || "missing")}</code></p>
       </div>
       <div>
-        <h4>Source artifact links</h4>
+        <h3 class="tool-subhead">Source artifact links</h3>
         ${linkList(data.sourceArtifacts)}
       </div>
     </div>
     ${data.repairHint ? `<p><strong>Repair hint:</strong> ${esc(data.repairHint)}</p>` : ""}
-    ${(data.missingGateReasons || []).length ? `<h4>Missing gates</h4><ul>${data.missingGateReasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
+    ${(data.missingGateReasons || []).length ? `<h3 class="tool-subhead">Missing gates</h3><ul>${data.missingGateReasons.map((reason) => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}
   `;
 
   const evidence = `
-    <h4>Accepted signed evidence preview</h4>
+    <h3 class="tool-subhead">Accepted signed evidence preview</h3>
     <table><thead><tr><th>Evidence</th><th>Event hash</th><th>Writer sig</th><th>Type</th><th>Trust tier</th><th>Reason</th></tr></thead><tbody>${evidenceRows(data.evidencePreview?.accepted, "accepted")}</tbody></table>
-    <h4>Rejected evidence preview</h4>
+    <h3 class="tool-subhead">Rejected evidence preview</h3>
     <table><thead><tr><th>Evidence</th><th>Event hash</th><th>Writer sig</th><th>Type</th><th>Trust tier</th><th>Reason</th></tr></thead><tbody>${evidenceRows(data.evidencePreview?.rejected, "rejected")}</tbody></table>
   `;
 
@@ -217,9 +217,7 @@ export async function renderEvidenceDrilldownPage(params) {
 
   if (!runId || !questionId) {
     params.root.innerHTML = localCard(params, "Evidence Drilldown", `
-      <p class="muted">Select a Score finding to open its evidence drilldown.</p>
-      <p>Required query parameters: <code>run</code> and <code>question</code>. Optional: <code>agent</code>.</p>
-      <p>This empty state is intentional; no signed evidence is trusted until a run/question route is provided.</p>
+      <p><a href="./evidence">Choose a run on Records</a>, then open a score finding to see the evidence for that question.</p>
     `);
     return;
   }

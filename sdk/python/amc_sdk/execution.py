@@ -12,7 +12,7 @@ import json
 import re
 import subprocess
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 EXECUTION_API_VERSION = 1
 EXECUTION_VERBS = ("start", "stream", "approve", "cancel", "resume", "fork", "dispose", "verify")
@@ -66,27 +66,28 @@ def parse_execution_status(value: Any) -> Optional[ExecutionStatus]:
     return ExecutionStatus(session_id, {phase: phases[phase] for phase in EXECUTION_PHASES}, tuple(states), tuple(rechecks))
 
 
-def run_cli(command: list[str], args: list[str], *, cwd: str, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess[str]:
-    """The same executable the agent was launched with, without a shell."""
+def run_cli(command: list[str], args: list[str], *, cwd: str, env: dict[str, str], timeout: float, text: Optional[str] = None) -> subprocess.CompletedProcess[str]:
+    """The same executable the agent was launched with, without a shell. ``text`` goes to its input."""
     from .client import AmcProtocolError  # deferred: client imports this module
     try:
-        return subprocess.run([*command, *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
+        return subprocess.run([*command, *args], cwd=cwd, env=env, input=text, capture_output=True, encoding="utf-8", timeout=timeout, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise AmcProtocolError("could not run the selected AMC executable") from error
 
 
 def approval_args(approval_request_id: str, agent_id: str, *, reason: str, username: str, roles: list[str],
-                  user_id: Optional[str], mode: str, session_token_file: Optional[str], expect_request_digest: Optional[str]) -> list[str]:
-    """`amc approvals approve` arguments, with every value bound as --flag=value so none can be read as a flag."""
+                  user_id: Optional[str], mode: str, session_token_file: Optional[str], expect_request_digest: Optional[str],
+                  decision: Literal["approve", "deny"] = "approve") -> list[str]:
+    """`amc approvals approve` or `deny` arguments, with every value bound as --flag=value so none can be read as a flag."""
     def text(value: Any) -> bool:
         return isinstance(value, str) and bool(value.strip()) and "\0" not in value
     if (not isinstance(approval_request_id, str) or _APPROVAL_ID.fullmatch(approval_request_id) is None
             or not text(reason) or not text(username) or not isinstance(roles, list) or not roles
             or any(not isinstance(role, str) or _ROLE.fullmatch(role) is None for role in roles)
             or any(value is not None and not text(value) for value in (user_id, session_token_file, expect_request_digest))
-            or mode not in ("execute", "simulate")):
+            or (decision == "approve" and mode not in ("execute", "simulate"))):
         raise ValueError("an approval needs a request ID, a reason, the reviewer's username and roles, and execute or simulate")
-    args = ["approvals", "approve", approval_request_id, f"--agent={agent_id}", f"--mode={mode}", f"--reason={reason}",
+    args = ["approvals", decision, approval_request_id, f"--agent={agent_id}", *([f"--mode={mode}"] if decision == "approve" else []), f"--reason={reason}",
             f"--username={username}", f"--roles={','.join(roles)}"]
     for flag, value in (("--user-id", user_id), ("--session-token-file", session_token_file), ("--expect-request-digest", expect_request_digest)):
         if value is not None:

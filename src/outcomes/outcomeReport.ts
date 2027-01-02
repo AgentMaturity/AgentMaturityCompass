@@ -1,7 +1,10 @@
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { randomUUID } from "node:crypto";
+import { writeFileAtomicSync } from "../tools/builtin/atomicWrite.js";
 import { assertLedgerCleanForIssuance } from "../ledger/issuanceVerification.js";
 import { lstatSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { OutcomeCategory, OutcomeReport } from "../types.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { openLedger } from "../ledger/ledger.js";
@@ -12,6 +15,7 @@ import { sha256Hex } from "../utils/hash.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
+import { reportedInputs, observedWork, renderWork, reportText } from "./observedWork.js";
 import { computeMetric, outcomeTrustTier, scoreCategory, type ComputedMetric } from "./outcomeScoring.js";
 import { loadOutcomeContract, outcomeContractPath, verifyOutcomeContractSignature } from "./outcomeContractEngine.js";
 
@@ -27,7 +31,7 @@ import { captureOrgFiles, assertOrgPairsCurrent } from "../org/preparedOrgPairs.
 import { appendTransparencyEntryAttemptAsync, captureWorkspaceLogAuthority } from "../transparency/asyncWorkspaceAppend.js";
 import { captureTransparencyAppendPublication, type TransparencyState } from "../transparency/workspacePublication.js";
 import { TransparencyMerkleLagError } from "../transparency/merkleIndexState.js";
-import { physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
+import { childPath, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
 import { trustConfigPath, trustConfigSigPath } from "../trust/trustConfig.js";
 import { highWaterPath } from "../keys/highWater.js";
 
@@ -55,22 +59,7 @@ function parseAuditType(metaJson: string): string {
   return "";
 }
 
-function parseUsageTokens(metaJson: string): number {
-  try {
-    const parsed = JSON.parse(metaJson) as Record<string, unknown>;
-    const usage = parsed.usage;
-    if (!usage || typeof usage !== "object") {
-      return 0;
-    }
-    const row = usage as Record<string, unknown>;
-    const candidates = [row.total_tokens, row.totalTokens, row.input_tokens, row.inputTokens, row.output_tokens, row.outputTokens]
-      .map((value) => (typeof value === "number" && Number.isFinite(value) ? value : 0));
-    const sum = candidates.reduce((acc, value) => acc + value, 0);
-    return Number(sum.toFixed(6));
-  } catch {
-    return 0;
-  }
-}
+
 
 function listOutcomeReportFiles(dir: string): string[] {
   if (!pathExists(dir)) {
@@ -104,16 +93,16 @@ function baselineMetricValue(previous: OutcomeReport | null, metricId: string): 
 
 function metricToMarkdown(metric: OutcomeReport["metrics"][number]): string {
   const coverage = `obs=${metric.trustCoverage.observed.toFixed(2)} att=${metric.trustCoverage.attested.toFixed(2)} self=${metric.trustCoverage.selfReported.toFixed(2)}`;
-  const reasons = metric.reasons.length > 0 ? metric.reasons.map((reason) => `  - ${reason}`).join("\n") : "  - none";
-  const checklist = metric.checklist.length > 0 ? metric.checklist.map((item) => `  - ${item}`).join("\n") : "  - none";
+  const reasons = metric.reasons.length > 0 ? metric.reasons.map((reason) => `  - ${reportText(reason)}`).join("\n") : "  - none";
+  const checklist = metric.checklist.length > 0 ? metric.checklist.map((item) => `  - ${reportText(item)}`).join("\n") : "  - none";
   return [
-    `### ${metric.metricId}`,
+    `### ${reportText(metric.metricId)}`,
     `- Category: ${metric.category}`,
     `- Status: ${metric.status}`,
-    `- Value: ${String(metric.measuredValue)}`,
+    `- Value: ${String(metric.measuredValue)}${metric.trustCoverage.selfReported > 0 ? " (includes self-reported data)" : ""}`,
     `- Sample size: ${metric.sampleSize}`,
     `- Trust coverage: ${coverage}`,
-    `- Evidence refs: ${metric.evidenceRefs.join(", ") || "none"}`,
+    `- Evidence refs: ${metric.evidenceRefs.map(reportText).join(", ") || "none"}`,
     `- Why:`,
     reasons,
     `- What would make this SATISFIED?`,
@@ -124,15 +113,16 @@ function metricToMarkdown(metric: OutcomeReport["metrics"][number]): string {
 
 export function renderOutcomeReportMarkdown(report: OutcomeReport): string {
   return [
-    `# Outcome Report (${report.agentId})`,
+    `# Outcome Report (${reportText(report.agentId)})`,
     "",
     `- Report ID: ${report.reportId}`,
     `- Window: ${new Date(report.windowStartTs).toISOString()} .. ${new Date(report.windowEndTs).toISOString()}`,
-    `- Contract: ${report.contractId ?? "none"} (${report.contractSignatureValid ? "signed" : "UNTRUSTED CONFIG"})`,
+    `- Contract: ${reportText(report.contractId ?? "none")} (${report.contractSignatureValid ? "signed" : "UNTRUSTED CONFIG"})`,
     `- ValueScore: ${report.valueScore.toFixed(2)}`,
     `- EconomicSignificanceIndex: ${report.economicSignificanceIndex.toFixed(2)}`,
     `- ValueRegressionRisk: ${report.valueRegressionRisk.toFixed(2)}`,
     "",
+    ...renderWork(report),
     "## Category Scores",
     ...Object.entries(report.categoryScores).map(([name, score]) => `- ${name}: ${Number(score).toFixed(2)}`),
     "",
@@ -153,11 +143,13 @@ function reportEvidenceStoreIdentity(workspace: string): string | null {
 function readReportEvidence(workspace: string, agentId: string, start: number, end: number, readonly = false) {
   const storeIdentity = readonly ? reportEvidenceStoreIdentity(workspace) : null;
   // The old writer initialized an empty store here. The async observation keeps that result without creating it.
-  if (readonly && storeIdentity === null) return { outcomeEvents: [], evidence: [], storeIdentity };
+  if (readonly && storeIdentity === null) return { outcomeEvents: [], evidence: [], storeIdentity, work: undefined };
   const ledger = openLedger(workspace, { readonly });
   let failed = false, failure: unknown;
   try {
-    const data = { outcomeEvents: ledger.getOutcomeEventsBetween(start, end, agentId), evidence: ledger.getEventsBetween(start, end), storeIdentity };
+    const evidence = ledger.getEventsBetween(start, end);
+    const data = { outcomeEvents: ledger.getOutcomeEventsBetween(start, end, agentId), evidence, storeIdentity,
+      work: observedWork(ledger, agentId, evidence) };
     if (readonly && reportEvidenceStoreIdentity(workspace) !== storeIdentity) throw new Error("Outcome report evidence store changed while being read");
     return data;
   } catch (cause) { failed = true; failure = cause; throw cause; }
@@ -216,11 +208,11 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
   let llmTokens = 0;
   let blockedAudits: string[] = [];
   {
-    const evidence = data.evidence;
+    const evidence = data.evidence.map(row => evidenceForSessionVerification(input.workspace, row, snapshot));
     const scopedEvidence = evidence.filter((event) => {
       try {
         const meta = JSON.parse(event.meta_json) as Record<string, unknown>;
-        return (meta.agentId ?? "default") === agentId;
+        return (meta.agentId ?? "default") === agentId && !isBridgeReceipt(event, meta);
       } catch {
         return false;
       }
@@ -232,7 +224,7 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
         .filter((auditType) => auditType.length > 0);
       llmTokens = scopedEvidence
         .filter((event) => event.event_type === "llm_response")
-        .reduce((sum, event) => sum + parseUsageTokens(event.meta_json), 0);
+        .reduce((sum, event) => sum + measuredUsage(JSON.parse(event.meta_json).usage, false).tokens, 0);
     }
 
     if (outcomeEvents.length === 0) {
@@ -327,16 +319,19 @@ function prepareOutcomeReport(input: RunOutcomeReportInput, snapshot = false) {
     valueRegressionRisk,
     observedCoverageRatio,
     metrics,
+    reportedInputs: reportedInputs(outcomeEvents),
+    ...(data.work ? { observedWork: data.work } : {}),
     nonClaims: [
       "This is not legal advice.",
-      "Value signals are deterministic and evidence-backed only.",
+      "A signed contract confirms its origin. Value scores can include self-reported figures.",
       "This report cannot infer value controls that are not evidenced."
     ]
   } satisfies Omit<OutcomeReport, "reportJsonSha256" | "reportSealSig">;
 
   const outDir = reportsDir(input.workspace, agentId);
-  const jsonPath = input.outFile ? join(input.workspace, input.outFile) : join(outDir, `${reportId}.json`);
-  const mdPath = jsonPath.endsWith(".json") ? jsonPath.slice(0, -5) + ".md" : `${jsonPath}.md`;
+  const target = input.outFile ? resolve(input.workspace, input.outFile) : join(outDir, `${reportId}.json`);
+  const jsonPath = /\.md$/iu.test(target) ? target.slice(0, -3) + ".json" : target;
+  const mdPath = /\.md$/iu.test(target) ? target : target.replace(/(?:\.json)?$/iu, ".md");
   if (snapshot && canonicalize(reportFileInputs(input.workspace, agentId)) !== canonicalize(files)) {
     throw new Error("Outcome report inputs changed while calculation was prepared");
   }
@@ -435,7 +430,7 @@ function assertReportOutputsSafe(outputs: ReturnType<typeof captureOrgFiles>, ph
 }
 
 /** Awaitable artifact-purpose producer. Raw report bytes remain; successful logging precedes best-effort notification. */
-export async function runOutcomeReportAsync(params: RunOutcomeReportInput, options: { beforePublish?: () => void } = {}): Promise<ReturnType<typeof runOutcomeReport>> {
+export async function runOutcomeReportAsync(params: RunOutcomeReportInput, options: { beforePublish?: () => void; newFilesOnly?: boolean } = {}): Promise<ReturnType<typeof runOutcomeReport>> {
   const input = { workspace: params.workspace, agentId: params.agentId, window: params.window, outFile: params.outFile }, beforePublish = options.beforePublish;
   const actor = () => { beforePublish?.(); if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize outcome report signing"); };
   actor();
@@ -445,6 +440,9 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
   const prepared = prepareOutcomeReport(input, true); assertLedgerCleanForIssuance(input.workspace, "An outcome report");
   const locked = <T>(operation: () => T): T => withControlFileLock({ root: dirname(prepared.jsonPath), name: "outcome-report", operation });
   let expectedOutputs = captureOrgFiles([prepared.jsonPath, prepared.mdPath]);
+  const newFilesOnly = options.newFilesOnly === true;
+  if (newFilesOnly && expectedOutputs.members.some(file => file.identity !== null))
+    throw new Error("An output file already exists. Choose a new name for the JSON and Markdown report.");
   const physical = expectedOutputs.members.map(row => physicalPathWithMissingSuffix(row.path));
   const protectedPaths = reportProtectionPaths(input.workspace, prepared, originalLog);
   const stable = () => {
@@ -480,7 +478,9 @@ export async function runOutcomeReportAsync(params: RunOutcomeReportInput, optio
         // Old scoring/latest-selector state ends before the first own output can intentionally replace it.
         if (publishedFiles.length === 0) beforeSign();
         signedCurrent(); attemptedFile = row.path;
-        writeFileAtomic(row.path, row.bytes, 0o644); returnedFiles.push(row.path);
+        if (newFilesOnly) writeFileAtomicSync(row.path, row.bytes, { createOnly: true, mode: 0o644, beforeCommit: signedCurrent });
+        else writeFileAtomic(row.path, row.bytes, 0o644);
+        returnedFiles.push(row.path);
         const acknowledged = captureOrgFiles([row.path]).members[0]!;
         if (acknowledged.bytes === null || !acknowledged.bytes.equals(row.bytes) || acknowledged.mode !== 0o644)
           throw new Error("Outcome report returned file differs from exact prepared bytes or mode");
@@ -518,7 +518,7 @@ export function loadOutcomeReport(workspace: string, agentId: string, reportId: 
   const file =
     reportId === "latest"
       ? files[files.length - 1]!
-      : join(dir, reportId.endsWith(".json") ? reportId : `${reportId}.json`);
+      : childPath(dir, "the outcome reports folder", reportId.endsWith(".json") ? reportId : `${reportId}.json`);
   if (!pathExists(file)) {
     throw new Error(`Outcome report not found: ${file}`);
   }

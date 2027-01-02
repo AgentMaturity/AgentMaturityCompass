@@ -1,3 +1,4 @@
+import { amcVersion } from "../src/version.js";
 import { describe, expect, test } from "vitest";
 import {
   generateScaffold,
@@ -40,7 +41,7 @@ describe("scaffold generation", () => {
     const s = generateScaffold("express");
     expect(s.framework).toBe("express");
     expect(s.language).toBe("typescript");
-    expect(s.files.length).toBe(2); // middleware + lease middleware
+    expect(s.files.length).toBe(2); // middleware + its reporter
     expect(s.files[0]!.path).toContain(".ts");
   });
 
@@ -67,7 +68,29 @@ describe("scaffold generation", () => {
   test("llamaindex scaffold has callback handler", () => {
     const s = generateScaffold("llamaindex");
     expect(s.framework).toBe("llamaindex");
-    expect(s.files[0]!.content).toContain("LlamaDebugHandler");
+    expect(s.files[0]!.content).toContain("class AMCLlamaIndexHandler(BaseCallbackHandler)");
+    expect(s.files[0]!.content).not.toContain("LlamaDebugHandler");
+  });
+
+  test("generated reporters use the child's own lease and omit private inputs", () => {
+    for (const framework of ["express", "flask", "fastapi", "langchain", "llamaindex"] as const) {
+      const code = generateScaffold(framework).files.map(file => file.content).join("\n");
+      expect(code).toContain("AMC_LEASE");
+      expect(code).toContain("AMC_BRIDGE_URL");
+      expect(code).toContain("x-amc-lease");
+      expect(code).toContain("/bridge/telemetry");
+      expect(code).toContain("could not confirm");
+      expect(code).not.toMatch(/req(?:uest)?\.(?:headers|path|url)|AMC_TOKEN|3212|localhost:|print\(.*response\.text/);
+    }
+  });
+
+  test("a scaffold for one agent never runs as another", () => {
+    for (const framework of ["express", "flask", "langchain", "fastapi", "llamaindex"] as const) {
+      const instructions = generateScaffold(framework, "finance-desk").instructions.join("\n");
+      expect(instructions).toContain("--agent finance-desk");
+      expect(instructions).not.toContain("--agent default");
+    }
+    expect(() => generateScaffold("express", "agent name")).toThrow();
   });
 
   test("generic-http scaffold is generic language", () => {
@@ -284,7 +307,7 @@ describe("OpenAPI spec generation", () => {
     const spec = generateBridgeOpenApiSpec();
     expect(spec.openapi).toBe("3.1.0");
     expect(spec.info.title).toBe("AMC Bridge API");
-    expect(spec.info.version).toBe("1.1.0");
+    expect(spec.info.version).toBe(amcVersion);
   });
 
   test("includes all bridge endpoints", () => {
@@ -317,5 +340,8 @@ describe("OpenAPI spec generation", () => {
     const telemetryPath = spec.paths["/bridge/telemetry"] as Record<string, any>;
     expect(telemetryPath).toHaveProperty("post");
     expect(telemetryPath.post.tags).toContain("telemetry");
+    expect(telemetryPath.post.security).toEqual([{ leaseToken: [] }]);
+    expect(telemetryPath.post.requestBody.required).toBe(true);
+    expect(spec.components.schemas.TelemetryEvent).toMatchObject({ properties: { complete: { type: "boolean" } } });
   });
 });

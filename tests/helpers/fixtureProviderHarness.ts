@@ -80,7 +80,7 @@ export async function runtimeHarness(options: { responses: string[]; contentType
   session.open({ agentId: "default", harnessVersion: "capability-contract", compositionDigest: "capability-contract", policyDigest: "capability-contract" });
   const system = session.recordSystemPrompt("Answer from the fixture; this is not a model claim.");
   session.startTurn({ trigger: "user" }); session.recordUserMessage("Say hello."); session.startStep();
-  const credentials = new LocalCredentialsService({ env: { AMC_PI_FIXTURE_KEY: FIXTURE_KEY }, projectDir: null,
+  const credentials = new LocalCredentialsService({ env: { AMC_PI_FIXTURE_KEY: FIXTURE_KEY }, projectDir: null, workspace: null,
     homeDir: join(root, "empty-credentials"), includeDotenv: false, watch: false });
   cleanup.push(() => credentials.close());
   const built = await options.route(server.origin);

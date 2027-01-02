@@ -204,6 +204,14 @@ export async function searchWorkspaceTraces(files: string[], raw: unknown, works
   return { ...report, reportSha256: sha256Hex(canonicalize(report)) };
 }
 
+export function traceTimeRange(options: { from: string; until: string }): { fromMs: number; untilMs: number } {
+  const fromMs = Number(options.from), untilMs = Number(options.until);
+  if (!options.from.trim() || !options.until.trim() || !Number.isSafeInteger(fromMs) || !Number.isSafeInteger(untilMs)) {
+    throw new Error("Give --from and --until as whole numbers of milliseconds.");
+  }
+  return { fromMs, untilMs };
+}
+
 export function registerWorkspaceTraceSearch(trace: Command) {
   registerProjectTraceSharedReference(trace);
   trace
@@ -232,8 +240,7 @@ export function registerWorkspaceTraceSearch(trace: Command) {
         console.log(
           JSON.stringify(
             await searchWorkspaceTraces(files, {
-              fromMs: Number(o.from),
-              untilMs: Number(o.until),
+              ...traceTimeRange(o),
               maxPages: Number(o.maxPages),
               traceId: o.trace,
               kind: o.kind,

@@ -129,15 +129,15 @@ $ amc comply report
 ```
 
 **R4 — amc up --demo starts no-vault exploratory Studio**
-`amc up --demo --dry-run` previews the ports and no-vault boundary without opening sockets. `amc up --demo` starts host-mode Studio against a demo workspace without requiring `AMC_VAULT_PASSPHRASE`. The output explicitly marks the mode as not verifier-ready; signed artifacts and production Studio startup still use the standard vault-backed `amc up` path.
+`amc up --demo --dry-run` shows the folder and planned link without opening sockets. `amc up --demo` starts host-mode Studio against a demo workspace without requiring `AMC_VAULT_PASSPHRASE`. The data is made up. Signed artifacts and production Studio startup still use the standard vault-backed `amc up` path.
 **Status:** Resolved for API exploration.
 
 **R15 — up demo opens the Compass Console by default**
-`amc up --demo` now opens the Compass Console after demo Studio startup and still prints the URL as a fallback. `amc up --demo --no-open` keeps headless and CI runs deterministic. Dry-run output previews the auto-open behavior without binding ports.
+`amc up --demo` now opens the Compass Console after demo Studio startup and still prints the URL as a fallback. `amc up --demo --no-open` keeps headless and CI runs deterministic. The planned port can change if the default is busy. Both commands show how to stop the demo with `amc down`.
 **Status:** Resolved for demo Studio follow-through.
 
 **R33 — demo Console includes API quickstart examples**
-The Console home page now includes an API Quickstart panel for Carlos after `amc up --demo`: base URL, admin-token header, copy-paste `curl` commands for `GET /status`, `GET /api/v1/score/latest`, and `POST /api/v1/score/quickscore`, plus response-shape examples and the OpenAPI spec URL. Demo dry-run output points to `Compass Console home > API Quickstart`.
+The earlier Console had an API Quickstart panel for Carlos after `amc up --demo`. It included the base URL, admin-token header, copy-paste `curl` commands for `GET /status`, `GET /api/v1/score/latest`, and `POST /api/v1/score/quickscore`, plus response-shape examples and the OpenAPI spec URL. Home now offers a choice of examples by field of work.
 **Status:** Resolved for API discovery after demo startup.
 
 **R16 — non-interactive quickstart fails closed instead of producing placeholder L0 results**
@@ -647,9 +647,10 @@ Options:
   --dashboard-port <port>
 
 # up --demo --dry-run:
-AMC Studio local demo mode
-No vault passphrase required.
-Verifier boundary: not verifier-ready; signed artifacts require vault setup and the standard `amc up` path.
+This would start an example with made-up data.
+Folder  /Users/me/Example
+Planned link  http://127.0.0.1:3212/w/demo/console/
+To stop it, run amc down in this folder.
 ```
 
 #### Friction Points:

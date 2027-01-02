@@ -11,7 +11,7 @@
  * "A tool that maps SOC 2 doesn't meet SOC 2 controls."
  *
  * Provides:
- * 1. SSO Integration layer (SAML 2.0, OIDC)
+ * 1. SSO configuration schema and session helpers (provider types include saml2 and oidc); it verifies no assertion or token
  * 2. Fine-grained RBAC with role definitions
  * 3. Comprehensive audit log system with tamper-evident chain
  * 4. Session management

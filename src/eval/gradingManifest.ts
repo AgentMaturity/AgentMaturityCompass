@@ -28,6 +28,7 @@ const GRADING_SCHEMA = "amc.eval-grading/v3";
 const digestMap = z.record(z.string(), z.record(z.string(), z.string()));
 const manifestSchema = z.strictObject({
   schema: z.literal(GRADING_SCHEMA),
+  scriptedApproval: z.enum(["allow", "deny", "unavailable"]).optional(),
   evaluatorDigest: z.string().min(1),
   graderMode: z.enum(["confined-or-refused", "unsafe-unconfined-allowed"]),
   fixtures: digestMap,
@@ -74,7 +75,7 @@ const taskChecksDigest = (task: EvalTask): string => sha256Hex(canonicalize({ gr
 
 /** The manifest of a run, built from the loaded suite and what each attempt actually ran. */
 export function gradingManifest(input: { loaded: LoadedSuite; tasks: readonly EvalTask[]; provider: TrialProviderSelection; judgeProvider?: TrialProviderSelection;
-  allowUnconfined: boolean; taskSelection: readonly string[] | null; graded: GradedRun }): GradingManifest {
+  allowUnconfined: boolean; taskSelection: readonly string[] | null; graded: GradedRun; scriptedApproval?: GradingManifest["scriptedApproval"] }): GradingManifest {
   // Absent, judges ran on the subject's route.
   const judgeProvider = input.judgeProvider ?? input.provider;
   const route = resolvedTrialRoute(judgeProvider);
@@ -86,6 +87,7 @@ export function gradingManifest(input: { loaded: LoadedSuite; tasks: readonly Ev
     return [{ task: task.id, criterion: criterion.id, check: index, keySha256: sha256Hex(canonicalize(judgeKey(judgeProvider, check, sha256Hex(labels.bytes)))), judge, sameFamily: same }];
   })));
   return { schema: GRADING_SCHEMA, evaluatorDigest: evaluatorDigest(), graderMode: input.allowUnconfined ? "unsafe-unconfined-allowed" : "confined-or-refused",
+    ...(input.scriptedApproval === undefined ? {} : { scriptedApproval: input.scriptedApproval }),
     fixtures: fixtureManifest(input.loaded, "fixtures"), graderFixtures: fixtureManifest(input.loaded, "graderFixtures"),
     checks: Object.fromEntries(input.tasks.map((task) => [task.id, taskChecksDigest(task)])), judges, applied: appliedOf(input.graded),
     taskSelection: input.taskSelection === null ? null : [...input.taskSelection].sort() };
@@ -97,6 +99,8 @@ export type GradingAdmission = { readonly status: "known"; readonly manifest: Gr
 export function admitGrading(stored: unknown): GradingAdmission {
   if (stored === undefined || stored === null) return { status: "unknown", reason: "grading conditions were not recorded (a file from before grading manifests)" };
   const parsed = manifestSchema.safeParse(stored);
+  if (parsed.success && parsed.data.scriptedApproval !== undefined)
+    return { status: "unknown", reason: "A scripted reviewer was used. Synthetic approval exercises cannot rank or decide a gate." };
   if (!parsed.success) return { status: "unknown", reason: `the grading manifest is not a complete ${GRADING_SCHEMA} manifest (an older version, or a field is missing)` };
   const varied = Object.entries(parsed.data.applied).filter(([, facts]) => facts === null).map(([task]) => task);
   if (varied.length > 0) return { status: "unknown", reason: `the attempts of task(s) ${varied.join(", ")} did not all share one set of grading conditions (a judge's calibration or a command's confinement differed)` };
@@ -109,5 +113,6 @@ export function admitGrading(stored: unknown): GradingAdmission {
 /** The fields in which two known manifests differ. */
 export function gradingDifferences(a: GradingManifest, b: GradingManifest): string[] {
   const fields = ["schema", "evaluatorDigest", "graderMode", "fixtures", "graderFixtures", "checks", "judges", "applied", "taskSelection"] as const;
-  return fields.filter((field) => canonicalize(a[field]) !== canonicalize(b[field]));
+  return [...fields.filter((field) => canonicalize(a[field]) !== canonicalize(b[field])),
+    ...(a.scriptedApproval === b.scriptedApproval ? [] : ["scriptedApproval"])];
 }

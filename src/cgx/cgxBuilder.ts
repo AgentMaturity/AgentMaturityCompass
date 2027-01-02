@@ -155,7 +155,7 @@ function graphInputs(workspace: string, selectedScope: CgxScope, policy: CgxPoli
     trust: loadTrustConfig(workspace), agents: agents.map(id => ({ id, config: loadAgentConfig(workspace, id), transform: loadLatestTransformPlan(workspace, { type: "AGENT", agentId: id }),
       forecast: loadLatestForecastArtifact(workspace, { type: "AGENT", id }), budget: budgetForAgent(budgets, id) })),
     bridge: loadBridgeConfig(workspace), tools: requireTrustedToolhubContext(workspace), action: loadActionPolicy(workspace), approval: loadApprovalPolicy(workspace),
-    plugins: { installed: loadInstalledPluginsLock(workspace).installed.slice(0, 100).map(row => ({ id: row.id, version: row.version })) }, registries: loadPluginRegistriesConfig(workspace), bench: loadBenchComparison(workspace) };
+    plugins: { installed: loadInstalledPluginsLock(workspace).installed.filter(row => !row.off).slice(0, 100).map(row => ({ id: row.id, version: row.version })) }, registries: loadPluginRegistriesConfig(workspace), bench: loadBenchComparison(workspace) };
 }
 
 function buildGraph(params: {

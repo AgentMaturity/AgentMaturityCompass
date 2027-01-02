@@ -3,6 +3,7 @@
  * Designed to complete in ~1 minute with clean progress UX.
  */
 import type { DiagnosticQuestion } from "../types.js";
+import { selfReportedLevel } from "./selfReportedLevel.js";
 import { getQuestionSet } from "./questionSets.js";
 
 /* ── Layer ordering (canonical) ─────────────────────────────────────── */
@@ -60,6 +61,8 @@ export interface FullDiagnosticResult {
   totalScore: number;
   maxScore: number;
   percentage: number;
+  assessmentBasis: "self_reported";
+  evidenceVerified: false;
   overallLevel: "L0" | "L1" | "L2" | "L3" | "L4" | "L5";
   layerScores: FullDiagnosticLayerScore[];
   questionScores: FullDiagnosticQuestionScore[];
@@ -77,10 +80,6 @@ function clampLevel(value: number): number {
  * CLI-08: the overall level is the level the average answer has reached (levels are cumulative, so 0.08 is L0), on the
  * same L0-L5 scale as the layer lines. A percentage band said L1 for 2% while every layer read L0.
  */
-function levelFromAverage(average: number): FullDiagnosticResult["overallLevel"] {
-  return `L${Math.max(0, Math.min(5, Math.floor(average + 1e-9)))}` as FullDiagnosticResult["overallLevel"];
-}
-
 function firstSentence(text: string): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (normalized.length === 0) return "Implement the control with repeatable evidence collection.";
@@ -176,8 +175,9 @@ export function scoreFullDiagnostic(
 
   const totalScore = questionScores.reduce((s, q) => s + q.level, 0);
   const maxScore = questionScores.length * 5;
-  const percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
-  const overallLevel = levelFromAverage(questionScores.length > 0 ? totalScore / questionScores.length : 0);
+  const rawPercent = maxScore > 0 ? totalScore / maxScore * 100 : 0;
+  const percentage = rawPercent < 20 ? Math.min(19, Math.round(rawPercent)) : Math.round(rawPercent);
+  const overallLevel = selfReportedLevel(rawPercent);
 
   // Recommendations: lowest-scoring questions, up to 10
   const recommendations = questionScores
@@ -202,6 +202,8 @@ export function scoreFullDiagnostic(
     maxScore,
     percentage,
     overallLevel,
+    assessmentBasis: "self_reported",
+    evidenceVerified: false,
     layerScores,
     questionScores,
     recommendations,

@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+import { createHmac, createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 
 export interface VaultKdfParams {
   name: "pbkdf2-sha256";
@@ -111,4 +111,10 @@ export function resealVaultEnvelope(raw: string | Buffer, current: string, next:
   let plaintext: Buffer;
   try { plaintext = decryptVaultPayload(JSON.parse(raw.toString()) as VaultEnvelope, current); } catch { return null; } // "does not open" is the answer
   return JSON.stringify(encryptVaultPayload(plaintext, next), null, 2);
+}
+
+/** Separate the operator-store encryption domain from the workspace envelope before its own salted KDF. */
+export function operatorStoreKey(phrase: string | null): string | null {
+  if (!phrase || phrase.length < 8) return null;
+  return createHmac("sha256", phrase).update("AMC-CREDENTIALS-VAULT/1").digest("hex");
 }

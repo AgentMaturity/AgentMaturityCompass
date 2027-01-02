@@ -113,6 +113,10 @@ export function resetMetricsRegistry(): void {
   registry.clear();
 }
 
+export function recordSecurityEvent(kind: "login_lockout" | "privileged_refusal" | "kill_switch_change" | "detector_failure"): void {
+  incCounter("amc_security_events_total", "Security events observed in this process", { kind });
+}
+
 export function stableAgentHash(agentId: string): string {
   return createHash("sha256").update(agentId).digest("hex").slice(0, 12);
 }

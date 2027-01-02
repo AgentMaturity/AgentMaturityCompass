@@ -8,6 +8,7 @@ import {
   getApprovalInboxItem,
   parseApprovalInboxStatus,
   projectApprovalInboxSummary,
+  type ApprovalInboxRead,
   type ApprovalInboxSummary
 } from "./approvalInbox.js";
 
@@ -212,15 +213,16 @@ function emptyResult(params: {
   };
 }
 
-export function searchApprovalActivity(params: {
-  workspace: string;
+export function searchApprovalActivity(params: ApprovalInboxRead & {
   agentId: string;
   filters: ApprovalActivityFilters;
 }): ApprovalActivityResult {
-  const inventory = inspectApprovalActivityInventory({
+  const audit = () => inspectApprovalActivityInventory({
     workspace: params.workspace,
-    agentId: params.agentId
+    agentId: params.agentId,
+    onInventory: params.onInventory
   });
+  const inventory = audit();
   if (!inventory.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory });
   }
@@ -238,7 +240,9 @@ export function searchApprovalActivity(params: {
       .map((request) => projectApprovalInboxSummary(getApprovalInboxItem({
         workspace: params.workspace,
         agentId: params.agentId,
-        approvalRequestId: request.approvalRequestId
+        approvalRequestId: request.approvalRequestId,
+        onInvalidContext: params.onInvalidContext,
+        onUnavailableRequest: params.onUnavailableRequest
       })))
       .filter((row) => params.filters.status === null || row.status === params.filters.status)
       .sort((a, b) => {
@@ -256,10 +260,7 @@ export function searchApprovalActivity(params: {
       }
     });
   }
-  const inventoryAfterProjection = inspectApprovalActivityInventory({
-    workspace: params.workspace,
-    agentId: params.agentId
-  });
+  const inventoryAfterProjection = audit();
   if (!inventoryAfterProjection.valid) {
     return emptyResult({ agentId: params.agentId, filters: params.filters, inventory: inventoryAfterProjection });
   }

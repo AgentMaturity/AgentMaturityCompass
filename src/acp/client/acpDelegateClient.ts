@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { managedForeignChildRefusal } from "../../managed/managedFloor.js";
 import { loadManagedState } from "../../managed/managedPolicy.js";
 import { McpExecutableRefused, withVerifiedMcpExecutable } from "../../mcp/mcpExecutablePin.js";
-import { loadNativeCommandHooks } from "../../extensions/nativeCommandHookConfig.js";
+import { hooksStandHere } from "../../extensions/personHooks.js";
 import { terminateTree, waitForTreeExit } from "../../exec/processTree.js";
 import { workspaceTrustVerdict } from "../../security/workspaceTrust.js";
 import { insideWorkspace } from "../../tools/builtin/workspacePath.js";
@@ -33,7 +33,7 @@ import { cleanLabel, fenceUntrusted } from "../../utils/untrustedFence.js";
 import { createAcpConnection, type AcpConnection } from "../acpConnection.js";
 import { ACP_ERROR, AcpFailure } from "../acpErrors.js";
 import { acpProtocolVersion, checkAcpDefinition } from "../acpSchema.js";
-import { delegateLaunch, pinLabel, type HostsDelegate } from "./hostsConfig.js";
+import { delegateLaunch, helperNetworkRefusal, pinLabel, type HostsDelegate } from "./hostsConfig.js";
 
 const GRACE_MS = 2_000;
 /** Every byte the agent writes to stdout counts here, so a flood of updates cannot outgrow memory. */
@@ -78,13 +78,14 @@ export function delegateRefusal(workspace: string, delegate: HostsDelegate): str
   if (process.platform === "win32") return "ACP delegates are not available on Windows: AMC cannot stop a delegate's whole process tree there.";
   const floor = managedForeignChildRefusal(loadManagedState());
   if (floor !== null) return floor;
-  if (loadNativeCommandHooks(workspace).status !== "absent") {
-    return `delegating to an ACP agent is refused while ${workspace}/.amc/hooks.json is present: the agent's own tools do not run this folder's command hooks, so a hook's denial could be routed around. Remove the hooks file first.`;
+  const hooks = hooksStandHere(workspace);
+  if (hooks !== null) {
+    return `delegating to an ACP agent is refused while ${hooks}: the agent's own tools do not run command hooks, so a hook's denial could be routed around. Remove the hooks file or switch those hooks off here first.`;
   }
   const trust = workspaceTrustVerdict(workspace);
   if (trust.state !== "trusted") return "this folder's signed configuration is not trusted on this machine, so its delegates are not started. Review it and run: amc trust workspace";
   if (delegate.executablePin === undefined) return `delegate ${delegate.id} has not been reviewed; review and sign .amc/hosts.yaml with: amc acp sign-hosts`;
-  return null;
+  return helperNetworkRefusal(delegate);
 }
 
 function shellQuote(word: string): string {
@@ -164,23 +165,30 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   const onAbort = (): void => finish("cancelled");
   input.signal?.addEventListener("abort", onAbort, { once: true });
 
+  /** Whatever the agent asks for belongs to the session that AMC opened. Before that it has nothing to ask. */
+  const inSession = (params: unknown): void => {
+    if (sessionId === null || (params as { sessionId?: unknown } | null)?.sessionId !== sessionId) throw new AcpFailure(ACP_ERROR.invalidParams, "unknown session");
+  };
   const handlers = {
     request: async (method: string, params: unknown): Promise<unknown> => {
       switch (method) {
         case "session/request_permission": return permission(params);
         case "fs/read_text_file": {
           if (!offered.readTextFile) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer file reading to this agent");
+          inSession(params);
           const request = await checked<{ path: string; line?: number | null; limit?: number | null }>("ReadTextFileRequest", params);
           return { content: await hooks.readTextFile!(request.path, request.line ?? null, request.limit ?? null, stop.signal) };
         }
         case "fs/write_text_file": {
           if (!offered.writeTextFile) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer file writing to this agent");
+          inSession(params);
           const request = await checked<{ path: string; content: string }>("WriteTextFileRequest", params);
           await hooks.writeTextFile!(request.path, request.content, stop.signal);
           return {};
         }
         case "terminal/create": case "terminal/output": case "terminal/wait_for_exit": case "terminal/kill": case "terminal/release":
           if (!offered.terminal) throw new AcpFailure(ACP_ERROR.methodNotFound, "AMC did not offer a terminal to this agent");
+          inSession(params);
           return terminal(method, params);
         default: throw new AcpFailure(ACP_ERROR.methodNotFound, `AMC does not answer ${method} as a client`);
       }
@@ -245,11 +253,13 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   }
 
   const launch = delegateLaunch(delegate, cwd);
+  let entryKept: (() => boolean) | undefined, entryRead = false;
   try {
-    child = withVerifiedMcpExecutable(launch, delegate.executablePin, ({ command, args, fd, scriptFd }) => {
-      const descriptors = [fd, scriptFd].filter(descriptor => descriptor !== undefined);
+    child = withVerifiedMcpExecutable(launch, delegate.executablePin, (checkedStart) => {
+      const { command, args, fd } = checkedStart;
+      ({ entryKept } = checkedStart);
       return spawn(fd === undefined ? command : "/proc/self/fd/3", [...args], { cwd, env: { ...launch.env }, argv0: launch.command,
-        stdio: ["pipe", "pipe", "ignore", ...descriptors], shell: false, detached: true, windowsHide: true });
+        stdio: ["pipe", "pipe", "ignore", ...(fd === undefined ? [] : [fd])], shell: false, detached: true, windowsHide: true });
     });
   } catch (error) {
     clearTimeout(deadline);
@@ -269,6 +279,9 @@ async function drive(input: Parameters<typeof runAcpDelegate>[0], cwd: string,
   running.stdout?.on("data", (chunk: Buffer) => {
     wire += chunk.length;
     if (wire > WIRE_CAP_BYTES) { protocolError ??= "the agent wrote more than AMC reads from one delegation"; finish("protocol-error"); return; }
+    // Its first word: by now it has read its entry file. That must be the file that was checked before the start.
+    if (!entryRead && entryKept?.() === false) { protocolError ??= "its program changed while it started"; finish("protocol-error"); return; }
+    entryRead = true;
     conn.ingest(chunk);
   });
   running.stdout?.on("end", () => conn.end());

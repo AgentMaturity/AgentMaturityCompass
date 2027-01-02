@@ -18,29 +18,26 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="compare.css?v=20260710a">
   <script src="compare.js?v=20260710a" defer></script>
+<!-- site-head -->
+<link rel="icon" href="look/needle.svg" type="image/svg+xml">
+<script src="look/theme.js"></script>
+<link rel="stylesheet" href="look/tokens.css">
+<link rel="stylesheet" href="look/base.css">
+<link rel="stylesheet" href="look/outside.css">
+<link rel="stylesheet" href="look/site.css">
+<script defer src="look/site.js"></script>
+<link rel="stylesheet" href="look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
   <a class="skip-link" href="#main-content">Skip to content</a>
+<header class="o-top"><a class="o-home" href="./" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="get.html">Get AMC</a></div></header>
 
-  <nav class="comparison-topbar" aria-label="Primary navigation">
-    <div class="comparison-bar-inner">
-      <a class="comparison-wordmark" href="./" aria-label="Agent Maturity Compass home">
-        amc<span class="brand-cursor">_</span><span class="surface-name">compare</span>
-      </a>
-      <span class="comparison-tagline">Evidence over claims.</span>
-      <div class="comparison-nav-links">
-        <a href="./">Home</a>
-        <a href="docs/index.html">Docs</a>
-        <a href="playground.html">Playground</a>
-        <a href="compare.html" aria-current="page">Compare</a>
-        <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-      </div>
-      <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false">
-        <span class="theme-indicator" aria-hidden="true"></span>
-        <span class="theme-label">Light</span>
-      </button>
-    </div>
-  </nav>
+
 
   <main id="main-content" tabindex="-1" data-reviewed="2026-07-10">
     <header class="comparison-hero">
@@ -48,6 +45,7 @@
         <p class="eyebrow">How to check an AI agent</p>
         <h1>Pick the evidence that fits your decision.</h1>
         <p class="hero-lede">A model benchmark, an agent tool, a model card, an audit report, an attack test, and a record of what an agent did at work each answer a different question. AMC covers one of them. It does not replace the others.</p>
+        <p>You want to see AMC beside Claude, Codex, pi and DeepSeek Harness? <a href="index.html#o-beside">Read the short table</a> or <a href="docs/#HOW_AMC_COMPARES">all 38 questions, with the official page behind each answer</a>.</p>
         <div class="review-contract" aria-label="Comparison review contract">
           <span>Reviewed 2026-07-10</span>
           <span>Primary sources linked</span>
@@ -55,7 +53,7 @@
         </div>
       </div>
       <figure class="comparison-visual">
-        <img src="og-card.png" width="1200" height="630" alt="Agent Maturity Compass identity card with the statement Evidence over claims">
+        <img src="og-card.png" width="1200" height="630" alt="AMC card with the words: Put AI agents to work. Keep the evidence.">
         <figcaption>AMC's own rule applies here too: each claim on this page needs a source you can check and a stated limit.</figcaption>
       </figure>
     </header>
@@ -326,17 +324,9 @@
     </section>
   </main>
 
-  <footer class="comparison-footer">
-    <div class="comparison-container footer-inner">
-      <p><strong>amc<span class="brand-cursor">_</span></strong> Agent Maturity Compass</p>
-      <p>Evidence over claims. MIT licensed. AMC makes no claim of legal certification.</p>
-      <nav aria-label="Footer navigation">
-        <a href="./">Home</a>
-        <a href="docs/index.html">Docs</a>
-        <a href="accessibility.html">Accessibility</a>
-        <a href="https://github.com/AgentMaturity/AgentMaturityCompass">GitHub</a>
-      </nav>
-    </div>
-  </footer>
+
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="index.html#o-how">How it works</a><a href="verify.html">Check a file</a><a href="docs/">Docs</a><a href="open.html">Source code</a><a href="open.html#o-safety">Report a security problem</a><a href="accessibility.html">Accessibility</a><a href="playground.html">Playground</a><a href="demo.html">Terminal demo</a><a href="a4.html">Build an agent</a><a href="methodology.html">Methodology</a><a href="executive.html">Executive overview</a><a href="compliance.html">Frameworks</a><a href="compare.html" aria-current="page">Compare</a><a href="api.html">API</a><a href="changelog.html">Release notes</a><a href="blog/">Blog</a><a href="blog.html">Blog archive</a><a href="vs-promptfoo.html">AMC and Promptfoo</a><a href="spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

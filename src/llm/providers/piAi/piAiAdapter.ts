@@ -7,6 +7,7 @@
  * Decoding reuses the native Chat decoder rather than pi-ai's, because pi-ai fills missing usage with zeros and AMC
  * must report missing usage as unknown.
  */
+import { evidenceForSessionVerification } from "../../../ledger/encryption/ledgerCipher.js";
 import { credentialRef } from "../../../credentials/credentialRef.js";
 import { openSessionEventStore } from "../../../persistence/openSessionEventStore.js";
 import { parseRequestHeaderMeta } from "../../../session/requestHeaderMeta.js";
@@ -101,7 +102,7 @@ export async function piAiRouteFor(routeId: string, options: { readonly baseUrl?
 export async function piAiDerivationEncoders(workspace: string, sessionId: string, deps?: PiAiLoaderDeps): Promise<RequestEncoderRegistry | null> {
   const store = openSessionEventStore(workspace, undefined, { readOnly: true });
   try {
-    return piAiEncodersFromEvents(store.readSessionEvents(sessionId), deps);
+    return piAiEncodersFromEvents(store.readSessionEvents(sessionId).map(row => evidenceForSessionVerification(workspace, row)), deps);
   } finally {
     store.close();
   }

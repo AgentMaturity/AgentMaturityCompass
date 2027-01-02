@@ -89,7 +89,7 @@ describe("the composed handle", () => {
       workspace: dir, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "hello",
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
       routes: [stubProviderRoute()], transport: stubProviderTransport({ thinkMs: 40 }), tools: echoToolSeam(),
-      credentials: { homeDir: home, env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null },
       onReady: ready => {
         handle = ready;
         handle.steer("steer: mention the budget", "client-steer-1");

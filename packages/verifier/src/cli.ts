@@ -8,8 +8,10 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { gunzipSync } from "node:zlib";
 import { LEGACY_SESSION_SEAL_WARNING } from "../../../src/trust/sessionSealFormat.js";
-import { isGzip } from "./archive.js";
+import { ARCHIVE_LIMITS, isGzip } from "./archive.js";
+import { checkBundleTar } from "./browser.js";
 import { parseJson, sha256Hex } from "./bytes.js";
 import { DIMENSIONS } from "./codes.js";
 import { exitCode, VERIFIER_NAME, VERIFIER_VERSION, type VerifierReport } from "./report.js";
@@ -18,9 +20,11 @@ import { verifyArtifact } from "./verify.js";
 const USAGE = `usage: amc-verify verify <artifact> [--trust-list <file>]... [--trust-root <sha256>]... [--root-threshold <n>] [--as-of <RFC 3339>]
   [--expect-tenant <id>] [--expect-deployment <id>] [--expect-subject <id>] [--expect-profile <id>]
   [--known-sequence <id>=<n>]... [--evidence-dir <dir>] [--revocation-list <file>]... [--json]
+       amc-verify level <bundle.amcbundle> --public-key <trusted-artifact-key.pem> [--json]
        amc-verify --version
 <artifact> is a JSON record, a .amcpass passport or a .amcbundle evidence bundle
-exit codes: 0 all six dimensions pass; 1 any fails; 3 none fails but one is not evaluated; 64 usage error`;
+verify exits 0 when all six dimensions pass, 1 on a failure, 3 when incomplete, 64 on a usage error
+level exits 0 for matching scoring arithmetic, 1 for a failed check, 3 when unavailable, 64 on a usage error`;
 
 const MiB = 1024 * 1024;
 const LIMITS = { artifact: 16 * MiB, archive: 256 * MiB, trustList: MiB, revocationList: 64 * MiB, evidence: 64 * MiB, evidenceFiles: 4096, evidenceTotal: 256 * MiB };
@@ -206,4 +210,37 @@ export function main(args: string[]): number {
   const report = verifyArtifact(parsed.bytes, parsed.verify);
   process.stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : human(report)}\n`);
   return exitCode(report);
+}
+
+/** A narrow, direct-pin arithmetic check. The six-dimensional trust-list report stays separate. */
+export async function runCli(args: string[]): Promise<number> {
+  if (args[0] !== "level") return main(args);
+  let key: string, bytes: Buffer, json: boolean;
+  try {
+    const parsed = parseArgs({ args: args.slice(1), strict: true, allowPositionals: true, options: {
+      "public-key": { type: "string", multiple: true }, json: { type: "boolean" }
+    } });
+    const pin = single(parsed.values["public-key"], "--public-key");
+    if (parsed.positionals.length !== 1 || !pin) throw new UsageError("Supply one bundle and its independently trusted public key.");
+    key = readBounded(pin, 4096).toString("utf8");
+    bytes = readBounded(parsed.positionals[0]!, LIMITS.archive);
+    json = parsed.values.json === true;
+  } catch (error) {
+    process.stderr.write(`amc-verify: ${error instanceof Error ? error.message : String(error)}\n${USAGE}\n`);
+    return 64;
+  }
+  try {
+    const { level } = await checkBundleTar(gunzipSync(bytes, { maxOutputLength: ARCHIVE_LIMITS.expanded }), key);
+    const detail = level.status === "matched"
+      ? `Score calculation matched. ${Number(level.recomputed.toFixed(4))} of 5 across ${level.counted} questions. Method ${level.method}.\n` +
+        `${level.covered} questions reference evidence. The issuer's trust rating is “${level.issuerEvidence.trust}”.\n` +
+        `The issuer reports ${level.issuerEvidence.observed} observed, ${level.issuerEvidence.attested} attested, ${level.issuerEvidence.selfReported} self-reported events.`
+      : `Score calculation ${level.status}. ${level.reason}`;
+    process.stdout.write((json ? JSON.stringify(level, null, 2) : detail + "\n" + level.boundary) + "\n");
+    return level.status === "matched" ? 0 : level.status === "failed" ? 1 : 3;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Bundle check failed.";
+    process.stdout.write((json ? JSON.stringify({ status: "failed", scope: "scoring-arithmetic", reason }) : "Check failed. " + reason) + "\n");
+    return 1;
+  }
 }

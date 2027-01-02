@@ -557,7 +557,7 @@ describe("AMC-1474 reusable action-class scope templates", () => {
     expect(scopeUi).toContain('scopeApplyButton.disabled');
     expect(scopeUi).not.toContain('window.confirm');
     expect(readFileSync("src/console/pages/policypacks.html", "utf8"))
-      .toContain('app.js?v=20261126a');
+      .toContain('src="./assets/app.js"');
   });
 
   test("projects one scope template per action control and keeps source provenance unique", () => {
@@ -576,7 +576,7 @@ describe("AMC-1474 reusable action-class scope templates", () => {
   });
 
   test("publishes the adoption guide, source boundary, changeset, and competitive closure", () => {
-    expect(readFileSync("README.md", "utf8")).toContain("amc policy scope compile");
+    expect(readFileSync("docs/COMMANDS_BY_JOB.md", "utf8")).toContain("amc policy scope compile");
 
     const guide = readFileSync("docs/SCOPE_TEMPLATES.md", "utf8");
     expect(guide).toContain("amc policy scope apply");

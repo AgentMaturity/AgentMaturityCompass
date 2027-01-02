@@ -241,3 +241,15 @@ it("refuses a new SQLite session when an interrupted lifecycle has a partial sea
   } finally { db.close(); }
   expect(verifyNativeSessionStart(workspace).chain).toEqual({ ok: false, errors: [`Session ${sessionId} missing seal`] });
 });
+
+it("does not issue portable evidence on the strength of an unconfirmed legacy seal", async () => {
+  vi.stubEnv("AMC_SESSION_STORE", "sqlite");
+  const { exportPortableSession } = await import("../src/attest/portableSession.js");
+  finishWithLegacyFormat("sqlite", "old-closure", appendFixture("sqlite", "old-closure"));
+  const { report, trust } = verifyWorkspace();
+  const pin = sha256Hex(getPublicKeyPem(workspace, "monitor"));
+  expect(report).toMatchObject({ ok: true, legacySeals: 1, sealDowngradeChecked: false });
+  expect(() => exportPortableSession(workspace, "old-closure", pin, trust)).toThrow(/seal/i);
+  appendFixture("sqlite", "bound-closure", true, true);
+  expect(exportPortableSession(workspace, "bound-closure", pin, trust)).toMatchObject({ eventCount: 1 });
+});

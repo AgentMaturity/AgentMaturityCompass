@@ -22,7 +22,7 @@ function Fail-AmcInstall([string]$Message) {
 }
 
 Write-Host ""
-Write-Host "amc_ install" -ForegroundColor Green
+Write-Host "AMC installer" -ForegroundColor Green
 Write-Host "Evidence over claims. Verified release $AmcReleaseVersion." -ForegroundColor DarkGray
 Write-Host ""
 

@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Evaluator for eval suites (HP-36). `amc eval suite run` now grades every attempt in a separate step after the agent's
+Evaluator for eval suites. `amc eval suite run` now grades every attempt in a separate step after the agent's
 session has closed, reading only what the agent left behind and its signed record, never its own claims. Suites can
 name criteria with file, evidence (turn completed, tool called or not, approval asked, no denied call, no secret in the
 reply, call caps) and JSON checks, plus the existing graders; files in the new `graderFixture` folder are seen only by
@@ -11,7 +11,7 @@ reference, and wall, model, tool and approval-wait time from its records (unknow
 evaluator's work is its own sealed, signed session naming the harness digests it graded. New commands:
 `amc eval suite rank` (orders variants by criteria passed; time only breaks ties, approval wait excluded) and
 `amc eval suite calibrate` (checks a model judge against a labelled set stored with the suite). A model judge is used
-only once calibrated and never as the only check of a required criterion; otherwise it is reported as not run.
+only once calibrated and never as the sole check of a required criterion; otherwise it is reported as not run.
 Suites without criteria keep their verdicts. Two runs are ranked or gated against each other only when they were graded
 the same way and both recorded how (evaluator build, grader files, criteria, judge calibration, sandbox mode and how
 command checks actually ran); otherwise the commands name the difference, and a run graded by unsandboxed command checks
@@ -27,4 +27,4 @@ sdk-api: `AgentSessionInit` gains two optional fields, `fileBoundary` (a folder,
 the file tools confine every path to at use) and `fixedContext` (the system prompt is the whole context, sent literally),
 both absent unless an eval attempt or the eval judge sets them.
 
-freeze-exception: SH-OBS — amc eval suite calibrate and rank, the evaluator commands built under HP-36 of the harness-papers plan (judge calibration under D-12, variant ranking for the evolve lane)
+freeze-exception: SH-OBS - amc eval suite calibrate and rank, the evaluator commands

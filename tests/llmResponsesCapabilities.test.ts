@@ -86,9 +86,9 @@ describe("explicit Responses protocol and required capabilities", () => {
     const readEvents = vi.fn(), resolve = vi.fn(), transport = vi.fn();
     const runtime = new LlmRuntime({ registry, session: { readEvents } as unknown as SessionService,
       credentials: { resolve } as unknown as CredentialsService, transport });
-    // Responses v3 supports signed user images; opaque thinking replay still refuses.
+    // Responses v5 supports signed items but no hosted tools.
     expect(() => assertRequiredCapabilities(OPENAI_RESPONSES_CAPABILITIES, ["image-input"])).not.toThrow();
-    for (const requiredCapabilities of [["thinking-replay"], ["invented-capability"]]) {
+    for (const requiredCapabilities of [["audio-input"], ["invented-capability"]]) {
       expect(() => runtime.prepare({ providerId: "responses", model: "fixture", params: {}, tools: null,
         systemPromptEventId: "unused", requiredCapabilities })).toThrow(LlmCapabilityError);
     }
@@ -134,7 +134,7 @@ describe("Responses streamed content and honest settlement", () => {
       item: { ...textOutput, content: [{ type: "output_text", text: "Different", annotations: [] }] } };
     await expect(decode(changed)).rejects.toThrow(/snapshot mismatch/);
     const phased = textEvents(); phased[1] = { type: "response.output_item.added", output_index: 0,
-      item: { ...textOutput, phase: "final_answer", status: "in_progress", content: [] } };
+      item: { ...textOutput, phase: "future", status: "in_progress", content: [] } };
     await expect(decode(phased)).rejects.toMatchObject({ code: LLM_FAILURE_CODE.INVALID_REQUEST });
   });
   // R2 item 2: a refusal content part ends as REFUSAL.

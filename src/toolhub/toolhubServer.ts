@@ -1,24 +1,25 @@
 import { workspaceSelfTrust } from "../trust/trustContext.js";
+import { commandReviewHolds } from "./commandReview.js";
+import type { ApprovalRequestRecord } from "../approvals/approvalChainStore.js";
+import { commandInputs, toolhubProgram } from "./commandArguments.js";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import { loadTargetProfile } from "../targets/targetProfile.js";
 import {
   evaluateActionPermission,
-  loadActionPolicy,
+  defaultActionPolicy,
   summarizeGovernorInput,
-  verifyActionPolicySignature,
   type GovernorDecision
 } from "../governor/actionPolicyEngine.js";
+import { verifiedActionPolicy } from "../governor/actionPolicyStore.js";
+import { defaultToolsConfig } from "./toolsSchema.js";
 import { toolhubIntentDecisionEvidence } from "../governor/decisionLog.js";
 import { type ActionClass, type ExecutionMode } from "../types.js";
 import { openLedger } from "../ledger/ledger.js";
 import {
   findToolDefinition,
-  loadToolsConfig,
-  validateToolRequest,
-  verifyToolsConfigSignature
+  loadVerifiedToolsConfigSnapshot
 } from "./toolhubValidators.js";
-import { redactedEvidenceValue } from "./toolhubReceipts.js";
+import { executionView, redactedEvidenceValue, toolEvidencePrivacy } from "./toolhubReceipts.js";
 import {
   buildToolBlastRadiusConsent,
   buildToolExecutedScope,
@@ -29,15 +30,14 @@ import {
 } from "./blastRadiusConsent.js";
 import { ToolhubJournal, isJournaledToolhubExecution, toolhubLifecycleHold, toolhubApprovalIntent, toolhubExecutionId, openToolhubExecutionEvidence, classifyToolhubOutcome, toolhubFailureOutcome, type JournaledToolhubOutcome } from "./toolhubJournal.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
-import { checkFsTarget, executeFsRead, executeFsWrite, type CheckedFile } from "./toolhubExecutors/fs.js";
-import { executeGit } from "./toolhubExecutors/git.js";
-import { executeHttpFetch } from "./toolhubExecutors/http.js";
-import { TOOLHUB_SPAWN_TIMEOUT_MS, executeProcessSpawn } from "./toolhubExecutors/process.js";
-import { loadWorkOrder } from "../workorders/workorderEngine.js";
+import type { CheckedFile } from "./toolhubExecutors/fs.js";
+import { runBuiltIn, settingsRefusal, validateToolArgs } from "./builtInDispatch.js";
+import { loadWorkOrder, workOrderDigest } from "../workorders/workorderEngine.js";
 import { verifyExecTicket } from "../tickets/execTicketVerify.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { evaluateBudgetStatus } from "../budgets/budgets.js";
+import { dailyToolBudgetRefusal, evaluateBudgetStatus } from "../budgets/budgets.js";
+import { UsedUpToday } from "../governor/agentDailyLimit.js";
 import { activeFreezeStatus } from "../drift/freezeEngine.js";
 import { governedCallDenial, withGovernedCallDenial } from "../tools/guards/governedCallDecision.js";
 import {
@@ -59,7 +59,7 @@ import {
 } from "./toolContext.js";
 import { inCheckPass } from "../utils/checkPass.js";
 import { ACTION_CLASSES } from "../governor/actionCatalog.js";
-import { managedToolhubApproval } from "../tools/guards/managedFloorGuard.js";
+import { personNeeded } from "../tools/guards/managedFloorGuard.js";
 const TOOLHUB_DECIDES = ["action-policy", "freeze", "tool-allowlist"]; // AXR-01: decided here (work order, EXECUTE-only freeze, validateToolArgs)
 
 export interface ToolIntentRequest {
@@ -111,6 +111,9 @@ export interface ToolExecutionResponse {
 
 interface IntentRecord {
   intentId: string;
+  actionPolicyDigest: string | null;
+  settingsRefusal?: string;
+  dispatchStarted?: boolean;
   createdTs: number;
   expiresTs: number;
   request: ToolIntentRequest;
@@ -122,6 +125,10 @@ interface IntentRecord {
 }
 
 interface IntentContext {
+  actionPolicyDigest: string | null;
+  settingsRefusal: string | null;
+  /** The agent's own rules refuse the call, so nobody is asked about it. */
+  neverRuns: boolean;
   tool: NonNullable<ReturnType<typeof findToolDefinition>>;
   configTrusted: boolean;
   decision: GovernorDecision;
@@ -189,7 +196,7 @@ export class ToolHubService {
     reasons: string[];
   }> {
     return [...this.intents.values()]
-      .filter((intent) => intent.expiresTs > Date.now())
+      .filter((intent) => !intent.settingsRefusal && !intent.dispatchStarted && intent.expiresTs > Date.now())
       .sort((a, b) => b.createdTs - a.createdTs)
       .slice(0, limit)
       .map((intent) => ({
@@ -202,7 +209,7 @@ export class ToolHubService {
         approvalRequired: intent.approvalRequired,
         approvalRequestId: intent.approvalRequestId,
         expiresTs: intent.expiresTs,
-        reasons: intent.decision.reasons
+        reasons: [...intent.decision.reasons]
       }));
   }
 
@@ -215,7 +222,56 @@ export class ToolHubService {
   }
 
   intent(intentId: string): IntentRecord | null {
-    return this.intents.get(intentId) ?? null;
+    return structuredClone(this.intents.get(intentId) ?? null);
+  }
+
+  /** An observed signature or rule failure holds the original request, whether
+   * it was the reviewer or the executor who observed it. */
+  private currentTool(intent: IntentRecord) {
+    const config = loadVerifiedToolsConfigSnapshot(this.workspace).config;
+    const policy = verifiedActionPolicy(this.workspace);
+    if (!config || !policy) {
+      intent.settingsRefusal = "Signed tool or action settings could not be verified";
+      return { trusted: false, tool: null };
+    }
+    const tool = findToolDefinition(config, intent.request.toolName);
+    if (!tool) intent.settingsRefusal = "Tool is not configured in tools.yaml";
+    else if (intent.actionPolicyDigest !== policy.digest || normalizeActionClass(tool.actionClass) !== intent.actionClass) {
+      intent.settingsRefusal = "The action policy or tool classification changed. Request this action again.";
+    } else if (!intent.settingsRefusal) {
+      const refusal = settingsRefusal(this.workspace, tool, intent.request.args, true);
+      if (refusal) intent.settingsRefusal = refusal;
+    }
+    return { trusted: true, tool };
+  }
+
+  readonly commandReviews = commandReviewHolds(this.intents);
+  readonly holdChangedCommand = this.commandReviews.onInvalidContext;
+
+  /** Only the in-memory request that produced this exact signed review can
+   * supply a command. Never forward caller metadata or an environment. */
+  pendingCommand(request: ApprovalRequestRecord) {
+    const intent = this.intents.get(request.intentId);
+    if (!intent || !intent.approvalRequired || intent.settingsRefusal || intent.expiresTs <= Date.now() ||
+        intent.approvalRequestId !== request.approvalRequestId || intent.request.agentId !== request.agentId ||
+        intent.request.toolName !== request.toolName || intent.actionClass !== request.actionClass ||
+        intent.decision.effectiveMode !== "EXECUTE" || intent.request.requestedMode !== "EXECUTE") return null;
+    const { agentId, toolName, args, workOrderId } = intent.request;
+    if (intent.dispatchStarted || !this.currentTool(intent).tool || intent.settingsRefusal) return null;
+    if (!workOrderId || workOrderId !== request.workOrderId) return null;
+    const order = loadWorkOrder({ workspace: this.workspace, agentId, workOrderId });
+    if (order.agentId !== agentId || order.workOrderId !== workOrderId || workOrderDigest(order) !== request.boundHashes.workOrderHash ||
+        !order.description.trim() || !order.allowedActionClasses.includes(intent.actionClass) || order.requestedMode !== "EXECUTE") return null;
+    const current = toolhubApprovalIntent({ workspace: this.workspace, intentId: intent.intentId, agentId, toolName,
+      actionClass: intent.actionClass, args, requestedMode: "EXECUTE", effectiveMode: "EXECUTE" });
+    if (!current || typeof current.argumentsDigest !== "string" || canonicalize(current) !== canonicalize(request.authorizationIntent) ||
+        sha256Hex(canonicalize(current)) !== request.boundHashes.intentHash) return null;
+    if (args.secret !== undefined || args.credential !== undefined || args.env !== undefined) return { withheld: true } as const;
+    const program = toolhubProgram(toolName, args);
+    if (!program) return null;
+    const expires = Math.min(intent.expiresTs, request.expiresTs, order.expiresTs && order.expiresTs > 0 ? order.expiresTs : Infinity);
+    if (expires <= Date.now()) return null;
+    return { ...program, reason: order.description, expires };
   }
 
   private writeAuditWithReceipt(params: {
@@ -313,7 +369,8 @@ export class ToolHubService {
   }
 
   createIntent(input: ToolIntentRequest): ToolIntentResponse {
-    const state = this.prepareIntent(input, this.inspectIntentContext(input));
+    const selected = structuredClone(input);
+    const state = this.prepareIntent(selected, this.inspectIntentContext(selected));
     const approval = state.approvalInput === null ? undefined : createApprovalForIntent(state.approvalInput);
     return this.finishIntent(state, approval);
   }
@@ -347,16 +404,16 @@ export class ToolHubService {
       raw.assertCurrent();
       if (!state.record.approvalRequired) assertOrgPairsCurrent(approvalBefore);
     });
-    const baseCurrent = () => {
+    const baseCurrent = inCheckPass(() => {
       if (failure !== null) throw failure.cause;
       try { intrinsic(); caller?.(); intrinsic(); }
       catch (cause) { failure = { cause }; throw cause; }
-    };
-    const fullCurrent = () => {
+    });
+    const fullCurrent = inCheckPass(() => {
       if (failure !== null) throw failure.cause;
       try { baseCurrent(); approval?.assertCurrent(); baseCurrent(); }
       catch (cause) { failure = { cause }; throw cause; }
-    };
+    });
     try {
       baseCurrent();
       if (state.approvalInput !== null) approval = await createApprovalForIntentAsync(state.approvalInput,
@@ -376,10 +433,11 @@ export class ToolHubService {
 
   /** Actual read-oriented inspection. Ledger/keyset/history/cache effects remain real on every invocation. */
   private inspectIntentContext(input: ToolIntentRequest): IntentContext {
-    const actionPolicySig = verifyActionPolicySignature(this.workspace);
-    const toolsSig = verifyToolsConfigSignature(this.workspace);
-    const configTrusted = actionPolicySig.valid && toolsSig.valid;
-    const tools = loadToolsConfig(this.workspace);
+    const actionPolicy = verifiedActionPolicy(this.workspace);
+    const snapshot = loadVerifiedToolsConfigSnapshot(this.workspace);
+    const configTrusted = !!(actionPolicy && snapshot.config);
+    // Defaults supply names for a refusal only. Never parse unverified settings.
+    const tools = snapshot.config ?? defaultToolsConfig();
     const tool = findToolDefinition(tools, input.toolName);
     if (!tool) {
       throw new Error(`Tool not allowed: ${input.toolName}`);
@@ -413,6 +471,11 @@ export class ToolHubService {
     }
 
     // AXR-01: the checks every governed plane shares; this plane decides the Action Policy and freezes with its own context.
+    const invalid = settingsRefusal(this.workspace, tool, input.args, configTrusted);
+    const budgetStatus = evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) });
+    const noneLeft = normalizeMode(input.requestedMode) === "EXECUTE" ? dailyToolBudgetRefusal(budgetStatus, normalizeActionClass(tool.actionClass)) : null;
+    const denial = invalid ? { label: "tool arguments", reason: invalid } : governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
+      arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES) ?? (noneLeft === null ? null : { label: "budgets", reason: noneLeft });
     const decision = withGovernedCallDenial(evaluateActionPermission({
       agentId: input.agentId,
       actionClass: normalizeActionClass(tool.actionClass),
@@ -428,12 +491,11 @@ export class ToolHubService {
       workOrder: workOrderContext,
       hasExecTicket: false,
       freezeStatus: activeFreezeStatus(this.workspace, input.agentId),
-      budgetStatus: evaluateBudgetStatus(this.workspace, input.agentId, Date.now(), { trust: workspaceSelfTrust(this.workspace) }),
-      policy: loadActionPolicy(this.workspace),
-      policySignatureValid: actionPolicySig.valid
-    }), governedCallDenial(this.workspace, { name: tool.name, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass),
-      arguments: input.args, requestedMode: normalizeMode(input.requestedMode) }, TOOLHUB_DECIDES));
-    return { tool, configTrusted, decision, workOrderContext };
+      budgetStatus,
+      policy: actionPolicy?.policy ?? defaultActionPolicy(),
+      policySignatureValid: !!actionPolicy
+    }), denial);
+    return { tool, configTrusted, actionPolicyDigest: actionPolicy?.digest ?? null, decision, workOrderContext, settingsRefusal: invalid, neverRuns: denial?.label === "agent-rules" || denial?.label === "budgets" };
   }
 
   private prepareIntent(input: ToolIntentRequest, context: IntentContext) {
@@ -446,9 +508,9 @@ export class ToolHubService {
       const approvalRule = approvalPolicy.approvalPolicy.actionClasses[normalizeActionClass(tool.actionClass)];
       manualApprovalsRequired = approvalRule?.requiredApprovals ?? 0;
     }
-    const approvalRequired =
+    const approvalRequired = !context.settingsRefusal && !context.neverRuns &&
       normalizeMode(input.requestedMode) === "EXECUTE" &&
-      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || managedToolhubApproval(tool, normalizeActionClass(tool.actionClass)) !== null);
+      (tool.requireExecTicket === true || (approvalPolicySig.valid && manualApprovalsRequired > 0) || personNeeded(tool, { workspace: this.workspace, agentId: input.agentId, actionClass: normalizeActionClass(tool.actionClass) }) !== null);
     const blastRadiusConsent = buildToolBlastRadiusConsent({
       intentId,
       agentId: input.agentId,
@@ -461,6 +523,8 @@ export class ToolHubService {
     });
     const record: IntentRecord = {
       intentId,
+      actionPolicyDigest: context.actionPolicyDigest,
+      ...(context.settingsRefusal ? { settingsRefusal: context.settingsRefusal } : {}),
       createdTs: Date.now(),
       expiresTs: Date.now() + 10 * 60_000,
       request: {
@@ -637,9 +701,10 @@ export class ToolHubService {
             }).quorum
           : undefined,
       guardReceipt,
-      blastRadiusConsent
+      ...(Object.hasOwn(commandInputs, input.toolName) && toolEvidencePrivacy(this.workspace, input.toolName, input.args, blastRadiusConsent).privateCommand
+        ? {} : { blastRadiusConsent })
     };
-    beforePublish?.(); return response;
+    beforePublish?.(); return structuredClone(response);
   }
 
   async executeIntent(input: ToolExecutionRequest): Promise<ToolExecutionResponse> {
@@ -651,17 +716,9 @@ export class ToolHubService {
       throw new Error(`Intent expired: ${input.intentId}`);
     }
 
-    const toolsSig = verifyToolsConfigSignature(this.workspace);
-    const actionSig = verifyActionPolicySignature(this.workspace);
-    const configTrusted = toolsSig.valid && actionSig.valid;
-    const tools = loadToolsConfig(this.workspace);
-    const tool = findToolDefinition(tools, intent.request.toolName);
-    if (!tool) {
-      return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", "Tool is not configured in tools.yaml");
-    }
-
+    const { trusted, tool } = this.currentTool(intent);
     const requestedMode = normalizeMode(intent.request.requestedMode);
-    if (!configTrusted) {
+    if (!trusted) {
       return this.auditDenied(
         intent,
         "CONFIG_SIGNATURE_INVALID",
@@ -673,6 +730,9 @@ export class ToolHubService {
       );
     }
 
+    if (!tool || intent.settingsRefusal) return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED",
+      intent.settingsRefusal ?? "Tool is not configured in tools.yaml",
+      { executeAttempted: requestedMode === "EXECUTE", executeWithoutTicketAttempted: false });
     const governed = governedCallDenial(this.workspace, { name: tool.name, agentId: intent.request.agentId, actionClass: intent.actionClass,
       arguments: intent.request.args, requestedMode }, TOOLHUB_DECIDES); // AXR-01, re-read at execution
     if (governed !== null) return this.auditDenied(intent, "TOOLHUB_GOVERNED_CALL_DENIED", `${governed.label}: ${governed.reason}`,
@@ -695,13 +755,12 @@ export class ToolHubService {
         }
       );
     }
+    const noneLeft = dailyToolBudgetRefusal(budget, intent.actionClass);
     const executeBudgetExceeded =
       requestedMode === "EXECUTE" &&
-      (!budget.ok &&
-        (budget.exceededActionClasses.includes(intent.actionClass) ||
-          budget.reasons.some((reason) => /daily llm|per-minute llm|daily llm cost/i.test(reason))));
+      (noneLeft !== null || (!budget.ok && budget.reasons.some((reason) => /daily llm|per-minute llm|daily llm cost/i.test(reason))));
     if (executeBudgetExceeded) {
-      return this.auditDenied(intent, "BUDGET_EXCEEDED", budget.reasons.join("; "), {
+      return this.auditDenied(intent, "BUDGET_EXCEEDED", noneLeft ?? budget.reasons.join("; "), {
         executeAttempted: true,
         executeWithoutTicketAttempted: true
       });
@@ -713,8 +772,8 @@ export class ToolHubService {
     let ticketValid = false;
     let approvalUsedId: string | null = null;
     let approvalDecisionReceiptId: string | null = null;
-    const managedNeed = managedToolhubApproval(tool, intent.actionClass); // HP-22: re-read; an exec ticket never satisfies it
-    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || managedNeed !== null;
+    const person = personNeeded(tool, { workspace: this.workspace, agentId: intent.request.agentId, actionClass: intent.actionClass }); // HP-22: re-read; an exec ticket never satisfies it
+    const ticketRequired = tool.requireExecTicket === true || intent.decision.requiredExecTicket || intent.approvalRequired || person !== null;
     if (requestedMode === "EXECUTE" && ticketRequired) {
       const approvalRef = input.approvalRequestId ?? input.approvalId;
       if (approvalRef) {
@@ -727,6 +786,8 @@ export class ToolHubService {
           expectedActionClass: intent.actionClass
         });
         if (!approvalCheck.ok) {
+          if (approvalCheck.status === null && approvalRef === intent.approvalRequestId)
+            this.commandReviews.onUnavailableRequest(approvalRef, intent.request.agentId);
           const replay = approvalCheck.status === "CONSUMED";
           return this.auditDenied(
             intent,
@@ -743,8 +804,8 @@ export class ToolHubService {
         approvalUsedId = approvalRef;
         ticketValid = true;
       } else {
-        if (!input.execTicket || managedNeed !== null) {
-          return this.auditDenied(intent, managedNeed === null ? "EXEC_TICKET_MISSING" : "MANAGED_APPROVAL_REQUIRED", managedNeed ?? "Execute attempted without required ticket", {
+        if (!input.execTicket || person !== null) {
+          return this.auditDenied(intent, person?.code ?? "EXEC_TICKET_MISSING", person?.reason ?? "Execute attempted without required ticket", {
             executeAttempted: true,
             executeWithoutTicketAttempted: true
           });
@@ -773,7 +834,7 @@ export class ToolHubService {
     }
 
     const simulate = effectiveMode !== "EXECUTE";
-    const validation = this.validateToolArgs(tool, intent.request.args, simulate);
+    const validation = validateToolArgs(this.workspace, tool, intent.request.args, simulate);
     if (!validation.ok) {
       return this.auditDenied(intent, "TOOLHUB_BYPASS_ATTEMPTED", validation.reason ?? "tool argument validation failed", {
         executeAttempted: requestedMode === "EXECUTE",
@@ -834,6 +895,9 @@ export class ToolHubService {
       execTicketValid: ticketValid, approvalId: approvalUsedId, approvalDecisionReceiptId, blastRadiusConsent,
       signal: signal => this.appendOutcomeSignal({ ...signal, intent })
     };
+    // Stop offering a second form of permission as soon as dispatch begins.
+    // The action journal still owns idempotency and recovery.
+    if (!simulate && Object.hasOwn(commandInputs, tool.name)) intent.dispatchStarted = true;
     if (journaled) {
       let evidence: ReturnType<typeof openToolhubExecutionEvidence> | undefined;
       const outcome = await this.actionJournal.dispatch({
@@ -853,11 +917,12 @@ export class ToolHubService {
         catch { return { executionId, agentId: intent.request.agentId, allowed: false, effectiveMode,
           result: outcome.result, reasons: [outcome.reasonCode], action: { ...outcome.action, evidenceComplete: false } }; }
       }
+      const view = executionView(evidence?.privateCommand ?? Object.hasOwn(commandInputs, tool.name), outcome.result, blastRadiusConsent);
       this.executions.set(executionId, { executionId, ts: Date.now(), intentId: intent.intentId, agentId: intent.request.agentId,
-        toolName: tool.name, requestedMode, effectiveMode, allowed: true, reasons, result: outcome.result, eventIds: evidence?.eventIds ?? [] });
-      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, result: outcome.result, reasons,
+        toolName: tool.name, requestedMode, effectiveMode, allowed: true, reasons, result: view.result, eventIds: evidence?.eventIds ?? [] });
+      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, ...view, reasons,
         action: outcome.action, actionReceipt: evidence?.actionReceipt, resultReceipt: evidence?.resultReceipt,
-        blastRadiusReceipt: evidence?.actionReceipt, blastRadiusConsent };
+        blastRadiusReceipt: evidence?.actionReceipt };
     }
     if (approvalUsedId) {
       // Non-journaled compatibility path, reached with an approval only when the call was downgraded to SIMULATE.
@@ -865,7 +930,9 @@ export class ToolHubService {
       try { consume = consumeApprovedExecution({ workspace: this.workspace, approvalId: approvalUsedId, expectedAgentId: intent.request.agentId, executionId }); } catch { /* unreadable: denied below */ }
       if (!consume?.consumed) return this.auditDenied(intent, consume ? "APPROVAL_REPLAY_ATTEMPTED" : "APPROVAL_QUORUM_FAILED", consume?.reason ?? "approval consumption could not be recorded", { executeAttempted: true, executeWithoutTicketAttempted: true });
     }
-    const evidence = openToolhubExecutionEvidence(evidenceInput);
+    let evidence: ReturnType<typeof openToolhubExecutionEvidence>;
+    try { evidence = openToolhubExecutionEvidence(evidenceInput); }
+    catch (error) { if (error instanceof UsedUpToday) return this.auditDenied(intent, error.auditType, error.message, { executeAttempted: true }); throw error; }
     try {
       const resultPayload = await this.runTool(tool.name, intent.request.args, simulate, validation.file).catch((error: unknown) => {
         if (!simulate && (tool.name === "fs.read" || tool.name === "fs.write")) evidence.recordResult(toolhubFailureOutcome(tool.name, error));
@@ -874,87 +941,17 @@ export class ToolHubService {
       evidence.recordResult(simulate
         ? { state: "completed", effect: null, reasonCode: "completed", result: resultPayload, bodySucceeded: true }
         : classifyToolhubOutcome(intent.actionClass, resultPayload));
+      const view = executionView(evidence.privateCommand, resultPayload, blastRadiusConsent);
       this.executions.set(executionId, { executionId, ts: Date.now(), intentId: intent.intentId, agentId: intent.request.agentId,
-        toolName: intent.request.toolName, requestedMode, effectiveMode, allowed: true, reasons, result: resultPayload, eventIds: evidence.eventIds });
-      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, result: resultPayload,
-        actionReceipt: evidence.actionReceipt, resultReceipt: evidence.resultReceipt, blastRadiusReceipt: evidence.actionReceipt, blastRadiusConsent, reasons };
+        toolName: intent.request.toolName, requestedMode, effectiveMode, allowed: true, reasons, result: view.result, eventIds: evidence.eventIds });
+      return { executionId, agentId: intent.request.agentId, allowed: true, effectiveMode, ...view,
+        actionReceipt: evidence.actionReceipt, resultReceipt: evidence.resultReceipt, blastRadiusReceipt: evidence.actionReceipt, reasons };
     } finally { evidence.close(); }
   }
 
   private async runTool(toolName: string, args: Record<string, unknown>, simulate: boolean,
     checked: CheckedFile | undefined, key?: { idempotencyKey: string; header: string | null }): Promise<Record<string, unknown>> {
-    const cwd = resolve(this.workspace, String(args.cwd ?? this.workspace));
-    if (toolName === "fs.read" || toolName === "fs.write") {
-      const path = resolve(this.workspace, String(args.path ?? ""));
-      if (!simulate && !checked) throw new Error("Missing checked ToolHub file path.");
-      const file = { path, checkedPath: checked?.path ?? path, simulate };
-      return toolName === "fs.read"
-        ? executeFsRead({ ...file, identity: checked?.identity ?? null, root: checked?.root, folders: checked?.folders, maxBytes: Number(args.maxBytes ?? 200000) })
-        : executeFsWrite({ ...file, root: checked?.root, content: String(args.content ?? "") });
-    }
-
-    if (toolName === "git.status") {
-      const out = executeGit({ subcommand: "status", args: ["--porcelain"], cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
-      return out;
-    }
-
-    if (toolName === "git.commit") {
-      const commitArgs = Array.isArray(args.args) ? args.args.map(String) : ["-m", String(args.message ?? "amc commit")];
-      const out = executeGit({ subcommand: "commit", args: commitArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
-      return out;
-    }
-
-    if (toolName === "git.push") {
-      const pushArgs = Array.isArray(args.args) ? args.args.map(String) : [];
-      const out = executeGit({ subcommand: "push", args: pushArgs, cwd, simulate, timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS });
-      return out;
-    }
-
-    if (toolName === "http.fetch") {
-      const url = String(args.url ?? "");
-      const method = args.method ? String(args.method) : "GET";
-      const headers: Record<string, string> = {};
-      if (args.headers && typeof args.headers === "object") {
-        for (const [key, value] of Object.entries(args.headers as Record<string, unknown>)) {
-          headers[key] = String(value);
-        }
-      }
-      const body = typeof args.body === "string" ? args.body : undefined;
-      const out = await executeHttpFetch({
-        workspace: this.workspace,
-        url,
-        method,
-        headers,
-        body,
-        simulate,
-        ...(key?.header ? { idempotency: { header: key.header, key: key.idempotencyKey } } : {})
-      });
-      return out;
-    }
-
-    if (toolName === "process.spawn") {
-      const binary = String(args.binary ?? "");
-      const argv = Array.isArray(args.argv) ? args.argv.map(String) : [];
-      const env = args.env && typeof args.env === "object" ? Object.fromEntries(Object.entries(args.env as Record<string, unknown>).map(([k, v]) => [k, String(v)])) : {};
-      const out = executeProcessSpawn({
-        binary,
-        argv,
-        cwd,
-        env,
-        simulate,
-        timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
-      });
-      return out;
-    }
-
-    throw new Error(`Unsupported tool implementation: ${toolName}`);
-  }
-
-  private validateToolArgs(tool: NonNullable<ReturnType<typeof findToolDefinition>>, args: Record<string, unknown>, simulate: boolean):
-    { ok: boolean; reason?: string; file?: CheckedFile } {
-    const verdict = validateToolRequest({ workspace: this.workspace, tool, args });
-    if (!verdict.ok || simulate || (tool.name !== "fs.read" && tool.name !== "fs.write")) return verdict;
-    return checkFsTarget(this.workspace, resolve(this.workspace, String(args.path ?? "")), tool);
+    return runBuiltIn(this.workspace, toolName, args, simulate, checked, key);
   }
 
   private auditDenied(
@@ -972,11 +969,10 @@ export class ToolHubService {
     const ledger = openLedger(this.workspace);
     const sessionId = `toolhub-deny-${randomUUID()}`;
     const eventIds: string[] = [];
-    // A validator's reason quotes the agent's arguments (`path '...' not in allowlist`) and so does the consent: in an
-    // opted-in workspace both are stored redacted, in payload and meta, and the digest is over the redacted consent.
-    const blastRadiusConsent = redactedEvidenceValue(this.workspace, opts?.blastRadiusConsent);
+    // A validator's reason can quote arguments. Store the same redacted consent in the payload and metadata.
+    const { privateCommand, blastRadiusConsent } = toolEvidencePrivacy(this.workspace, intent.request.toolName, intent.request.args, opts?.blastRadiusConsent);
     const blastRadiusConsentHash = blastRadiusConsent ? sha256Hex(canonicalize(blastRadiusConsent)) : null;
-    const storedMessage = String(redactedEvidenceValue(this.workspace, message));
+    const storedMessage = privateCommand ? "[REDACTED]" : String(redactedEvidenceValue(this.workspace, message));
 
     try {
       ledger.startSession({

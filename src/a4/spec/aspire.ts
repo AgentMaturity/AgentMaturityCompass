@@ -16,7 +16,11 @@ import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { proposeNextAction, readinessItemBuilders, type A4ReadinessItem, type A4ReadinessQuery, type A4ReadinessState } from "../a4Readiness.js";
 import type { A4Producer } from "../a4RouterStages.js";
-import { a4AnswerSchema, a4HypothesisSchema, type A4Answer, type A4Hypothesis, type A4Question, type A4Stage, type A4Step } from "../a4Schema.js";
+import { stageSpecOf } from "../a4State.js";
+export { stageSpecOf } from "../a4State.js";
+import { a4HypothesisSchema, type A4Answer, type A4Hypothesis, type A4Question, type A4Stage, type A4Step } from "../a4Schema.js";
+import { listValue } from "./providerAnswer.js";
+export { listValue } from "./providerAnswer.js";
 
 const question = (id: string, prompt: string, kind: A4Question["kind"], required: boolean, dependsOn: string[] = []): A4Question =>
   ({ id, stage: "aspire", prompt, dependsOn, required, kind });
@@ -41,7 +45,7 @@ export const QUESTIONS: A4Question[] = [
 ];
 
 /** The values a choice question takes (archetypeInterest takes a listed archetype id). `riskTier` keeps the context-graph spelling. */
-const CHOICES: Readonly<Record<string, readonly string[]>> = {
+export const CHOICES: Readonly<Record<string, readonly string[]>> = {
   expertise: ["novice", "practitioner", "expert"], riskTier: ["low", "med", "high", "critical"], governance: ["regulated", "standard"]
 };
 
@@ -77,11 +81,6 @@ export const PRODUCERS: readonly A4Producer[] = (["understand", "explain", "prop
 export const ASPIRE_SPEC_SCHEMA = "amc.a4-aspire-spec/v1";
 export const ASPIRE_CLAIM_BOUNDARY = "A brief is a statement of intent; no outcome is claimed.";
 
-/** A list answer: an array of strings, or text with one entry per line. */
-export function listValue(value: unknown): string[] {
-  const items = Array.isArray(value) ? value : typeof value === "string" ? value.split("\n") : [];
-  return items.filter((entry): entry is string => typeof entry === "string").map((entry) => entry.trim()).filter((entry) => entry.length > 0);
-}
 export const textValue = (value: unknown): string | null => (typeof value === "string" && value.trim().length > 0 ? value.trim() : null);
 const answered = (value: unknown): boolean => listValue(value).length > 0;
 
@@ -127,16 +126,6 @@ export function answerGaps(answers: readonly A4Answer[]): { missing: string[]; s
   return { missing, stale, invalid };
 }
 
-/** The newest revision recorded at `stage`: its spec, its answers (one that does not parse is left out) and its number. */
-export function stageSpecOf(state: Pick<A4ReadinessState, "revisions">, stage: A4Stage): { spec: Record<string, unknown>; answers: A4Answer[]; revisionNo: number | null } {
-  const revision = state.revisions.filter((row) => row.stage === stage).at(-1);
-  const spec = revision ? JSON.parse(revision.spec_json) as Record<string, unknown> : {};
-  const answers = Array.isArray(spec.answers) ? spec.answers.flatMap((answer) => {
-    const parsed = a4AnswerSchema.safeParse(answer);
-    return parsed.success ? [parsed.data] : [];
-  }) : [];
-  return { spec, answers, revisionNo: revision?.revision_no ?? null };
-}
 /** The newest Aspire revision's spec and answers (the stage's record). */
 export function aspireSpecOf(state: Pick<A4ReadinessState, "revisions">): ReturnType<typeof stageSpecOf> {
   return stageSpecOf(state, "aspire");
@@ -294,6 +283,17 @@ function buildItems(state: A4ReadinessState, spec: Record<string, unknown>, revi
         : ["AGENT_CONFIG_SIGNATURE_INVALID", typeof signature.reasonCode === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(signature.reasonCode) ? signature.reasonCode : "SIGNATURE_INVALID"] }));
   }
   return items;
+}
+
+/**
+ * Every part says it when the chats of the agent miss its rules now (the live facts): the file is gone, or it is not the one that a Build
+ * signed last. Only a Build writes it anew, and that can need other people. So this is an open point and never holds a part up.
+ */
+export function chatsToldRules(_state: A4ReadinessState, { live }: A4ReadinessQuery): A4ReadinessItem[] {
+  const missing = live.untoldRules;
+  return !missing ? [] : [item("chats_told_rules", "BLOCKED", { section: "implementation", kind: "evidence_untrusted", mandatory: false, reasonCodes: ["CONTEXT_PLUGIN_UNVERIFIED"],
+    nextAction: { label: `The file with this agent's rules is gone or changed. ${missing.stops ? "This folder asks no AI without them." : "Its chats work without them."} `
+      + `AMC writes it anew when the plan of ${missing.anew ? "Job or Rules" : "Rules"} is carried out.` } })];
 }
 
 /**

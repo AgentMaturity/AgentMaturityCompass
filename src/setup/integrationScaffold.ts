@@ -12,6 +12,10 @@
  * - OpenAPI spec generation for Bridge endpoints
  */
 
+import { bridgeOperations, reportingPermission } from "../bridge/bridgeOpenapi.js";
+import { providerSchema } from "../bridge/hookProviders.js";
+import { amcVersion } from "../version.js";
+import { bridgeTemplate } from "./bridgeTemplates.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { AEP_01_SOURCE_COMMIT, observedAepActionEventSchema } from "../bridge/hookIngress.js";
@@ -127,347 +131,8 @@ export interface OpenApiSpec {
 /**
  * Generate an integration scaffold for a specific framework.
  */
-export function generateScaffold(framework: IntegrationFramework): IntegrationScaffold {
-  const generators: Record<IntegrationFramework, () => IntegrationScaffold> = {
-    express: generateExpressScaffold,
-    fastapi: generateFastApiScaffold,
-    flask: generateFlaskScaffold,
-    langchain: generateLangchainScaffold,
-    llamaindex: generateLlamaIndexScaffold,
-    "generic-http": generateGenericHttpScaffold,
-    custom: generateCustomScaffold,
-  };
-
-  return (generators[framework] ?? generators.custom)();
-}
-
-function generateExpressScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "express",
-    language: "typescript",
-    files: [
-      {
-        path: "src/middleware/amcMiddleware.ts",
-        content: [
-          'import { type Request, type Response, type NextFunction } from "express";',
-          "",
-          "export function amcEvidenceMiddleware(bridgeUrl: string) {",
-          "  return async (req: Request, res: Response, next: NextFunction) => {",
-          "    const start = Date.now();",
-          "    const originalSend = res.send.bind(res);",
-          "    res.send = function(body: any) {",
-          "      const latency = Date.now() - start;",
-          "      // Log telemetry evidence to AMC bridge",
-          '      fetch(`${bridgeUrl}/bridge/telemetry`, {',
-          '        method: "POST",',
-          '        headers: { "Content-Type": "application/json", "Authorization": String(req.headers.authorization ?? "") },',
-          "        body: JSON.stringify({",
-          '          sessionId: String(req.headers["x-session-id"] ?? "unknown"),',
-          '          eventType: "agent_stdout",',
-          "          payload: { event: \"http_request\", method: req.method, path: req.path, status: res.statusCode, latency },",
-          "        }),",
-          '      }).catch(() => { /* non-blocking */ });',
-          "      return originalSend(body);",
-          "    };",
-          "    next();",
-          "  };",
-          "}",
-        ].join("\n"),
-        description: "Express middleware for AMC evidence collection",
-      },
-      {
-        path: "src/middleware/amcLeaseMiddleware.ts",
-        content: [
-          'import { type Request, type Response, type NextFunction } from "express";',
-          "",
-          "export function amcLeaseMiddleware(bridgeUrl: string) {",
-          "  return async (req: Request, res: Response, next: NextFunction) => {",
-          '    const leaseToken = req.headers["x-amc-lease"];',
-          "    if (!leaseToken) {",
-          '      return res.status(401).json({ error: "Missing AMC lease token" });',
-          "    }",
-          "    // Bridge routes enforce lease validity on every request.",
-          "    next();",
-          "  };",
-          "}",
-        ].join("\n"),
-        description: "Express middleware for AMC lease forwarding",
-      },
-    ],
-    instructions: [
-      "npm install @anthropic-ai/amc-sdk (when available)",
-      "Import amcEvidenceMiddleware in your Express app",
-      "app.use(amcEvidenceMiddleware('http://localhost:3212'))",
-      "Set AMC_BRIDGE_URL environment variable",
-      "Run amc up to start Studio + Bridge routes",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateFastApiScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "fastapi",
-    language: "python",
-    files: [
-      {
-        path: "middleware/amc_middleware.py",
-        content: [
-          "import httpx",
-          "import time",
-          "import os",
-          "from fastapi import Request, Response",
-          "from starlette.middleware.base import BaseHTTPMiddleware",
-          "",
-          "AMC_BRIDGE_URL = os.getenv('AMC_BRIDGE_URL', 'http://localhost:3212')",
-          "",
-          "class AMCEvidenceMiddleware(BaseHTTPMiddleware):",
-          "    async def dispatch(self, request: Request, call_next):",
-          "        start = time.time()",
-          "        response = await call_next(request)",
-          "        latency_ms = int((time.time() - start) * 1000)",
-          "        # Non-blocking evidence logging",
-          "        try:",
-          "            async with httpx.AsyncClient() as client:",
-          "                await client.post(",
-          "                    f'{AMC_BRIDGE_URL}/bridge/telemetry',",
-          "                    headers={'Authorization': request.headers.get('authorization', '')},",
-          "                    json={",
-          "                        'sessionId': request.headers.get('x-session-id', 'unknown'),",
-          "                        'eventType': 'agent_stdout',",
-          "                        'payload': {",
-          "                            'event': 'http_request',",
-          "                            'method': request.method,",
-          "                            'path': str(request.url.path),",
-          "                            'status': response.status_code,",
-          "                            'latency': latency_ms,",
-          "                        },",
-          "                    }",
-          "                )",
-          "        except Exception:",
-          "            pass  # Non-blocking",
-          "        return response",
-        ].join("\n"),
-        description: "FastAPI middleware for AMC evidence collection",
-      },
-    ],
-    instructions: [
-      "pip install httpx",
-      "Import AMCEvidenceMiddleware in your FastAPI app",
-      "app.add_middleware(AMCEvidenceMiddleware)",
-      "Set AMC_BRIDGE_URL environment variable",
-      "Run amc up to start Studio + Bridge routes",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateFlaskScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "flask",
-    language: "python",
-    files: [
-      {
-        path: "middleware/amc_flask.py",
-        content: [
-          "import requests",
-          "import time",
-          "import os",
-          "from flask import request, g",
-          "",
-          "AMC_BRIDGE_URL = os.getenv('AMC_BRIDGE_URL', 'http://localhost:3212')",
-          "",
-          "def amc_before_request():",
-          "    g.amc_start_time = time.time()",
-          "",
-          "def amc_after_request(response):",
-          "    latency_ms = int((time.time() - getattr(g, 'amc_start_time', time.time())) * 1000)",
-          "    try:",
-          "        requests.post(",
-          "            f'{AMC_BRIDGE_URL}/bridge/telemetry',",
-          "            headers={'Authorization': request.headers.get('Authorization', '')},",
-          "            json={",
-          "                'sessionId': request.headers.get('X-Session-Id', 'unknown'),",
-          "                'eventType': 'agent_stdout',",
-          "                'payload': {",
-          "                    'event': 'http_request',",
-          "                    'method': request.method,",
-          "                    'path': request.path,",
-          "                    'status': response.status_code,",
-          "                    'latency': latency_ms,",
-          "                },",
-          "            },",
-          "            timeout=1,",
-          "        )",
-          "    except Exception:",
-          "        pass",
-          "    return response",
-          "",
-          "def init_amc(app):",
-          "    app.before_request(amc_before_request)",
-          "    app.after_request(amc_after_request)",
-        ].join("\n"),
-        description: "Flask integration for AMC evidence collection",
-      },
-    ],
-    instructions: [
-      "pip install requests",
-      "from middleware.amc_flask import init_amc",
-      "init_amc(app)",
-      "Set AMC_BRIDGE_URL environment variable",
-      "Run amc up to start Studio + Bridge routes",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateLangchainScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "langchain",
-    language: "python",
-    files: [
-      {
-        path: "callbacks/amc_callback.py",
-        content: [
-          "import httpx",
-          "import os",
-          "from langchain_core.callbacks import BaseCallbackHandler",
-          "from typing import Any, Dict, List",
-          "",
-          "AMC_BRIDGE_URL = os.getenv('AMC_BRIDGE_URL', 'http://localhost:3212')",
-          "",
-          "class AMCCallbackHandler(BaseCallbackHandler):",
-          "    def on_llm_start(self, serialized: Dict[str, Any], prompts: List[str], **kwargs):",
-          "        self._log_event('llm_start', {'model': serialized.get('name', 'unknown')})",
-          "",
-          "    def on_llm_end(self, response, **kwargs):",
-          "        self._log_event('llm_end', {'generations': len(response.generations)})",
-          "",
-          "    def on_tool_start(self, serialized: Dict[str, Any], input_str: str, **kwargs):",
-          "        self._log_event('tool_start', {'tool': serialized.get('name', 'unknown')})",
-          "",
-          "    def _log_event(self, event_type: str, payload: dict):",
-          "        try:",
-          "            httpx.post(",
-          "                f'{AMC_BRIDGE_URL}/bridge/telemetry',",
-          "                headers={'Authorization': f\"Bearer {os.getenv('AMC_TOKEN', '')}\"},",
-          "                json={",
-          "                    'sessionId': 'langchain-session',",
-          "                    'eventType': 'agent_stdout',",
-          "                    'payload': {'event': event_type, 'details': payload},",
-          "                },",
-          "                timeout=1,",
-          "            )",
-          "        except Exception:",
-          "            pass",
-        ].join("\n"),
-        description: "LangChain callback handler for AMC evidence collection",
-      },
-    ],
-    instructions: [
-      "pip install httpx langchain-core",
-      "from callbacks.amc_callback import AMCCallbackHandler",
-      "llm = ChatAnthropic(callbacks=[AMCCallbackHandler()])",
-      "Set AMC_BRIDGE_URL environment variable",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateLlamaIndexScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "llamaindex",
-    language: "python",
-    files: [
-      {
-        path: "callbacks/amc_llamaindex.py",
-        content: [
-          "import httpx",
-          "import os",
-          "from llama_index.core.callbacks import CallbackManager, CBEventType, LlamaDebugHandler",
-          "",
-          "AMC_BRIDGE_URL = os.getenv('AMC_BRIDGE_URL', 'http://localhost:3212')",
-          "",
-          "class AMCLlamaIndexHandler(LlamaDebugHandler):",
-          "    def on_event_start(self, event_type, payload=None, event_id='', **kwargs):",
-          "        self._log('start', event_type.value, payload)",
-          "        return super().on_event_start(event_type, payload, event_id, **kwargs)",
-          "",
-          "    def on_event_end(self, event_type, payload=None, event_id='', **kwargs):",
-          "        self._log('end', event_type.value, payload)",
-          "        return super().on_event_end(event_type, payload, event_id, **kwargs)",
-          "",
-          "    def _log(self, phase, event_type, payload):",
-          "        try:",
-          "            httpx.post(",
-          "                f'{AMC_BRIDGE_URL}/bridge/telemetry',",
-          "                headers={'Authorization': f\"Bearer {os.getenv('AMC_TOKEN', '')}\"},",
-          "                json={",
-          "                    'sessionId': 'llamaindex-session',",
-          "                    'eventType': 'agent_stdout',",
-          "                    'payload': {'event': f'llamaindex_{phase}_{event_type}', 'details': str(payload)[:500]},",
-          "                },",
-          "                timeout=1,",
-          "            )",
-          "        except Exception:",
-          "            pass",
-        ].join("\n"),
-        description: "LlamaIndex callback handler for AMC evidence collection",
-      },
-    ],
-    instructions: [
-      "pip install httpx llama-index-core",
-      "from callbacks.amc_llamaindex import AMCLlamaIndexHandler",
-      "callback_manager = CallbackManager([AMCLlamaIndexHandler()])",
-      "Set AMC_BRIDGE_URL environment variable",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateGenericHttpScaffold(): IntegrationScaffold {
-  return {
-    scaffoldId: `scaffold_${randomUUID().slice(0, 12)}`,
-    framework: "generic-http",
-    language: "generic",
-    files: [
-      {
-        path: "amc-integration-guide.md",
-        content: [
-          "# AMC Integration Guide (Generic HTTP)",
-          "",
-          "## Telemetry Endpoint",
-          "POST {AMC_BRIDGE_URL}/bridge/telemetry",
-          '{"sessionId": "...", "eventType": "agent_stdout", "payload": {...}}',
-          "",
-          "## Bridge Call (lease enforced)",
-          "POST {AMC_BRIDGE_URL}/bridge/openai/v1/chat/completions",
-          'Authorization: Bearer <lease>',
-          '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"ping"}]}',
-          "",
-          "## Health Check",
-          "GET {AMC_BRIDGE_URL}/healthz",
-        ].join("\n"),
-        description: "Generic HTTP integration guide",
-      },
-    ],
-    instructions: [
-      "Set AMC_BRIDGE_URL environment variable",
-      "POST telemetry events to /bridge/telemetry",
-      "Send model calls to /bridge/* with Authorization: Bearer <lease>",
-      "Run amc up to start Studio + Bridge routes",
-    ],
-    createdTs: Date.now(),
-  };
-}
-
-function generateCustomScaffold(): IntegrationScaffold {
-  return generateGenericHttpScaffold();
+export function generateScaffold(framework: IntegrationFramework, agentId = "default"): IntegrationScaffold {
+  return bridgeTemplate(framework, agentId);
 }
 
 // ---------------------------------------------------------------------------
@@ -848,7 +513,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
     openapi: "3.1.0",
     info: {
       title: "AMC Bridge API",
-      version: "1.1.0",
+      version: amcVersion,
       description: "API for AMC bridge routes, telemetry ingestion, and model routing.",
     },
     paths: {
@@ -861,9 +526,11 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
       },
       "/bridge/telemetry": {
         post: {
-          summary: "Ingest telemetry event",
+          summary: "Record an application self-report",
+          description: reportingPermission + " Applications report their own activity. This record cannot establish that AMC launched the process.",
+          security: [{ leaseToken: [] }],
           tags: ["telemetry"],
-          requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/TelemetryEvent" } } } },
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/TelemetryEvent" } } } },
           responses: { "200": { description: "Telemetry accepted" }, "401": { description: "Missing or invalid lease/auth" } },
         },
       },
@@ -935,6 +602,8 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
           summary: "Return a provider-native signed pre-tool control response",
           description: "Loopback-only AMC control route. Raw provider input is evaluated in memory and not retained. The exact provider response is bound to a signed guard_check receipt.",
           tags: ["hooks", "control"],
+          parameters: [{ in: "header", name: "x-amc-hook-provider", required: true,
+            schema: { type: "string", enum: providerSchema.options.filter(value => value !== "acs") } }],
           security: [{ leaseToken: [] }],
           requestBody: {
             required: true,
@@ -953,30 +622,7 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
           }
         }
       },
-      "/bridge/openai/v1/chat/completions": {
-        post: {
-          summary: "OpenAI chat completions via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/BridgeChatRequest" } } } },
-          responses: { "200": { description: "Chat completion response" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
-      "/bridge/openai/v1/responses": {
-        post: {
-          summary: "OpenAI responses via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
-          responses: { "200": { description: "Responses API output" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
-      "/bridge/openai/v1/batches": {
-        post: {
-          summary: "OpenAI batch processing via bridge",
-          tags: ["model"],
-          requestBody: { content: { "application/json": { schema: { type: "object" } } } },
-          responses: { "200": { description: "Batch accepted" }, "401": { description: "Missing or invalid lease/auth" } },
-        },
-      },
+      ...bridgeOperations()
     },
     components: {
       securitySchemes: {
@@ -993,7 +639,8 @@ export function generateBridgeOpenApiSpec(): OpenApiSpec {
           properties: {
             sessionId: { type: "string" },
             eventType: { type: "string", enum: ["agent_process_started", "agent_stdout", "agent_stderr", "agent_process_exited"] },
-            payload: { type: "object" },
+            payload: { oneOf: [{ type: "object" }, { type: "string" }] },
+            complete: { type: "boolean", description: "Seal this report after the event." },
             correlationId: { type: "string" },
             runId: { type: "string" },
             provider: { type: "string" },

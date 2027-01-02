@@ -214,6 +214,7 @@ appendFileSync(process.env.P208_OWNED_PIDS,JSON.stringify({pid:process.pid,paren
     NODE_OPTIONS: [process.env.NODE_OPTIONS, "--import", pathToFileURL(preload).href].filter(Boolean).join(" ") } }); closers.unshift(child.stop);
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   const handshakeDeadline = new Promise<never>((_done, reject) => { watchdog = setTimeout(() => reject(new Error("owned synchronous SDK did not reach its real HTTP bridge")), 5_000); });
+  const errors: unknown[] = [];
   try {
     await Promise.race([waiting, handshakeDeadline, child.closed.then(() => { throw new Error("owned SDK child closed before its actual HTTP bridge handshake"); })]);
     clearTimeout(watchdog);
@@ -224,13 +225,18 @@ appendFileSync(process.env.P208_OWNED_PIDS,JSON.stringify({pid:process.pid,paren
     expect(() => process.kill(bridge!.pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     expect(() => process.kill(-child.child.pid!, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     expect(existsSync(join(root, "must-not-publish-after-cleanup.json"))).toBe(false);
+  } catch (error) {
+    errors.push(error);
   } finally {
     clearTimeout(watchdog); resume();
     if (child.child.pid !== undefined) {
-      try { process.kill(-child.child.pid, "SIGKILL"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+      try { process.kill(-child.child.pid, "SIGKILL"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") errors.push(error); }
     }
-    await boundedOwnedOracle(child.closed, 2_000); await boundedOwnedOracle(child.stop(), 4_000);
+    try { await boundedOwnedOracle(child.closed, 2_000); } catch (error) { errors.push(error); }
+    try { await boundedOwnedOracle(child.stop(), 4_000); } catch (error) { errors.push(error); }
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, "owned SDK child check and cleanup failed");
 }, 15_000);
 
 test("actual native notary TCP is refused by the signed residency destination policy before any HTTP/sign request", async () => {

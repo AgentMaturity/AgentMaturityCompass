@@ -616,9 +616,11 @@ const OUT = join(ROOT, "website/figures");
 const preview = args.indexOf("--preview");
 if (preview !== -1) {
   const dir = resolve(args[preview + 1]);
+  const { frame } = await import("./site/frame.mjs");
+  const shell = frame("figures");
   mkdirSync(dir, { recursive: true });
   for (const figure of built) {
-    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${figure.title}</title><base href="../"><link rel="stylesheet" href="brand.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="anatomy.css"></head><body><main data-story style="max-width:1100px;margin:20px auto;padding:0 16px"><div data-figure-src="figures/${figure.name}.json"></div></main><script src="anatomy.js"></script></body></html>`;
+    const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${figure.title}</title><base href="../"><link rel="stylesheet" href="brand.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="anatomy.css">${shell.head}<link rel="stylesheet" href="look/reading.css"></head><body class="o-world reading">${shell.top}<main data-story style="max-width:1100px;margin:20px auto;padding:0 16px"><div data-figure-src="figures/${figure.name}.json"></div></main><script src="anatomy.js"></script>${shell.foot}</body></html>`;
     writeFileSync(join(dir, `figure-${figure.name}.html`), page);
   }
 }

@@ -6,7 +6,7 @@
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
-import { approvalPolicyPath, approvalPolicySigPath, verifyApprovalPolicySignature } from "../../approvals/approvalPolicyEngine.js";
+import { approvalPolicyPath, approvalPolicySigPath, canCreateFirstApprovalPolicy, verifyApprovalPolicySignature } from "../../approvals/approvalPolicyEngine.js";
 import { ensureLeaseRevocationStore, issueLeaseForCli, parseLeaseTtlToMs } from "../../leases/leaseCli.js";
 import { leasePayloadSchema, type LeasePayload } from "../../leases/leaseSchema.js";
 import { workspaceIdFromDirectory } from "../../workspaces/workspaceId.js";
@@ -286,10 +286,10 @@ export function controlApprovalPolicy(workspace: string, mode: HookMode) {
   const before = snapshot(path);
   const sigBefore = snapshot(sigPath);
   if (mode === "control") {
-    if (before.existed !== sigBefore.existed) {
+    if (before.existed !== sigBefore.existed || (!before.existed && !canCreateFirstApprovalPolicy(workspace))) {
       throw new HookIntegrationError(
         "HOOK_CONTROL_POLICY_INVALID",
-        "control mode requires a complete signed approval policy; repair it with amc policy approval init",
+        "Control mode requires a complete signed approval policy. Recover the original signed rules and verify the workspace history.",
       );
     }
     if (before.existed) {
@@ -375,9 +375,10 @@ export function managedLeaseStatus(workspace: string, tokenPath: string,
 /** A provider's signed installation manifest, or null when neither it nor its signature exists; anything else throws. */
 export function loadSignedHookManifest<T>(workspace: string, paths: { manifest: string; signature: string }, schema: z.ZodType<T>, label: string): T | null {
   if (!existsSync(paths.manifest) && !existsSync(paths.signature)) return null;
-  const verification = existsSync(paths.manifest) && existsSync(paths.signature) ? verifySignedFileWithAuditor(workspace, paths.manifest) : null;
+  const bytes = existsSync(paths.manifest) ? readFileSync(paths.manifest) : null;
+  const verification = bytes && existsSync(paths.signature) ? verifySignedFileWithAuditor(workspace, paths.manifest, bytes) : null;
   if (!verification?.valid) throw new HookIntegrationError("HOOK_MANIFEST_INVALID", `${label} hook installation manifest or its signature is missing or invalid`);
-  const parsed = schema.safeParse(JSON.parse(readFileSync(paths.manifest, "utf8")) as unknown);
+  const parsed = schema.safeParse(JSON.parse(bytes!.toString("utf8")) as unknown);
   if (!parsed.success) throw new HookIntegrationError("HOOK_MANIFEST_INVALID", `${label} hook installation manifest does not match schema`);
   return parsed.data;
 }

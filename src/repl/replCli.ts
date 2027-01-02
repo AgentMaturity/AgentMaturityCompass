@@ -1,5 +1,5 @@
 /**
- * Register the REPL as a Commander command + wire bare `amc` to it.
+ * Register the REPL as a Commander command. Bare `amc` opens the front door.
  */
 
 import type { Command } from "commander";

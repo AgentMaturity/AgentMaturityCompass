@@ -78,7 +78,7 @@ export const QUESTIONS: A4Question[] = [
 export const ADAPT_SPEC_SCHEMA = "amc.a4-adapt-spec/v1";
 export const ADAPT_CLAIM_BOUNDARY = "Applicability is compiled from declared facts and an experimental catalog; an expert has not reviewed it.";
 /** catalog/README.md lines 8-10, verbatim (D-08). Adapt never composes an "experimental" sentence of its own. */
-export const CATALOG_EXPERIMENTAL_NOTICE = "Every record here is `experimental`: it was drafted by an agent, its citations are not yet fetched, hashed or legally reviewed, and no named expert has approved it.";
+export const CATALOG_EXPERIMENTAL_NOTICE = "Every record here is `experimental`. An agent drafted it. Some source documents have been checked and others still need checking. No named expert has approved these records or completed a legal review.";
 export const ACTIVATE_PLAN_EFFECT_ID = "a4.adapt.activate_plan";
 /** The native task lease (P1-67): a Studio workspace-tools task started after activation runs under one. */
 export const NATIVE_LEASE_KEY = "P1-67";
@@ -128,9 +128,12 @@ export function catalogTerms(): Record<keyof typeof VOCABULARY_OF, string[]> | n
 const TERM = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const MAX_TERMS = 64;
 const unknown = (entry: string): boolean => entry.toLowerCase() === "unknown";
-/** A list fact: its distinct terms, or null (unknown) when empty or "unknown". */
-export function factList(value: unknown): string[] | null {
-  const entries = listValue(value).filter((entry) => !unknown(entry));
+const acceptsNone = (fact: AdaptFact): boolean => ["domains", "entityTypes", "useCases", "dataClasses"].includes(fact);
+/** Only an explicit lone "none" asserts an empty set. Blank answers still mean unknown. */
+export function factList(value: unknown, fact?: AdaptFact): string[] | null {
+  const raw = listValue(value);
+  if (raw.length === 1 && raw[0] === "none" && (fact === undefined || acceptsNone(fact))) return [];
+  const entries = raw.filter((entry) => !unknown(entry));
   return entries.length === 0 ? null : [...new Set(entries)];
 }
 /** A one-term fact, or null (unknown). */
@@ -156,14 +159,16 @@ export function answerGaps(answers: readonly A4Answer[], carried: ReadonlyMap<st
   const { missing, stale } = askGaps(QUESTIONS, answers);
   const invalid: string[] = (Object.keys(FACTS) as AdaptFact[]).filter((fact) => {
     const value = factAnswer(answers, fact)?.value;
-    const terms = FACTS[fact] === "list" ? factList(value) ?? [] : [factTerm(value)].filter((term): term is string => term !== null);
+    const raw = listValue(value);
+    if (raw.includes("none")) return !acceptsNone(fact) || raw.length !== 1 || (Array.isArray(value) && value.length !== 1);
+    const terms = FACTS[fact] === "list" ? factList(value, fact) ?? [] : [factTerm(value)].filter((term): term is string => term !== null);
     if (terms.length > MAX_TERMS || terms.some((term) => !TERM.test(term))) return true;
     // A term the member typed for this fact must be one the catalog knows (a jurisdiction carried from Aspire's markets is
     // not checked here: it is changed at Aspire).
     const known = fact in VOCABULARY_OF && factAnswer(answers, fact)?.questionId === fact ? catalogTerms()?.[fact as keyof typeof VOCABULARY_OF] : undefined;
     if (known !== undefined && terms.some((term) => !known.includes(term))) return true;
     if (fact === "stations") return terms.some((term) => !(STATIONS as readonly string[]).includes(term));
-    return fact === "primaryStation" && terms.length > 0 && !(factList(values.get("stations")) ?? []).includes(terms[0]!);
+    return fact === "primaryStation" && terms.length > 0 && !(factList(values.get("stations"), "stations") ?? []).includes(terms[0]!);
   });
   invalid.push(...memoryPolicyFields(values).invalid);
   const accept = textValue(values.get("acceptWidenings"));
@@ -383,6 +388,11 @@ function signingItems(state: A4ReadinessState, query: A4ReadinessQuery, spec: Re
   const attempts = new Set(state.chain.filter((link) => link.kind === "EFFECT_STARTED" && link.body.effect === ACTIVATE_PLAN_EFFECT_ID
     && completionGateId !== undefined && link.body.gateId === completionGateId).map((link) => link.body.effectId));
   const finished = state.chain.some((link) => link.kind === "EFFECT_FINISHED" && attempts.has(link.body.effectId));
+  // A new request can receive votes after a failed activation, before the retry starts.
+  // Only the original opening or one used by a new attempt can count towards activation itself.
+  const failed = !finished && [...state.chain].reverse().find(row => row.kind === "EFFECT_FAILED" && attempts.has(row.body.effectId));
+  const displayed = (failed && [...state.chain].reverse().find(row => row.kind === "EFFECT_GATE_OPENED"
+    && row.body.gateId === completionGateId && row.body.effect === ACTIVATE_PLAN_EFFECT_ID && row.seq > failed.seq)) || opened;
   const conformance = review?.conformance ?? null;
   const counts = conformance?.counts ?? {};
   const plan = currentPlan(spec, answers);
@@ -429,10 +439,13 @@ function signingItems(state: A4ReadinessState, query: A4ReadinessQuery, spec: Re
       : item("conformance_statement", "READY", { reasonCodes: ["pass", "fail", "not_evaluated", "not_applicable", "unresolved"]
         .map((key) => `${key.toUpperCase()}:${Number(counts[key]) || 0}`) }),
     // Opened: the engine request's own status as Studio read it (APPROVAL_STATUS, as Assemble's effect_gate), REVIEW_STATUS_NOT_READ when unread.
-    opened !== undefined && typeof opened.body.requestDigestSha256 === "string"
+    displayed && !finished && (query.live.driftedSlots?.length ?? 1) !== 0
+      ? item("plan_review_opened", "BLOCKED", { kind: "scope_changed", section: "governance", mandatory: false,
+        reasonCodes: ["RESOURCE_DRIFTED"], nextAction: { label: "Check the changed settings and request a new review in Adapt." } })
+      : displayed !== undefined && typeof displayed.body.requestDigestSha256 === "string"
       ? item("plan_review_opened", "READY", { section: "governance", mandatory: false, reasonCodes: ["EFFECT_GATE_OPENED",
-        query.live.engineRequests?.[String(opened.body.approvalRequestId)] ? `APPROVAL_STATUS:${query.live.engineRequests[String(opened.body.approvalRequestId)]}` : "REVIEW_STATUS_NOT_READ",
-        `APPROVAL_REQUEST:${String(opened.body.approvalRequestId)}:${opened.body.requestDigestSha256}`, `GATE:${String(opened.body.gateId)}`] })
+        query.live.engineRequests?.[String(displayed.body.approvalRequestId)] ? `APPROVAL_STATUS:${query.live.engineRequests[String(displayed.body.approvalRequestId)]}` : "REVIEW_STATUS_NOT_READ",
+        `APPROVAL_REQUEST:${String(displayed.body.approvalRequestId)}:${displayed.body.requestDigestSha256}`, `GATE:${String(displayed.body.gateId)}`] })
       : item("plan_review_opened", "WAITING", { kind: "review_pending", section: "governance", mandatory: false, reasonCodes: ["EFFECT_GATE_NOT_OPEN"],
         nextAction: { label: `Once the completion gate has its quorum, an owner opens ${ACTIVATE_PLAN_EFFECT_ID}: a second, separately decided plan review` } }),
     finished ? item("plan_activated", "READY", { reasonCodes: ["PLAN_ACTIVATED"] })
@@ -622,7 +635,7 @@ export function adaptItems(state: A4ReadinessState, query: A4ReadinessQuery): A4
   const regulated = isRegulated(state, query.floor);
   const unknownFacts = (Object.keys(FACTS) as AdaptFact[]).filter((fact) => {
     const value = factAnswer(answers, fact)?.value;
-    return FACTS[fact] === "list" ? factList(value) === null : factTerm(value) === null;
+    return FACTS[fact] === "list" ? factList(value, fact) === null : factTerm(value) === null;
   });
   return [
     askCodes.length === 0 ? item("ask_complete", "READY")

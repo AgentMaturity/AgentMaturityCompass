@@ -3,6 +3,7 @@ import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js
 import { imageRowMatchesSource } from "../attachments/imageMetadataStrip.js";
 import { decodeNativeOrderedInput, materializeNativeInputParts, NATIVE_ORDERED_INPUT_FORMAT, type NativeInputPart } from "../attachments/nativeOrderedInput.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { forkWordsSchema, type ForkWords } from "../session/forkWords.js";
 import { readLoopInboxMeta } from "../session/loopEventMeta.js";
 import { openHistoryReader } from "../session/sessionHistoryReader.js";
 import { resolveSpilledInboxPayload, resolveSpilledInputPayload } from "../session/spill/spillInput.js";
@@ -12,9 +13,24 @@ import type { EvidenceEvent } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { ACP_MAX_SESSION_ROWS, validateAcpCommittedTail } from "./acpCommittedUpdates.js";
 import { ACP_ERROR, AcpFailure } from "./acpErrors.js";
+import { broughtByTool } from "../agent/toolPictures.js";
 import { acpSupportsImageInput, assertAcpRouteContent, type AcpPromptBlock, type AcpPromptRoute } from "./acpPromptInput.js";
-import { projectSessionUpdates } from "./acpProjection.js";
+import { projectSessionUpdates, type AcpSessionUpdate } from "./acpProjection.js";
 import { acpSupportsAudioInput } from "./acpAudioInput.js";
+import { ACP_RUNTIME_META_KEY } from "./acpRuntimeContracts.js";
+
+/** What an `_amc/session/fork` asks to copy: undefined for nothing. */
+export function acpForkWords(params: unknown): ForkWords | undefined {
+  const words = (params as { _meta?: Record<string, { words?: unknown } | null> | null })._meta?.[ACP_RUNTIME_META_KEY]?.words;
+  if (words === undefined) return undefined;
+  const read = forkWordsSchema.safeParse(words);
+  if (!read.success) throw new AcpFailure(ACP_ERROR.invalidParams, "words must be an object with an optional message number, upTo, from 0");
+  return read.data;
+}
+
+/** A client that asks for no history with `session/load`. */
+export const acpWithoutHistory = (params: unknown): boolean =>
+  (params as { _meta?: Record<string, { withoutHistory?: unknown } | null> | null })._meta?.[ACP_RUNTIME_META_KEY]?.withoutHistory === true;
 
 /** Authenticate and preflight the ENTIRE replay before the server sends any prefix.
  * This is not a cold-verifier result, and missing bytes are never replaced by labels.
@@ -26,18 +42,24 @@ export function prepareAcpHistory(options: {
   readonly route?: AcpPromptRoute;
   readonly orderedImageInput: boolean;
   readonly audioInput: boolean;
+  /** The client reads the record itself, as Studio does. Everything is checked as always, and nothing is sent. */
+  readonly withoutHistory?: boolean;
 }) {
   const { workspace, session, rows: stored } = options;
   if (stored.length === 0 || stored[0]?.event_type !== "session/open") refuse("native-session-opening-missing");
   const head = validateAcpCommittedTail(workspace, session.sessionId, stored, 0, null);
   const rows = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
   validateAcpOrderedHistory(workspace, rows);
-  const history = projectSessionUpdates(workspace, rows, 0, { includeUser: true });
-  if (history.unsigned > 0) refuse("unsigned-history");
-  const content = history.updates.flatMap(update => {
+  const content: AcpPromptBlock[] = [];
+  const collectUpdate = (update: AcpSessionUpdate): void => {
     const block = update.content as AcpPromptBlock | undefined;
-    return block?.type === "image" || block?.type === "audio" ? [block] : [];
-  });
+    if (block?.type === "image" || block?.type === "audio") content.push({ type: block.type, mimeType: block.mimeType } as AcpPromptBlock);
+  };
+  const history = projectSessionUpdates(workspace, rows, 0, { includeUser: true, ...(options.withoutHistory ? { collectUpdate } : {}) });
+  history.updates.forEach(collectUpdate);
+  // A picture that a tool brought is not in the updates, and the AI still gets it again with each request.
+  for (const row of rows) if (row.event_type === "user/attachment" && String(meta(row).mimeType).startsWith("image/") && broughtByTool(row, rows)) content.push({ type: "image", mimeType: String(meta(row).mimeType) });
+  if (history.unsigned > 0) refuse("unsigned-history");
   if (!acpSupportsImageInput(options.route) && content.some(block => block.type === "image")) {
     throw new AcpFailure(ACP_ERROR.invalidParams,
       "The selected native protocol cannot continue signed image history; select its original image-capable route. No fallback was used.");
@@ -74,7 +96,7 @@ export function assertAcpForkLineage(workspace: string, parentSessionId: string,
     if (source.length !== parent.seq + 1 || validateAcpCommittedTail(workspace, parentSessionId, source, 0, null) !== parent.finalEventHash) {
       refuse("fork-parent-head-changed");
     }
-    reader.assertUnchanged();
+    reader.assertOnlyAdded([]);
     return { parent, rows: source };
   } finally { reader.store.close(); }
 }

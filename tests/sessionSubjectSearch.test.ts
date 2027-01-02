@@ -276,23 +276,23 @@ test("withholds unsafe result addresses and refuses processes carrying an agent 
   expect(() => searchSessionSubjects(workspace, [marker])).toThrow("A person must run this command at a terminal.");
 });
 
-test("records archived and oversized signed rows as addressable manual omissions", () => {
+test("records deleted and oversized signed rows as addressable manual omissions", () => {
   const ledger = openLedger(workspace);
   let oversized: string;
-  let archived: string;
+  let pruned: string;
   try {
     ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: sha256Hex("fixture") });
     oversized = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", inline: true,
       meta: { oversized: "x".repeat(256 * 1024) } }).id;
-    archived = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", inline: true, payload: marker }).id;
+    pruned = ledger.appendEvidenceDetailed({ sessionId, runtime: "unknown", eventType: "audit", inline: true, payload: marker }).id;
     const triggers = ledger.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'evidence_events'").all() as { name: string }[];
     for (const { name } of triggers) ledger.db.exec(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
-    ledger.db.prepare("UPDATE evidence_events SET archived = 1 WHERE id = ?").run(archived);
+    ledger.db.prepare("UPDATE evidence_events SET payload_pruned = 1 WHERE id = ?").run(pruned);
   } finally { ledger.close(); }
   expect(searchSessionSubjects(workspace, [marker])).toMatchObject({ complete: false, hits: [], coverageFailures: [],
     contentOmissions: [
       { code: "byte-limit", count: 1, rows: [{ sessionId, eventId: oversized }] },
-      { code: "archived-or-pruned", count: 1, rows: [{ sessionId, eventId: archived }] }
+      { code: "archived-or-pruned", count: 1, rows: [{ sessionId, eventId: pruned }] }
     ] });
 });
 

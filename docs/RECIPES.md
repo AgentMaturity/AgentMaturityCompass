@@ -17,9 +17,14 @@ Start from:
 - `website/playground.html`
 - `docs/BROWSER_SANDBOX.md`
 
-## 4. Wrap an existing CLI agent
+## 4. Record an existing CLI agent
+
+Start AMC in a test workspace and configure the [generic launcher](adapters/generic-cli.md).
+Replace `my_agent.py` with your program. AMC records the process. Model calls appear only if they pass through the gateway.
+For other programs see [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations).
+
 ```bash
-amc wrap <adapter> -- <your command>
+amc adapters run --agent default --adapter generic-cli -- python3 my_agent.py
 ```
 
 ## 5. Run an assurance pack

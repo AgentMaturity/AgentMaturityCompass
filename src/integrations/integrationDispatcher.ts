@@ -86,7 +86,7 @@ function slackWebhookPayload(body: IntegrationDispatchPayload, channel?: string)
         type: "header",
         text: {
           type: "plain_text",
-          text: `AMC Incident: ${body.eventName}`
+          text: body.eventName === "ANSWER_READY" ? "A question to an AI has ended" : `AMC Incident: ${body.eventName}`
         }
       },
       {
@@ -482,6 +482,8 @@ export type IntegrationEventInput = {
   summary: string;
   details?: Record<string, unknown>;
   forceChannelId?: string;
+  noticeKeys?: readonly string[];
+  stopIncident?: boolean;
 };
 
 export async function dispatchIntegrationEvent(params: IntegrationEventInput): Promise<IntegrationDispatchOutcome> {
@@ -530,6 +532,10 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
     channels = channels.filter(channel => !isConnectorChannel(channel));
   }
   if (mode === "connector-publication") channels = channels.filter(isConnectorChannel);
+  if (mode === "connector-publication" && params.stopIncident)
+    channels = channels.filter(channel => !config.integrations.routing.WORKSPACE_STOPPED?.includes(channel.id));
+  if (params.noticeKeys) channels = channels.filter(channel => config.integrations.routing[params.eventName]?.includes(channel.id));
+  if (["PROJECT_WAITING", "WORKSPACE_STOPPED", "AGENT_QUIET", "QUESTION_WAITING", "SCHEDULE_ENDED", "TEST_FAILED"].includes(params.eventName) && mode !== "connector-publication") channels = [];
   if (mode === "manual" && channels.some(isConnectorChannel)) {
     if (getMode(params.workspace) === "agent") {
       const legacy = channels.filter(channel => !isConnectorChannel(channel));
@@ -567,7 +573,8 @@ async function dispatchIntegrationEventAttempt(params: IntegrationEventInput, be
       const sequence = nextIntegrationChannelSequenceInJournal(journal, params.workspace, channelId); reservedSequences.push({ channelId, sequence }); return sequence;
     }) : undefined
   });
-  const deliveries = prepared.deliveries;
+  const deliveries = prepared.deliveries.map(row => mode === "connector-publication" && params.noticeKeys
+    ? { ...row, noticeKeys: params.noticeKeys } : row);
   const policiesByChannelId = prepared.policiesByChannelId;
 
   if (deliveries.length === 0) {

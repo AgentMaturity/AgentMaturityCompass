@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, expect, test } from "vitest";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
 import { publicTaskHttpFixture, type PublicTaskFixture } from "./helpers/publicTaskHttpFixture.js";
 
 const fixtures: PublicTaskFixture[] = [];
@@ -133,3 +135,46 @@ test("an HTTP verifier label is withdrawn on evidence loss and is not restored b
   const reread = await f.poll(task.taskId);
   expect(reread.task.history.status).toBe("authenticated"); expect(reread.task.verification).toBe("not-verified");
 }, 60_000);
+
+test.each(["deny", "cancel"])("a second person's Studio stream learns of a chat approval without the call · %s", async action => {
+  const f = await publicTaskHttpFixture("success", "sqlite", { fileCheck: true });
+  fixtures.push(f);
+  const config = defaultToolsConfig();
+  config.tools.allowedTools = config.tools.allowedTools.filter(tool => tool.name === "fs.write");
+  initToolsConfig(f.workspace, config);
+  const setup = await f.request("/api/v1/native-tasks/options?agentId=default");
+  const stop = new AbortController();
+  const response = await fetch(f.base + "/events/org", { headers: { cookie: f.identities.ada!.cookie }, signal: stop.signal });
+  expect(response.status).toBe(200);
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let events = "";
+  const watch = (async () => {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return;
+      events += chunk.value;
+    }
+  })().catch(() => {});
+  try {
+    const start = await f.request("/api/v1/native-tasks", { body: {
+      ...f.input(JSON.stringify({ tool: "fs.write", arguments: { path: "workspace/output/receipt.txt", content: "recorded" } })),
+      tools: "workspace", toolsDigest: setup.body.data.scope.digest
+    } });
+    expect(start.status).toBe(202);
+    const taskId = start.body.data.taskId;
+    await expect.poll(async () => (await f.poll(taskId)).task.approvals.length, { timeout: 15000, interval: 100 }).toBe(1);
+    await expect.poll(() => events, { timeout: 2000, interval: 25 }).toContain("event: APPROVAL_REQUEST_CREATED");
+    const { task } = await f.poll(taskId);
+    const id = task.approvals[0]!.approvalRequestId;
+    if (action === "deny") {
+      const denied = await f.request("/approvals/" + id + "/deny?agentId=default", { identity: "ada", body: { reason: "Review later" } });
+      expect(denied.status).toBe(200);
+    } else {
+      const stopped = await f.request(f.taskPath(taskId, "cancel"), { body: { expectedRevision: task.revision } });
+      expect(stopped.status).toBeLessThan(300);
+    }
+    await expect.poll(() => events, { timeout: 2000, interval: 25 }).toContain(action === "deny" ? "event: APPROVAL_DENIED" : "event: APPROVAL_CANCELLED");
+    expect(events).not.toMatch(/receipt\.txt|fs\.write|Review later/);
+    expect(events).not.toContain(id);
+  } finally { stop.abort(); await watch; }
+}, 60000);

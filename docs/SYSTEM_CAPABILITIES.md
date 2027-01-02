@@ -9,9 +9,9 @@ This is the go-live contract for AMC integration state.
 | Guided setup + lifecycle | `amc setup`, `amc up`, `amc down`, `amc status` | Signed bootstrap, running control plane, readiness report |
 | Bootstrap + config trust | `amc bootstrap`, `amc config print`, `amc config explain` | Deterministic config with source attribution and risk warnings |
 | Studio + runtime checks | `amc doctor --json`, `amc verify all --json --expect-monitor <monitor sha256>` | Pass/fail matrix for runtime, signatures, integrity, readiness; without the monitor pin the ledger check fails as UNANCHORED |
-| Gateway + lease controls | `amc gateway *`, `amc lease issue|verify|revoke` | Zero-key, lease-scoped routing with receipts |
+| Gateway + lease controls | `amc gateway *`, `amc lease issue`, `verify` and `revoke` | Zero-key, lease-scoped routing with receipts |
 | ToolHub governance | `amc tools *`, `amc workorder *`, `amc ticket *`, `amc approvals *` | Intent/execute boundaries, dual-control, signed approvals |
-| Adapters (SimpleClaw-style) | `amc adapters detect|configure|run|env|init-project` | One-liner agent execution with lease-as-api-key compatibility |
+| Adapters (SimpleClaw-style) | `amc adapters detect`, `configure`, `run`, `env` and `init-project` | One-liner agent execution with lease-as-api-key compatibility |
 | Org Compass + commitments | `amc org *` | Signed comparative scorecards and node-level E/O/C artifacts |
 | Transformation OS | `amc transform *`, `amc advisory *` | Evidence-checkpointed plans, tracker updates, attestations |
 | Forecasting | `amc forecast *` | Signed deterministic forecast artifacts + advisories |
@@ -21,14 +21,14 @@ This is the go-live contract for AMC integration state.
 | Release engineering | `amc release *` | Deterministic `.amcrelease` bundles + offline verification |
 | Trust boundary / Notary | `amc trust *`, `amc notary *` | Fail-closed signing boundary and runtime attestations |
 | Multi-workspace host mode | `amc host *`, `amc host workspace *` | Tenant isolation, host portfolio, workspace-scoped ops |
-| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC/SAML login, SCIM provisioning |
-| End-to-end smoke | `amc e2e smoke --mode local|docker|helm-template --json` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
+| Enterprise identity | `amc identity *`, `amc scim *` | Signed IdP config, OIDC login (the standards-based path, tested with a local OpenID provider), compact signed-JSON sign-in (not SAML 2.0), SCIM provisioning |
+| End-to-end smoke | `amc e2e smoke --mode local --json`, also with `docker` or `helm-template` | Full-system go-live validation summary; runs from a built source checkout (`dist/cli.js`, `deploy/compose`, `deploy/helm/amc` under `--repo-root`, default the current directory), not from an installed package |
 
 ## Console Capability Matrix
 
 | Page | URL | Scope | What it shows |
 |---|---|---|---|
-| Host Portfolio | `/host/console` | Host | Workspace list, readiness, access links |
+| Company sign-in | `/host/console` | Host | The workspaces a person may open, with their roles and a link to each |
 | Main Console | `/w/:id/console` or `/console` | Workspace | RBAC app shell and live status |
 | Org | `/w/:id/console/org.html` | Workspace | Org tree, trust labels, scorecards |
 | Compare | `/w/:id/console/compare.html` | Workspace | Node-vs-node deltas and gap/win lists |
@@ -38,7 +38,7 @@ This is the go-live contract for AMC integration state.
 | Forecast | `/w/:id/console/forecast*.html` | Workspace | Trend bands, drift/anomaly warnings, ETA |
 | Advisories | `/w/:id/console/advisories.html` | Workspace | Evidence-bound warnings and acknowledgements |
 | Benchmarks | `/w/:id/console/bench*.html` | Workspace + Host | Exports/imports, registry browse, percentiles, portfolio compare |
-| Plugins | `/w/:id/console/plugins.html` | Workspace | Registries, install/upgrade/remove, approval progress |
+| Add-ons | `/w/:id/console/plugins.html` | Workspace | Plugins of Claude Code and AMC's own add-ons: add, switch off, upgrade, remove, approval progress |
 | Trust | `/w/:id/console/trust.html` | Workspace | Trust mode, notary health, attestation details |
 
 ## Security Boundary Matrix

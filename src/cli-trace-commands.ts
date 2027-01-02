@@ -11,7 +11,27 @@ import { registerProjectTraceMetricCommands } from "./observability/projectTrace
 import { registerTraceCaseCommands } from "./casebooks/traceCaseCommands.js";
 import { checkScopedEgress, EgressBlocked } from "./residency/checkEgress.js";
 import { isTraceQueryName, TRACE_QUERY_NAMES, traceQueryHelp } from "./observability/queryPack.js";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
+import { normalizeAgentId } from "./fleet/paths.js";
 import { oneLineText } from "./utils/terminalEscape.js";
+import type { Ledger } from "./ledger/ledger.js";
+
+/** The agents the records of each session in the window name; a session row itself names none, only its runtime. */
+function sessionAgents(ledger: Ledger, sinceTs: number, untilTs: number): Map<string, string[]> {
+  const rows = ledger.db.prepare(`SELECT DISTINCT e.session_id AS session,
+      COALESCE(json_extract(e.meta_json, '$.agentId'), json_extract(e.meta_json, '$.agent_id')) AS agent
+    FROM sessions s JOIN evidence_events e ON e.session_id = s.session_id
+    WHERE s.started_ts <= ? AND COALESCE(s.ended_ts, s.started_ts) >= ? AND json_valid(e.meta_json) AND agent IS NOT NULL
+    ORDER BY agent`).all(untilTs, sinceTs) as Array<{ session: string; agent: string }>;
+  return rows.reduce((map, row) => map.set(row.session, [...(map.get(row.session) ?? []), row.agent]), new Map<string, string[]>());
+}
+
+async function recentEvents(hours: string) {
+  const { openLedger } = await import("./ledger/ledger.js");
+  const ledger = openLedger(process.cwd());
+  const sinceTs = Date.now() - parseInt(hours, 10) * 3600_000;
+  return { ledger, events: ledger.getEventsBetween(sinceTs, Date.now()) };
+}
 
 export function registerTraceCommands(program: Command, activeAgent: (p: Command) => string | undefined): void {
   const trace = program
@@ -24,10 +44,11 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
 
   const scopeOptions = (cmd: Command) => cmd.requiredOption("--agent <id>").requiredOption("--project <id>");
   const queryOptions = (cmd: Command) => scopeOptions(cmd).option("--lease <id>").option("--trace <id>")
+    .option("--conversation <digest>", "the 64-character reported conversation digest from a linked trace")
     .option("--kind <kind>").option("--status <status>").option("--from <ms>").option("--until <ms>")
     .option("--limit <count>", "page size, 1–100", "25");
   const readOptions = (opts: Record<string, string | undefined>) => ({
-    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, kind: opts.kind, status: opts.status,
+    agentId: opts.agent!, projectId: opts.project!, leaseId: opts.lease, traceId: opts.trace, conversationDigest: opts.conversation, kind: opts.kind, status: opts.status,
     limit: Number(opts.limit), fromMs: opts.from === undefined ? undefined : Number(opts.from),
     untilMs: opts.until === undefined ? undefined : Number(opts.until),
   });
@@ -75,25 +96,28 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
   trace
     .command("list")
     .description("List recent agent sessions with evidence summary")
-    .option("--agent <agentId>", "agent ID")
+    .option("--agent <agentId>", "only sessions whose records name this agent (default: all agents)")
     .option("--since <hours>", "hours back", "24")
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; since: string; json?: boolean }) => {
       try {
+        const named = opts.agent ?? program.opts<{ agent?: string }>().agent; // no name means every agent here
+        const agentId = named === undefined ? undefined : normalizeAgentId(named);
         const { openLedger } = await import("./ledger/ledger.js");
         const ledger = openLedger(process.cwd());
-        const sinceTs = Date.now() - parseInt(opts.since, 10) * 3600_000;
-        const sessions = ledger.getSessionsBetween(sinceTs, Date.now());
+        const now = Date.now(), sinceTs = now - parseInt(opts.since, 10) * 3600_000;
+        const agents = sessionAgents(ledger, sinceTs, now);
+        const sessions = ledger.getSessionsBetween(sinceTs, now).filter(s => agentId === undefined || agents.get(s.session_id)?.includes(agentId));
+        ledger.close();
         if (opts.json) {
           console.log(JSON.stringify(sessions, null, 2));
           return;
         }
-        console.log(chalk.bold(`\n🔍 Sessions (last ${opts.since}h): ${sessions.length}\n`));
+        console.log(chalk.bold(`\n🔍 Sessions${agentId === undefined ? "" : ` of agent ${oneLineText(agentId)}`} (last ${opts.since}h): ${sessions.length}\n`));
         for (const s of sessions) {
           const ts = new Date(s.started_ts).toISOString().slice(0, 19);
-          console.log(`  ${chalk.cyan(s.session_id.slice(0, 12))}  ${ts}  ${s.runtime}  agent=${s.runtime}`);
+          console.log(`  ${chalk.cyan(s.session_id.slice(0, 12))}  ${ts}  ${s.runtime}  agent=${oneLineText(agents.get(s.session_id)?.join(",") ?? "not recorded")}`);
         }
-        ledger.close();
       } catch (e: any) {
         console.error(chalk.red(e.message));
         process.exit(1);
@@ -110,12 +134,9 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { since: string; type?: string; limit: string; json?: boolean }) => {
       try {
-        const { openLedger } = await import("./ledger/ledger.js");
-        const ledger = openLedger(process.cwd());
-        const sinceTs = Date.now() - parseInt(opts.since, 10) * 3600_000;
-        let events = ledger.getEventsBetween(sinceTs, Date.now());
+        let { ledger, events } = await recentEvents(opts.since);
         if (opts.type) {
-          events = events.filter((e: any) => e.eventType === opts.type);
+          events = events.filter((e) => e.event_type === opts.type);
         }
         events = events.slice(0, parseInt(opts.limit, 10));
         if (opts.json) {
@@ -158,10 +179,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { since: string; json?: boolean }) => {
       try {
-        const { openLedger } = await import("./ledger/ledger.js");
-        const ledger = openLedger(process.cwd());
-        const sinceTs = Date.now() - parseInt(opts.since, 10) * 3600_000;
-        const events = ledger.getEventsBetween(sinceTs, Date.now());
+        const { ledger, events } = await recentEvents(opts.since);
         
         const byType: Record<string, number> = {};
         const byTrust: Record<string, number> = {};
@@ -215,7 +233,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; run?: string; limit: string; redacted?: boolean; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const { listTraceFailureIndexes, loadTraceFailureIndex } = await import("./watch/traceFailureIndex.js");
         if (opts.run) {
           const index = loadTraceFailureIndex({
@@ -270,7 +288,7 @@ export function registerTraceCommands(program: Command, activeAgent: (p: Command
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; limit: string; redacted?: boolean; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const limit = Number.parseInt(opts.limit, 10);
         const { topTraceFailureClusters } = await import("./watch/traceFailureIndex.js");
         const clusters = topTraceFailureClusters({
@@ -340,7 +358,7 @@ export function registerAlertCommands(program: Command, activeAgent: (p: Command
     .action(async (opts: { url: string; message: string; severity: string; agent?: string; json?: boolean }) => {
       try {
         const workspace = process.cwd();
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const endpoint = opts.url;
         const payload = { source: "amc", agentId, severity: opts.severity, message: opts.message, ts: new Date().toISOString(), type: "manual_alert" };
         const request: RequestInit = {
@@ -447,7 +465,7 @@ export function registerAlertCommands(program: Command, activeAgent: (p: Command
     .action(async (opts: { agent?: string; interval: string }) => {
       try {
         const workspace = process.cwd();
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const interval = opts.interval;
         const intervalMs = parseInt(interval, 10) * 1000;
         const { join } = await import("node:path");

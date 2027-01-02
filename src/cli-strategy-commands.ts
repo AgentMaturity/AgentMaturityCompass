@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Command } from "commander";
 import chalk from "chalk";
+import { chosenAgentId } from "./fleet/chosenAgent.js";
 import { emitClaimResult, unverifiedClaim } from "./cli/claimOutput.js";
 import YAML from "yaml";
 import type { InferenceObjective, InferenceStrategyInput } from "./enforce/inferenceStrategy.js";
@@ -34,7 +35,7 @@ export function registerStrategyCommands(program: Command, activeAgent: (p: Comm
     .option("--json", "JSON output")
     .action(async (opts: { file: string; agent?: string; objective: InferenceObjective; apply?: boolean; approve?: boolean; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const { compareInferenceStrategies } = await import("./enforce/inferenceStrategy.js");
         const result = compareInferenceStrategies({
           workspace: process.cwd(),
@@ -65,7 +66,7 @@ export function registerStrategyCommands(program: Command, activeAgent: (p: Comm
     .option("--json", "JSON output")
     .action(async (opts: { agent?: string; limit: string; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const limit = Number.parseInt(opts.limit, 10);
         const { listInferenceStrategyRuns } = await import("./enforce/inferenceStrategy.js");
         const runs = listInferenceStrategyRuns({ workspace: process.cwd(), agentId, limit: Number.isFinite(limit) && limit > 0 ? limit : 10 });
@@ -89,7 +90,7 @@ export function registerStrategyCommands(program: Command, activeAgent: (p: Comm
     .option("--json", "JSON output")
     .action(async (run: string, opts: { agent?: string; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const { loadInferenceStrategyRun } = await import("./enforce/inferenceStrategy.js");
         const loaded = loadInferenceStrategyRun({ workspace: process.cwd(), agentId, selector: run });
         if (opts.json) {
@@ -113,7 +114,7 @@ export function registerStrategyCommands(program: Command, activeAgent: (p: Comm
     .option("--json", "JSON output")
     .action(async (run: string, opts: { agent?: string; json?: boolean }) => {
       try {
-        const agentId = opts.agent ?? activeAgent(program) ?? "default";
+        const agentId = chosenAgentId(process.cwd(), opts.agent ?? activeAgent(program));
         const { rollbackInferenceStrategyRun } = await import("./enforce/inferenceStrategy.js");
         const result = rollbackInferenceStrategyRun({ workspace: process.cwd(), agentId, selector: run });
         if (opts.json) {

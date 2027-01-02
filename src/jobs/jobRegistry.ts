@@ -14,6 +14,8 @@ interface JobRecord {
   cleanup: JobCleanup;
   stopRequested: boolean;
   outputEnded: boolean;
+  /** A person has not said yes to it, as far as AMC knows. */
+  waiting: boolean;
   settledAt: number | null;
   outcome: JobOutcome | null;
   deadline: ReturnType<typeof setTimeout> | null;
@@ -82,7 +84,7 @@ export class JobRegistry {
     const record: JobRecord = {
       id, spec: { ...spec, ...(spec.ownerStep ? { ownerStep: Object.freeze({ ...spec.ownerStep }) } : {}) },
       startedAt: Date.now(), controller: new AbortController(), output: new OutputCollector(this.config.maxOutputBytes, []),
-      changed: new Set(), waiters: [], cleanup: "pending", stopRequested: false, outputEnded: false,
+      changed: new Set(), waiters: [], cleanup: "pending", stopRequested: false, outputEnded: false, waiting: spec.waitsForYes === true,
       settledAt: null, outcome: null, deadline: null
     };
     this.jobs.set(id, record);
@@ -100,7 +102,7 @@ export class JobRegistry {
       this.changed(record);
     };
     let running: Promise<JobResult>;
-    try { running = spec.run(record.controller.signal, emit); }
+    try { running = spec.run(record.controller.signal, emit, () => { record.waiting = false; this.changed(record); }); }
     catch (error) { running = Promise.reject(error); }
     void running.then(result => {
       if (result.cleanupConfirmed === true) this.observeCleanup(record, true);
@@ -317,7 +319,7 @@ export class JobRegistry {
   private snapshot(record: JobRecord): JobSnapshot {
     const output = record.output.snapshot();
     return { id: record.id, kind: record.spec.kind, label: record.spec.label,
-      status: record.outcome === null ? "running" : record.cleanup === "confirmed" ? "settled" : "stopping",
+      status: record.outcome === null ? record.waiting ? "waiting for a yes" : "running" : record.cleanup === "confirmed" ? "settled" : "stopping",
       ownerSession: record.spec.owner, ownerStep: record.spec.ownerStep ?? null, stopRequested: record.stopRequested,
       cleanup: record.cleanup, outputBytes: output.totalBytes, droppedBytes: output.droppedBytes,
       startedAt: record.startedAt, settledAt: record.settledAt, outcome: record.outcome };

@@ -1,65 +1,21 @@
-# OpenHands Adapter
+# OpenHands through AMC
 
-Adapter ID: `openhands-cli`  
-Runtime: Python 3.11+  
-Auto-detected: 🧪 Experimental  
-Status: 🧪 Experimental
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
-OpenHands (formerly OpenDevin) is an open-source autonomous software engineer. The AMC adapter captures code generation, execution, and iterative problem-solving as signed evidence.
+The SDK sample exercises its LLM client only. The separate `openhands-cli` ID launches a binary. The binary check used a stand-in. Neither route establishes that a file was modified correctly.
 
-## Prerequisites
+## Python
 
-- Python 3.11+
-- OpenHands installed (`pip install openhands`)
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openhands/main.py).
 
 ```bash
-amc adapters run --agent my-openhands --adapter openhands-cli -- openhands "Fix the bug in main.py"
+python3 -m pip install -r "$AMC_EXAMPLES/openhands/requirements.txt"
+amc adapters configure --agent default --adapter generic-cli --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/openhands/main.py"
 ```
 
-## Setup
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-```bash
-amc adapters configure \
-  --agent my-openhands \
-  --adapter openhands-cli \
-  --route /openai
-```
-
-## SDK Integration
-
-```python
-# OpenHands uses LiteLLM under the hood
-# AMC injects OPENAI_BASE_URL and OPENAI_API_KEY
-
-from openhands.core.main import run_agent
-
-result = run_agent(
-    task="Implement a REST API for user management",
-    model="gpt-4o"
-)
-```
-
-## Evidence Captured
-
-- Task planning and decomposition
-- Code generation and file edits
-- Command execution and outputs
-- Iterative debugging cycles
-- Test execution results
-- Final solution artifacts
-
-## Limitations
-
-- Experimental status: may require manual configuration
-- Auto-detection not yet implemented in `amc setup`
-- Requires manual install of OpenHands
-
-## See Also
-
-- [OpenClaw Adapter](openclaw.md)
-- [Claude Code Adapter](claude-code.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

@@ -6,7 +6,7 @@
  * The stub route is excluded: it is a synthetic demonstration, not a provider.
  */
 import { createHash } from "node:crypto";
-import { describe, expect } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { LlmRouteConfig } from "../src/llm/adapter/adapterRegistry.js";
 import { anthropicAdapter } from "../src/llm/providers/anthropicAdapter.js";
 import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
@@ -102,9 +102,9 @@ const PROBES: Readonly<Record<string, NativeProbe>> = {
 };
 const ROUTES = Object.keys(PROBES);
 
-async function harness(routeId: string, response: string) {
+async function harness(routeId: string, ...responses: string[]) {
   const probe = PROBES[routeId]!;
-  const h = await runtimeHarness({ responses: [response], model: MODEL, params: probe.params, route: probe.route,
+  const h = await runtimeHarness({ responses, model: MODEL, params: probe.params, route: probe.route,
     ...(probe.contentType === undefined ? {} : { contentType: probe.contentType }) });
   return h;
 }
@@ -113,6 +113,15 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
 describe("native routes against local wire fixtures (P1-38 capability matrix)", () => {
   for (const routeId of ROUTES) {
     recorder.route(capabilityRoute(routeId, PROBES[routeId]!.adapter));
+    recorder.test(routeId, ["validated-output"], "supported", `${routeId}: validate a native reply and retry an invalid output once`, async () => {
+      const probe = PROBES[routeId]!;
+      const wire = providerToolWireName("amc_output");
+      const h = await harness(routeId, await probe.text(), await probe.tool(wire));
+      const result = await h.runtime.structured(h.spec(), readTool.parameters);
+      expect(result).toMatchObject({ ok: true, value: { path: "a.txt" }, attempts: 2 });
+      expect(h.received.map(row => sha256(row.body))).toEqual(result.digests);
+      for (const request of h.received) expect(request.body.toString()).toContain(wire);
+    });
     recorder.test(routeId, ["text-input", "text-output", "usage"], "supported",
       `${routeId}: a text reply decodes with reported usage, and the fixture received exactly the signed bytes`, async () => {
         const h = await harness(routeId, await PROBES[routeId]!.text());
@@ -138,4 +147,23 @@ describe("native routes against local wire fixtures (P1-38 capability matrix)", 
       expect(JSON.parse(calls[0]!.arguments)).toEqual(JSON.parse(ARGS));
     });
   }
+
+  test("a schema mismatch yields a typed refusal and no third request", async () => {
+    const output = await PROBES.openai!.tool(providerToolWireName("amc_output"));
+    const h = await harness("openai", output, output, output);
+    const result = await h.runtime.structured(h.spec(), { type: "object", required: ["amount"] });
+    expect(result).toMatchObject({ ok: false, reason: "invalid-output", attempts: 2 });
+    expect(h.received).toHaveLength(2);
+    expect(h.session.readStoredEvents().filter(row => row.event_type === "tool/result")).toHaveLength(2);
+  });
+
+  test("invalid schemas, mixed tools and cancellations are refused before spend", async () => {
+    const h = await harness("openai", "");
+    expect(await h.runtime.structured(h.spec(), { type: "object", properties: { path: { type: "bad" } } }))
+      .toMatchObject({ ok: false, reason: "invalid-schema", attempts: 0 });
+    expect(await h.runtime.structured(h.spec([readTool]), readTool.parameters)).toMatchObject({ ok: false, reason: "mixed-tools" });
+    expect(await h.runtime.structured({ ...h.spec(), signal: AbortSignal.abort() }, readTool.parameters))
+      .toMatchObject({ ok: false, reason: "aborted", attempts: 0 });
+    expect(h.received).toHaveLength(0);
+  });
 });

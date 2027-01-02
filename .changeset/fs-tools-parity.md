@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-`fs.read` accepts `offset` and `limit` and then returns numbered lines; `fs.edit` supports `replaceAll` and an all-or-nothing list of literal `edits`; `fs.write` and `fs.edit` return unified diffs and record before and after hashes (P1-36).
+`fs.read` accepts `offset` and `limit` and then returns numbered lines; `fs.edit` supports `replaceAll` and an all-or-nothing list of literal `edits`; `fs.write` and `fs.edit` return unified diffs and record before and after hashes.
 
 - `fs.read` with `offset` (1-based first line) or `limit` (1 to 20,000 lines, default 2,000) returns each line as its number right-aligned in six columns, a tab and the text, then `[amc: lines {from}-{to} of {total}]`. `maxBytes` applies after the lines are selected. An offset past the last line is refused, and so is a line range of a binary or non-UTF-8 file. Without `offset` and `limit` the output is unchanged.
 - `fs.edit` takes either `find`, `replace` and an optional `replaceAll`, or `edits` (1 to 50 items applied in order to one read of the file), never both. A single replacement now counts overlapping matches, so `aa` in `aaa` is refused as appearing twice. An edit whose `find` equals its `replace` is refused, and a failure names the edit (`edit 2 of 3: ...`) and writes nothing. `fs.edit` now refuses a file that is not valid UTF-8 instead of rewriting its undecodable bytes.

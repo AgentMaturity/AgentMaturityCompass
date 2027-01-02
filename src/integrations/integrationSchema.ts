@@ -80,7 +80,9 @@ export const connectorChannelSchema = z.discriminatedUnion("type", [
   z.object({ ...connectorFields, type: z.literal("jira"), projectKey: z.string().regex(/^[A-Z][A-Z0-9_]{1,9}$/),
     issueTypeId: z.string().regex(/^[0-9]{1,12}$/) }).strict(),
   z.object({ ...connectorFields, type: z.literal("servicenow") }).strict(),
-  z.object({ ...connectorFields, type: z.literal("teams") }).strict(),
+  z.object({ ...connectorFields, type: z.literal("teams"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
+  z.object({ ...connectorFields, type: z.literal("slack"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
+  z.object({ ...connectorFields, type: z.literal("web"), linkBaseUrl: publicHttpsEndpoint.optional() }).strict(),
   z.object({ ...connectorFields, type: z.literal("splunk_hec") }).strict(),
   z.object({ ...connectorFields, type: z.literal("https_json"), url: publicHttpsEndpoint }).strict()
 ]).superRefine((channel, ctx) => {
@@ -94,6 +96,11 @@ export const connectorChannelSchema = z.discriminatedUnion("type", [
 
 export type ConnectorChannel = z.infer<typeof connectorChannelSchema>;
 
+/** The kinds whose whole address is the credential. Only its origin is signed and shown; the address stands in the key store. */
+export const PRIVATE_ADDRESSES = ["teams", "slack", "web"] as const;
+export type PrivateAddress = typeof PRIVATE_ADDRESSES[number];
+export const hasPrivateAddress = (type: string): type is PrivateAddress => (PRIVATE_ADDRESSES as readonly string[]).includes(type);
+
 export const integrationChannelSchema = z.union([
   webhookIntegrationChannelSchema,
   slackWebhookIntegrationChannelSchema,
@@ -103,6 +110,8 @@ export const integrationChannelSchema = z.union([
 export const integrationsConfigSchema = z.object({
   integrations: z.object({
     version: z.literal(1),
+    retiredChannelIds: z.array(z.string().regex(connectorId)).optional(),
+    noticeSince: z.record(z.string(), z.record(z.string(), z.number().int().nonnegative())).optional(),
     connectorGeneration: z.number().int().positive().safe().optional(),
     channels: z.array(integrationChannelSchema).min(1),
     defaults: z

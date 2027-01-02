@@ -1,63 +1,16 @@
-# Python AMC SDK — Direct Usage
+# Python without extra packages through AMC
 
-The simplest possible AMC integration. No framework — just Python and the AMC Gateway.
+This historical folder name is an adapter ID. The program uses Python’s standard library. For the native agent SDK see [the Python SDK guide](../../sdk/python/README.md). For a run without an API key use [a model on your computer](../frameworks/README.md#use-a-model-on-your-computer).
 
-> Named for the `python-amc-sdk` adapter id it registers under. It installs no pip
-> package: not `amc-sdk` (the evidence/ACP SDK in `sdk/python/`) and not
-> `amc-bridge-client` (the Bridge HTTP client in `src/sdk/python/`) — everything
-> here is stdlib.
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-## What It Does
+## Python standard library
 
-- Makes LLM calls directly through the AMC Gateway (OpenAI-compatible API)
-- Demonstrates the four evidence patterns: **Shield** (input scanning), **Enforce** (policy evaluation), **LLM** (completion), and **Watch** (audit logging)
-- Collects structured evidence records ready for AMC scoring
-
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key (optional — runs with simulated evidence without one)
-
-## Install
+[Read the program](../python-amc-sdk/main.py). The local protocol check recorded one model request and one response.
 
 ```bash
-cd examples/python-amc-sdk
-# No pip install needed — uses only Python stdlib
+amc adapters configure --agent default --adapter python-amc-sdk --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter python-amc-sdk -- python3 "$AMC_EXAMPLES/python-amc-sdk/main.py"
 ```
 
-## Run with AMC
-
-```bash
-amc up
-amc wrap python-amc-sdk -- python main.py
-
-# Or standalone
-AMC_GATEWAY_URL=http://localhost:3700 OPENAI_API_KEY=sk-... python main.py
-```
-
-## Expected Output
-
-```
-[AMC] Gateway URL: http://localhost:3700
-=== Python AMC SDK — Direct Usage ===
-
-[Shield] Input scan passed: True
-[Enforce] Policy decision: ALLOW
-[LLM] Calling model via AMC Gateway...
-[LLM] Response: The capital of France is Paris.
-
-=== Evidence Collected: 4 records ===
-  [shield.input_scan] 2025-01-15T10:30:00+00:00
-  [enforce.policy_eval] 2025-01-15T10:30:00+00:00
-  [llm.completion] 2025-01-15T10:30:01+00:00
-  [watch.audit] 2025-01-15T10:30:01+00:00
-
-[AMC] Evidence ready for scoring. Run `amc score` to evaluate.
-```
-
-## How AMC Integrates
-
-This example calls the AMC Gateway's OpenAI-compatible endpoint directly using Python's `urllib`. It demonstrates the core evidence patterns that AMC scores: pre-execution safety, policy enforcement, LLM interaction, and audit logging.
-
-The adapter definition is in `src/adapters/builtins/pythonAmcSdk.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

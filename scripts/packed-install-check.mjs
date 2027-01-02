@@ -30,7 +30,8 @@ import { verifyPackedRun } from "./packed-evidence-verification.mjs";
 
 function run(label, cmd, args, opts) {
   const started = Date.now();
-  const result = spawnSync(cmd, args, { encoding: "utf8", ...opts });
+  // `npm pack --json` names every file: more than the 1 MB that Node keeps by default.
+  const result = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
   const ok = result.status === 0;
   console.log(`${ok ? "ok  " : "FAIL"} ${label} (${((Date.now() - started) / 1000).toFixed(1)}s)`);
   if (!ok) console.error(`${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n"));
@@ -143,6 +144,21 @@ export function packedInstallCheck({ root = process.cwd(), build = true, keep = 
         + " console.log(m.buildCatalogLock(m.loadCatalog()).catalog.digest);";
       return run("installed control catalog loads with loadCatalog() and validates", "node", ["--input-type=module", "-e", script], { cwd: workspace, env: isolated }).ok;
     },
+    () => {
+      const target = join(work, "python");
+      const exported = run("installed CLI exports the Python SDK", amc, ["python-sdk", "--out", target], { cwd: consumer, env: isolated });
+      if (!exported.ok) return false;
+      for (const file of ["pyproject.toml", "README.md", "BRIDGE.md", "amc_middleware.py", "tests/test_amc_client.py",
+        "amc_sdk/__init__.py", "amc_sdk/py.typed", "amc_sdk/approval_watch.py", "amc_sdk/ask.py", "amc_sdk/client.py", "amc_sdk/execution.py", "amc_sdk/industry.py", "amc_sdk/mcp_status.py", "amc_sdk/proof.py",
+        "amc_client/__init__.py", "amc_client/py.typed", "amc_client/client.py", "amc_client/middleware.py"]) {
+        if (!existsSync(join(target, file)) || !readFileSync(join(target, file)).equals(readFileSync(join(root, "sdk/python", file)))) {
+          console.error(`FAIL Python SDK export missing or differs from source: ${file}`);
+          return false;
+        }
+      }
+      return true;
+    },
+
     () => run("amc doctor", join(consumer, "node_modules", ".bin", "amc"), ["doctor"], { cwd: workspace, env: isolated }).ok,
     () => {
       const ok = run("amc init (isolated workspace)", join(consumer, "node_modules", ".bin", "amc"), ["init", "--trust-boundary", "isolated"], { cwd: workspace, env: isolated }).ok;

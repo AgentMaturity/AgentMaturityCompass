@@ -1,4 +1,5 @@
-import { z } from "zod";
+import type { z } from "zod";
+import { industryPackTestInputSchema } from "./industryPackTestInput.js";
 import { runAssurance, type RunAssuranceInput } from "../assurance/assuranceRunner.js";
 import { STATION_QUESTION_ASPECT_PACK } from "../assurance/executed/questionExecution.js";
 import { STATION_QUESTION_CONVERSIONS } from "../assurance/executed/registry.js";
@@ -6,10 +7,7 @@ import { claimFields, envelopeForSyntheticExample } from "../claims/eligibility/
 import { resolveAgentId } from "../fleet/paths.js";
 import type { IndustryPack } from "./industryPacks.js";
 
-export const industryPackTestInputSchema = z.object({
-  agentId: z.string().trim().min(1).max(128).regex(/^[a-z0-9_][a-z0-9_-]*[a-z0-9_]$|^[a-z0-9_]$/i),
-  executedAttempts: z.union([z.literal(1), z.literal(25)]).optional(),
-}).strict();
+export { industryPackTestInputSchema } from "./industryPackTestInput.js";
 
 type IndustryPackExecutionInput = Pick<RunAssuranceInput, "workspace"> & z.infer<typeof industryPackTestInputSchema>;
 

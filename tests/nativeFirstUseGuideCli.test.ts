@@ -24,8 +24,9 @@ describe("native first-use CLI discovery", () => {
     expect(native.helpInformation()).not.toContain("(internal)");
     expect(native.helpInformation()).toContain("guide");
     const help = renderGroupedHelp(program);
-    expect(help).toContain("  amc agent-loop chat              Chat with a model; every turn is recorded");
-    expect(help).toContain("  amc connect                      Connect an existing agent");
+    expect(paths).toContain("agent-loop chat");
+    expect(help).not.toContain("amc agent-loop chat");
+    expect(help).toContain("  amc connect                      Watch an agent that works in another program.");
     // The native guide stays one `amc help agent-loop` away; the short list names the chat, not every native command.
     expect(help).not.toContain("amc agent-loop guide");
   });
@@ -33,6 +34,7 @@ describe("native first-use CLI discovery", () => {
   // LIVE-UX-07 kept: the README's one command (amc up), the first console account, amc down and the packs, now in one short list.
   it("lists the start-here tasks, each row only when its command exists", () => {
     const { program } = registry();
+    program.command("account");
     program.command("up");
     program.command("down");
     program.command("user").command("init");
@@ -40,12 +42,13 @@ describe("native first-use CLI discovery", () => {
     program.command("login").command("status");
     program.command("doctor");
     const help = renderGroupedHelp(program);
-    expect(help).toContain("  amc                              Pick what to do: watch Claude Code or Codex, chat, or open the console");
-    expect(help).toContain("  amc up / amc down                Start or stop AMC and its console in your browser");
-    expect(help).toContain("  amc login status                 Show whether Claude Code and Codex are signed in");
-    expect(help).toContain("  amc doctor                       Check this folder and name each fix");
-    expect(help).toContain("  amc user init                    Create your console account (new workspace only; see amc user add)");
-    expect(help).toContain("  amc domain pack list             List the free Industry Packs (self-reported questionnaires)");
+    expect(help).toContain("  amc                              Chat with an AI in this folder.");
+    expect(help).toContain("  amc up / amc down                Open AMC in your browser, or close it.");
+    expect(help).toContain("  amc login status                 See if Claude Code or Codex is signed in.");
+    expect(help).toContain("  amc doctor                       Check whether AMC works in this folder.");
+    expect(buildCommandInventory(program).map(entry => entry.path)).toContain("user init");
+    expect(help).toContain("  amc account                      Make your account and keep your chats.");
+    expect(help).toContain("  amc domain pack list             See the questions for your line of work.");
     expect(help.indexOf("Start here:")).toBeLessThan(help.indexOf("More:"));
     expect(help).toContain("amc --help --all");
     expect(help).not.toContain("amc user password");

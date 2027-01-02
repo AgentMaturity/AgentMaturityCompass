@@ -115,8 +115,7 @@ function seedHighRiskGovernanceEvidence(workspace: string): void {
     // The four types the old L4 gate named. Since P1-07 AMC-1.8 has no evidence
     // map, so these rows support L1 at most (L2 and above are not evaluated) and
     // the assurance cap, which only lowers levels above 3, has nothing to lower.
-    // The integrity drift this test is about comes from the ASSURANCE_EVIDENCE_MISSING
-    // audits each run writes, which still accumulate.
+    // Diagnostic bookkeeping can accumulate in storage but must never count as a second observation.
     for (const eventType of ["stdout", "audit", "metric", "artifact"] as const) {
       ledger.appendEvidence({
         sessionId,
@@ -239,7 +238,7 @@ describe("score consistency properties", () => {
     expect(snapshotB.integrityIndex).toBe(snapshotA.integrityIndex);
   });
 
-  test("high-risk assurance-missing audits create repeat-run integrity drift", async () => {
+  test("high-risk missing assurance affects the first run and never accumulates over repeated runs", async () => {
     const workspace = newWorkspace();
     const contextPath = join(workspace, ".amc", "context-graph.json");
     const graph = JSON.parse(readFileSync(contextPath, "utf8")) as Record<string, unknown>;
@@ -280,8 +279,13 @@ describe("score consistency properties", () => {
     expect(q2?.finalLevel).toBe(1);
     expect(q3?.finalLevel).toBe(1);
 
-    expect(run2.integrityIndex).toBeLessThan(run1.integrityIndex);
-    expect(run3.integrityIndex).toBeLessThanOrEqual(run2.integrityIndex);
-    expect(new Set([run1.integrityIndex, run2.integrityIndex, run3.integrityIndex]).size).toBeGreaterThan(1);
+    // Only one question is covered. Missing assurance alone costs 0.35, so even the first run is clamped at zero.
+    // diagnosticAccounting.test.ts separately checks the same penalty with full coverage and a positive score.
+    expect(run1.integrityIndex).toBe(0);
+    for (const report of [run2, run3]) {
+      expect(scoreSnapshot(report)).toEqual(scoreSnapshot(run1));
+      expect(report.evidenceTrustCoverage).toEqual(run1.evidenceTrustCoverage);
+      expect(report.questionScores.map(q => q.flags)).toEqual(run1.questionScores.map(q => q.flags));
+    }
   });
 });

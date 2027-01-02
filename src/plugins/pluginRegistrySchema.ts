@@ -2,6 +2,9 @@ import { z } from "zod";
 import { pluginIdSchema, pluginVersionSchema } from "./pluginIdentifiers.js";
 import { pluginRegistryTypeSchema, pluginRiskCategorySchema } from "./pluginTypes.js";
 
+/** A place writes these and AMC shows them, so they hold nothing else. */
+const fingerprintSchema = z.string().regex(/^[a-f0-9]{64}$/, "must be a SHA-256 in small letters");
+
 export const pluginRegistryConfigSchema = z.object({
   pluginRegistries: z.object({
     version: z.literal(1),
@@ -30,13 +33,16 @@ export const pluginRegistryIndexSchema = z.object({
   plugins: z.array(
     z.object({
       id: pluginIdSchema,
+      /** Words for a person to choose by. A place writes them only when asked: an AMC from before them refuses its list then. */
+      name: z.string().min(1).max(200).optional(),
+      about: z.string().min(1).max(2_000).optional(),
       versions: z
         .array(
           z.object({
             version: pluginVersionSchema,
-            sha256: z.string().length(64),
+            sha256: fingerprintSchema,
             url: z.string().min(1),
-            publisherFingerprint: z.string().length(64),
+            publisherFingerprint: fingerprintSchema,
             riskCategory: pluginRiskCategorySchema
           })
         )
@@ -62,7 +68,9 @@ export const installedPluginsLockSchema = z.object({
       sha256: z.string().length(64),
       registryFingerprint: z.string().length(64),
       publisherFingerprint: z.string().length(64),
-      installedTs: z.number().int()
+      installedTs: z.number().int(),
+      /** Switched off: it stays here, and AMC loads nothing of it. An AMC from before this word drops it and loads the add-on. */
+      off: z.literal(true).optional()
     })
   ),
   policySnapshot: z.object({

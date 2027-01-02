@@ -3,7 +3,8 @@ import { UriTemplate } from "@modelcontextprotocol/sdk/shared/uriTemplate.js";
 import { ListResourcesResultSchema, ListResourceTemplatesResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { nativeMcpResultType } from "./protocol/version.js";
 
-export const NATIVE_MCP_RESULT_BYTES = 256 * 1024;
+/** As much as a command may print. A long answer goes into the store for long answers, and the AI reads it there piece by piece. */
+export const NATIVE_MCP_RESULT_BYTES = 2 * 1024 * 1024;
 export interface NativeMcpResource {
   readonly uri: string;
   readonly name: string;

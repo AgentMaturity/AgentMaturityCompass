@@ -1,7 +1,7 @@
 // The compiled CLI case requires the root-owned normal build; all other cases use actual source producers.
 import { pinWorkspaceMonitor } from "../helpers/trustContext.js";
 import { sign, verify } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,7 +9,7 @@ import YAML from "yaml";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import * as reports from "../../src/outcomes/outcomeReport.js";
 import * as files from "../../src/utils/fs.js";
-import { outcomesReportCliAsync } from "../../src/outcomes/outcomeCli.js";
+import { outcomesFleetReportCli, outcomesReportCliAsync } from "../../src/outcomes/outcomeCli.js";
 import { initOutcomeContract, outcomeContractPath } from "../../src/outcomes/outcomeContractEngine.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import { initWorkspace } from "../../src/workspace.js";
@@ -30,7 +30,20 @@ import { canonicalize } from "../../src/utils/json.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { spawnOwnedNode } from "../helpers/ownedNodeGroup.js";
 
-const boundary = vi.hoisted(() => ({ nonce: "" }));
+const boundary = vi.hoisted(() => ({ nonce: "", competingPath: "" }));
+// Simulate a second writer at the last filesystem operation, after the publisher's final recheck.
+vi.mock("node:fs", async importOriginal => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const compete = (path: unknown) => {
+    if (boundary.competingPath && path === boundary.competingPath) {
+      boundary.competingPath = "";
+      fs.writeFileSync(String(path), "created by another program", { flag: "wx" });
+    }
+  };
+  return { ...fs,
+    linkSync: (from: string, to: string) => { compete(to); return fs.linkSync(from, to); },
+    renameSync: (from: string, to: string) => { compete(to); return fs.renameSync(from, to); } };
+});
 vi.mock("node:crypto", async importOriginal => {
   const actual = await importOriginal<typeof import("node:crypto")>();
   const randomUUID = () => boundary.nonce ? boundary.nonce as ReturnType<typeof actual.randomUUID> : actual.randomUUID();
@@ -40,7 +53,7 @@ const PASS = "owned-outcome-report-passphrase", SENTINEL = "owned previous outpu
 const roots: Array<{ root: string; workspace: string }> = [], servers: Array<Awaited<ReturnType<typeof startStudioApiServer>>> = [];
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  boundary.nonce = ""; vi.restoreAllMocks();
+  boundary.nonce = ""; boundary.competingPath = ""; vi.restoreAllMocks();
   for (const f of roots.splice(0)) { lockVault(f.workspace); rmSync(f.root, { recursive: true, force: true }); }
   vi.unstubAllEnvs();
 });
@@ -66,9 +79,9 @@ function verified(f: ReturnType<typeof fixture>, jsonPath = f.jsonPath) {
   expect(reportJsonSha256).toBe(sha256Hex(canonicalize(base)));
   expect(verify(null, Buffer.from(reportJsonSha256, "hex"), f.pem, Buffer.from(reportSealSig, "base64"))).toBe(true);
   expect(Object.keys(base)).toEqual(["reportId", "agentId", "ts", "windowStartTs", "windowEndTs", "contractId", "contractSignatureValid", "trustLabel",
-    "valueScore", "categoryScores", "economicSignificanceIndex", "valueRegressionRisk", "observedCoverageRatio", "metrics", "nonClaims"]);
+    "valueScore", "categoryScores", "economicSignificanceIndex", "valueRegressionRisk", "observedCoverageRatio", "metrics", "reportedInputs", "observedWork", "nonClaims"]);
   expect(report).not.toHaveProperty("envelope"); expect(report).not.toHaveProperty("publicKeyPem");
-  expect(report.nonClaims).toEqual(["This is not legal advice.", "Value signals are deterministic and evidence-backed only.", "This report cannot infer value controls that are not evidenced."]);
+  expect(report.nonClaims).toEqual(["This is not legal advice.", "A signed contract confirms its origin. Value scores can include self-reported figures.", "This report cannot infer value controls that are not evidenced."]);
   return report;
 }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
@@ -100,7 +113,9 @@ describe("actual awaitable outcome-report artifact publication", () => {
     const expected = { reportId: base.reportId, agentId: "default", ts: now, windowStartTs: now - 86_400_000, windowEndTs: now,
       contractId: base.contractId, contractSignatureValid: true, trustLabel: "TRUSTED", valueScore: base.valueScore, categoryScores: base.categoryScores,
       economicSignificanceIndex: base.economicSignificanceIndex, valueRegressionRisk: base.valueRegressionRisk, observedCoverageRatio: base.observedCoverageRatio,
-      metrics: base.metrics, nonClaims: base.nonClaims, reportJsonSha256, reportSealSig };
+      metrics: base.metrics, reportedInputs: base.reportedInputs, observedWork: base.observedWork, nonClaims: base.nonClaims, reportJsonSha256, reportSealSig };
+    expect(base.reportedInputs).toEqual([{ eventId: expect.any(String), metricId: "functional.success", source: "manual", trust: "SELF_REPORTED" }]);
+    expect(base.observedWork?.status).toBe("none");
     expect(before.json.toString()).toBe(JSON.stringify(expected, null, 2));
     const spy = vi.spyOn(f.provider, "sign"), out = await positive(f);
     expect(readFileSync(out.jsonPath)).toEqual(before.json); expect(readFileSync(out.mdPath)).toEqual(before.markdown);
@@ -224,7 +239,7 @@ describe("actual awaitable outcome-report artifact publication", () => {
     const viewer = addUser({ workspace: f.workspace, username: "report-viewer", roles: ["VIEWER"], password: "report-viewer-password" });
     const session = createSession({ workspace: f.workspace, user: viewer }), api = await startStudioApiServer({ workspace: f.workspace, host: "127.0.0.1", port: 0, token: "report-admin" }); servers.push(api);
     const get = (admin = false) => fetch(api.url + "/outcomes/report?window=1d", { headers: admin ? { "x-amc-admin-token": "report-admin" } : { cookie: `amc_session=${encodeURIComponent(session.token)}` } });
-    const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, firstBody.jsonPath);
+    const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, join(f.workspace, firstBody.jsonPath));
     const before = readdirSync(f.dir).sort(), paused = pauseSign(f), pending = get();
     try {
       await atPause(paused, pending);
@@ -234,7 +249,7 @@ describe("actual awaitable outcome-report artifact publication", () => {
       const denied = await pending, text = await denied.text(); expect(denied.status).toBe(401); expect(text).toContain("authenticated authority changed while signing");
       expect(text).not.toContain('"reportSealSig"'); expect(readdirSync(f.dir).sort()).toEqual(before);
     } finally { paused.release.resolve(); await Promise.allSettled([pending]); }
-    const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, body.jsonPath);
+    const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, join(f.workspace, body.jsonPath));
   });
 });
 
@@ -258,13 +273,62 @@ test.skipIf(process.platform === "win32")("compiled outcomes report CLI awaits t
   expect(denied.code).toBe(1); expect(denied.stderr).toContain("owned report CLI denies synchronous report producer"); expect(readFileSync(requests, "utf8")).toBe("");
   const result = await spawnOwnedNode([resolve(repo, "dist/cli.js"), "outcomes", "report", "--window", "1d", "--out", "cli-report.json"], { cwd: f.workspace, env }).wait(30_000);
   expect(result.error).toBeUndefined(); expect(result.signal).toBeNull(); expect(result.code, result.stderr).toBe(0);
-  const match = /Outcome report generated: (.+)/.exec(result.stdout); expect(match).not.toBeNull(); const output = match![1]!.trim(), report = verified(f, output);
+  const match = /Outcome report generated: (.+)/.exec(result.stdout); expect(match).not.toBeNull(); const output = match![1]!.trim();
+  expect(output).toBe(join(realpathSync(f.workspace), "cli-report.json"));
+  const report = verified(f, output), summary = join(realpathSync(f.workspace), "cli-report.md");
+  expect(result.stdout).toContain(`markdown=${summary}`);
+  expect(result.stdout).toContain("Self-reported values · 1.");
+  expect(result.stdout).toContain("No signed checks or action receipts");
+  expect(readFileSync(summary, "utf8")).toBe(reports.renderOutcomeReportMarkdown(report));
   const calls = readFileSync(requests, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   expect(calls).toEqual([
     { ref: { provider: "file", id: "artifact-seal" }, hex: report.reportJsonSha256 },
     { ref: { provider: "file", id: "artifact-seal" }, hex: sha256Hex(readFileSync(transparencySealPath(f.workspace))) },
     { ref: { provider: "file", id: "artifact-seal" }, hex: sha256Hex(readFileSync(merkleCurrentRootPath(f.workspace))) }]);
 }, 60_000);
+
+test("the requested Markdown name has a signed JSON partner in the same directory", async () => {
+  const f = fixture();
+  const out = await reports.runOutcomeReportAsync({ ...f.params, outFile: f.mdPath });
+  expect(out.mdPath).toBe(f.mdPath);
+  expect(out.jsonPath).toBe(f.jsonPath);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(reports.renderOutcomeReportMarkdown(verified(f)));
+});
+
+test("fleet exports create a new report without replacing an existing file", () => {
+  const f = fixture();
+  writeFileSync(f.mdPath, SENTINEL);
+  expect(() => outcomesFleetReportCli({ ...f.params, outFile: f.mdPath })).toThrow(/new name/u);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(SENTINEL);
+  const path = f.jsonPath + ".nested/recent.json";
+  const report = outcomesFleetReportCli({ ...f.params, outFile: path });
+  expect(JSON.parse(readFileSync(path, "utf8")).agents).toHaveLength(report.agentCount);
+  expect(() => outcomesFleetReportCli({ ...f.params, outFile: path })).toThrow(/new name/u);
+});
+
+test("a new CLI export preserves an existing partner and keeps supplied labels on one text line", async () => {
+  const f = fixture();
+  writeFileSync(f.mdPath, SENTINEL);
+  await expect(outcomesReportCliAsync(f.params, { newFilesOnly: true })).rejects.toThrow(/new name/u);
+  expect(readFileSync(f.mdPath, "utf8")).toBe(SENTINEL);
+  expect(existsSync(f.jsonPath)).toBe(false);
+  const report = structuredClone(f.seed.report);
+  report.reportedInputs![0]!.metricId = "unconfirmed\n## Fake result ![open](https://example.org/) <b>";
+  const md = reports.renderOutcomeReportMarkdown(report);
+  expect(md).toContain("unconfirmed");
+  expect(md).not.toMatch(/\n## Fake result|!\[open|<b>/u);
+});
+
+test.each(["jsonPath", "mdPath"] as const)("an external writer at publication keeps its %s file", async key => {
+  const f = fixture();
+  boundary.competingPath = f[key];
+  const result = await outcomesReportCliAsync(f.params, { newFilesOnly: true }).catch(error => error);
+  expect(boundary.competingPath).toBe("");
+  expect(readFileSync(f[key], "utf8")).toBe("created by another program");
+  expect(result).toBeInstanceOf(Error);
+  if (key === "jsonPath") expect(existsSync(f.mdPath)).toBe(false);
+  else verified(f);
+});
 
 function pauseReportLog(f: ReturnType<typeof fixture>) {
   const entered = deferred(), release = deferred(), actual = f.provider.sign.bind(f.provider);
@@ -388,7 +452,7 @@ test.each(["revoked token", "changed roles"] as const)("the actual Studio caller
   const viewer = addUser({ workspace: f.workspace, username: "late-report-viewer", roles: ["VIEWER"], password: "late-report-viewer-password" });
   const session = createSession({ workspace: f.workspace, user: viewer }), api = await startStudioApiServer({ workspace: f.workspace, host: "127.0.0.1", port: 0, token: "late-report-admin" }); servers.push(api);
   const get = (admin = false) => fetch(api.url + "/outcomes/report?window=1d", { headers: admin ? { "x-amc-admin-token": "late-report-admin" } : { cookie: `amc_session=${encodeURIComponent(session.token)}` } });
-  const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, firstBody.jsonPath);
+  const first = await get(), firstBody = await first.json() as { jsonPath: string }; expect(first.status).toBe(200); verified(f, join(f.workspace, firstBody.jsonPath));
   const before = readdirSync(f.dir).sort(), gate = pauseReportLog(f), pending = get();
   let jsonPath: string | undefined, mdPath: string | undefined;
   try {
@@ -405,7 +469,7 @@ test.each(["revoked token", "changed roles"] as const)("the actual Studio caller
     expect(text).not.toContain('"reportSealSig"'); expect(readFileSync(jsonPath)).toEqual(json); expect(readFileSync(mdPath)).toEqual(markdown);
     expect(readFileSync(transparencyLogPath(f.workspace))).toEqual(log);
   } finally { gate.release.resolve(); await Promise.allSettled([pending]); gate.spy.mockRestore(); }
-  const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, body.jsonPath); healthyReportLog(f.workspace);
+  const fresh = await get(true), body = await fresh.json() as { jsonPath: string }; expect(fresh.status).toBe(200); verified(f, join(f.workspace, body.jsonPath)); healthyReportLog(f.workspace);
 });
 
 test("outcome partial failure retains both files and the actual committed-entry native cause after post-line I/O refusal", async () => {

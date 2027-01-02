@@ -9,13 +9,13 @@ function read(path: string): string {
 
 describe("AMC-1466 public lifecycle contract", () => {
   test("documents the operator path and removes request-only capability claims", () => {
-    const readme = read("README.md");
+    const commands = read("docs/COMMANDS_BY_JOB.md");
     const compatibility = read("docs/ADAPTER_COMPATIBILITY.md");
     const adapters = read("docs/ADAPTERS.md");
     const website = read("website/docs/adapters.html");
     const cli = read("website/docs/cli.html");
 
-    for (const body of [readme, compatibility, adapters]) {
+    for (const body of [commands, compatibility, adapters]) {
       expect(body).toContain("amc connect hooks lifecycle --agent my-agent --action <action-id>");
       expect(body).toContain("requested");
       expect(body).toContain("completed");

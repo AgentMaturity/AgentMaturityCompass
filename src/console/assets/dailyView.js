@@ -2,6 +2,7 @@
 // gaps as a short list, an approval request as a card with its route and its people, the eight surfaces as tiles, the
 // Industry Pack catalog by station, and live runs as cards. Pure drawing of what Studio returned; app.js wires them.
 // A score is drawn in ink, never in the accent and never beside a tick or a badge.
+import { stamp } from "./look/dates.js";
 import { esc, moreInfo, personChip, routeTrack } from "./pageKit.js";
 import { icon } from "./iconSet.js";
 import { plainCode, plainCodesInTextHtml } from "./plainError.js";
@@ -100,8 +101,9 @@ export function approvalPeopleHtml(row, detail = null) {
   const decisions = list(detail?.decisions ?? row?.decisions);
   const required = num(row?.quorum?.required ?? detail?.quorum?.required);
   const received = num(row?.quorum?.received ?? detail?.quorum?.received);
-  // An approval counts only when the person signed in (or answered at the chat's terminal); a deny always counts.
-  const counts = (d) => d.decision === "DENY" || d.authentication === "authenticated" || d.authentication === "terminal";
+  // An approval counts only when the person signed in, answered at the chat's terminal or in an editor that they allowed, or
+  // said yes for the whole chat; a deny always counts.
+  const counts = (d) => d.decision === "DENY" || d.authentication === "authenticated" || d.authentication === "terminal" || Boolean(d.editor ?? d.standing);
   const chips = decisions.map((d) => {
     const words = DECISION_WORDS[d.decision] ?? plainCode(d.decision);
     return counts(d) ? personChip(d.username ?? "someone", String(d.decision).startsWith("APPROVE") ? "done" : "stop", words)
@@ -127,7 +129,7 @@ export function approvalSubHtml(row, detail = null) {
   const request = detail?.request ?? row ?? {};
   const risk = row?.riskTier ? `Approval risk: ${row.riskTier}` : "";
   const ts = Number(row?.createdTs ?? request.createdTs);
-  const asked = ts > 0 ? `Asked ${new Date(ts).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.` : "";
+  const asked = ts > 0 ? `Asked ${stamp(ts)}.` : "";
   const tool = request.toolName ? `<code>${esc(request.toolName)}</code>. ` : "";
   return `<span class="appr-sub"${request.intentId ? ` title="${esc(`Intent ${request.intentId}`)}"` : ""}>${tool}${esc(asked)} `
     + `${esc([risk, row?.agentId ? `agent ${row.agentId}` : ""].filter(Boolean).join(", "))}</span>`;
@@ -203,7 +205,7 @@ export function packCatalogHtml(packs) {
   const count = (station) => all.filter((pack) => pack.domain === station).length;
   const stations = [`<button type="button" class="secondary station-tile" data-station="" aria-pressed="false">${icon("packs", { size: 22 })}<span>All</span><small>${all.length}</small></button>`,
     ...STATIONS.filter(count).map((station) => `<button type="button" class="secondary station-tile" data-station="${esc(station)}" aria-pressed="false">`
-      + `${icon(station, { size: 22 })}<span>${esc(cap(station))}</span><small>${count(station)}</small></button>`)].join("");
+      + `${icon(station, { size: 22 })}<span>${station === "governance" ? "Rules and oversight" : esc(cap(station))}</span><small>${count(station)}</small></button>`)].join("");
   const cards = all.map((pack) => `<article class="pack-card" hidden data-station="${esc(pack.domain ?? "")}">
       <div class="pack-card-head">${icon(STATIONS.includes(pack.domain) ? pack.domain : "packs", { size: 22 })}<strong>${esc(pack.name || pack.packId)}</strong></div>
       <p class="pack-card-line">${esc(shortLine(pack.description))}</p>

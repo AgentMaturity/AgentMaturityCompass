@@ -1,0 +1,46 @@
+[
+  {
+    "id": "gate",
+    "oldIssue": "core-properties",
+    "file": "src/diagnostic/gates.ts",
+    "find": "typedEvents.length >= gate.minEvents",
+    "replace": "typedEvents.length > gate.minEvents",
+    "tests": [
+      "tests/quality/gate.property.test.ts"
+    ],
+    "expect": "killed"
+  },
+  {
+    "id": "chain",
+    "oldIssue": "core-properties",
+    "file": "src/ledger/sessionVerification.ts",
+    "find": "envelope.prevSessionEventHash !== expectedPrevHash",
+    "replace": "false",
+    "tests": [
+      "tests/quality/chain.property.test.ts"
+    ],
+    "expect": "killed"
+  },
+  {
+    "id": "canonical",
+    "oldIssue": "core-properties",
+    "file": "src/utils/json.ts",
+    "find": "Object.keys(input).sort()",
+    "replace": "Object.keys(input)",
+    "tests": [
+      "tests/quality/canonical.property.test.ts"
+    ],
+    "expect": "killed"
+  },
+  {
+    "id": "policy",
+    "oldIssue": "core-properties",
+    "file": "src/governor/actionPolicyEngine.ts",
+    "find": "rule?.sensitive && input.approvedByPerson !== true",
+    "replace": "false",
+    "tests": [
+      "tests/quality/policy.property.test.ts"
+    ],
+    "expect": "killed"
+  }
+]

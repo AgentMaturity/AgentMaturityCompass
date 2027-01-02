@@ -3,6 +3,7 @@ import { displayEvidenceIdentifier as displayIdentifier } from "../session/evide
 import { parseModelMetadataSnapshot, type ModelMetadataSnapshot } from "../llm/modelCatalog.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../types.js";
+import { asksFast, fastTimes } from "../llm/providers/fastWays.js";
 import { budgetMeta, measuredUsage } from "./nativeBudgetUsage.js";
 
 const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -26,6 +27,8 @@ function invalidUsage(usage: Record<string, unknown>): boolean {
 export interface NativeCostEstimate {
   /** Known component subtotal only; completeness must accompany any cost claim. */
   readonly estimatedCostUsd: number | null;
+  /** Bounds only when all counters are known and the provider has two billing periods. */
+  readonly estimatedRangeUsd?: { readonly low: number; readonly high: number };
   readonly estimateComplete: boolean;
   readonly missingComponents: readonly string[];
   readonly catalogDigest: string | null;
@@ -51,21 +54,51 @@ export function estimateNativeUsage(metadata: unknown, value: unknown): NativeCo
     if (!tier) return unavailable("price-tier");
     rates = { ...rates, ...tier };
   }
-  let subtotal = 0, priced = 0;
-  const missing: string[] = [];
-  for (const [field, rateField] of COMPONENTS) {
-    const tokens = count(usage[field]);
-    const rate = rates[rateField];
-    if (tokens === null) { missing.push(field); continue; }
-    // A measured zero needs no rate. Missing counters are never replaced by zero.
-    if (tokens !== 0 && rate === null) { missing.push(rateField); continue; }
-    subtotal += tokens * (rate ?? 0) / 1000;
-    priced++;
-  }
+  const rateCost = (table: Pick<typeof rates, (typeof COMPONENTS)[number][1]>) => {
+    let subtotal = 0, priced = 0;
+    const missing: string[] = [];
+    for (const [field, rateField] of COMPONENTS) {
+      const tokens = count(usage[field]);
+      const rate = table[rateField];
+      // The pinned tariff covers the whole prompt with two counters. Keep the source's
+      // missing write count intact and require a real cache read count, even for a miss.
+      // Earlier v1 pins described this particular two-period tariff before the accounting field existed.
+      const legacyDeepSeek = rates.inputAccounting === undefined && rates.peak &&
+        snapshot.canonicalProviderId === "deepseek" && snapshot.protocol === "deepseek-chat-completions";
+      if (field === "cacheWriteTokens" && tokens === null && (rates.inputAccounting === "uncached-and-read" || legacyDeepSeek) &&
+          count(usage.cacheReadTokens) !== null) continue;
+
+      if (tokens === null) { missing.push(field); continue; }
+      // A measured zero needs no rate. Missing counters are never replaced by zero.
+      if (tokens !== 0 && rate === null) { missing.push(rateField); continue; }
+      subtotal += tokens * (rate ?? 0) / 1000;
+      priced++;
+    }
+    if (usage.complete !== true) missing.push("final-usage");
+    return { subtotal, priced, missing };
+  };
+  const { subtotal, priced, missing } = rateCost(rates);
   if (!Number.isFinite(subtotal)) return unavailable("cost-overflow");
-  if (usage.complete !== true) missing.push("final-usage");
+  if (rates.peak) {
+    const peak = rateCost(rates.peak);
+    if (!Number.isFinite(peak.subtotal)) return unavailable("cost-overflow");
+    if (missing.length || peak.missing.length) return { ...unavailable("billing-period"),
+      missingComponents: [...new Set([...missing, ...peak.missing, "billing-period"])] };
+    if (peak.subtotal !== subtotal) return { ...unavailable("billing-period"),
+      estimatedRangeUsd: { low: Math.min(subtotal, peak.subtotal), high: Math.max(subtotal, peak.subtotal) } };
+  }
   return { estimatedCostUsd: priced === 0 ? null : subtotal, estimateComplete: priced > 0 && missing.length === 0,
     missingComponents: missing, catalogDigest: snapshot.digest };
+}
+
+/** The faster way costs a multiple of the usual price, and only when the company says that it ran. Without a word about it nobody knows the price. */
+function atItsSpeed(estimate: NativeCostEstimate, header: RequestHeaderMeta, usage: unknown): NativeCostEstimate {
+  const ran = object(usage)?.speed;
+  if (ran === "standard" || (ran === undefined && !asksFast(header.params))) return estimate;
+  const times = ran === "fast" ? fastTimes(header.providerId, header.model) : null;
+  if (times === null) return { estimatedCostUsd: null, estimateComplete: false, missingComponents: ["speed-price"], catalogDigest: estimate.catalogDigest };
+  const { estimatedCostUsd: usd, estimatedRangeUsd: range } = estimate;
+  return { ...estimate, estimatedCostUsd: usd === null ? null : usd * times, ...(range === undefined ? {} : { estimatedRangeUsd: { low: range.low * times, high: range.high * times } }) };
 }
 
 interface NativeRequestCost extends NativeCostEstimate {
@@ -95,6 +128,22 @@ function freshness(snapshot: ModelMetadataSnapshot | null, now: number): NativeR
   if (!snapshot?.pricing?.asOf || snapshot.pricing.freshness === "unknown" || snapshot.pricing.freshness === null) return "unknown";
   const age = now - Date.parse(snapshot.pricing.asOf);
   return !Number.isFinite(age) || age < 0 ? "unknown" : age > 30 * 86400_000 ? "stale" : "current";
+}
+
+/**
+ * Without the requests that were never sent, such as one that AMC's own limits held back: they cost nothing, and as a
+ * request without a price they would look like an unknown cost. `free`: companies that nobody pays by use.
+ */
+export function sentRequests(events: readonly EvidenceEvent[], free: ReadonlySet<string> = new Set()): readonly EvidenceEvent[] {
+  const out = new Set<string>();
+  for (const row of events) {
+    if (row.event_type === "request/header" && free.size > 0 && free.has(parseRequestHeaderMeta(row.meta_json)?.providerId ?? "")) out.add(row.id);
+    if (row.event_type !== "request/failure") continue;
+    const { dispatchAttempted, headerEventId } = budgetMeta(row);
+    if (dispatchAttempted === false && typeof headerEventId === "string") out.add(headerEventId);
+  }
+  return out.size === 0 ? events : events.filter(row => row.event_type === "request/header" ? !out.has(row.id)
+    : row.event_type !== "request/response" && row.event_type !== "request/failure" || !out.has(String(budgetMeta(row).headerEventId)));
 }
 
 /** Pure readback. Never look up today's catalog when replaying an older header without a snapshot. */
@@ -130,7 +179,7 @@ export function projectNativeCost(events: readonly EvidenceEvent[], sessionId: s
     if ((meta.dispatchAttempted !== undefined && typeof meta.dispatchAttempted !== "boolean") || (values && (invalidUsage(values)
       || (values.reported === true && meta.dispatchAttempted === false)
       || (values.complete === true && event.event_type !== "request/response")))) { invalid = true; continue; }
-    const estimate = estimateNativeUsage(header.modelMetadata, meta.usage);
+    const estimate = atItsSpeed(estimateNativeUsage(header.modelMetadata, meta.usage), header, meta.usage);
     const measured = measuredUsage(meta.usage, true);
     const usage = object(meta.usage);
     const final = event.event_type === "request/response" && usage?.complete === true && meta.dispatchAttempted !== false;
@@ -141,9 +190,20 @@ export function projectNativeCost(events: readonly EvidenceEvent[], sessionId: s
       outcomeEventId: displayIdentifier(event.id), reportedCostUsd, attributedCostUsd,
       costBasis: final && reportedCostUsd !== null ? "provider-reported" : estimateComplete ? "catalog-estimate" : "unavailable" });
   }
-  const requests: NativeRequestCost[] = [...reports.values()].map(report => invalid ? { ...report, estimatedCostUsd: null,
+  const requests: NativeRequestCost[] = [...reports.values()].map(report => invalid ? { ...report, estimatedRangeUsd: undefined, estimatedCostUsd: null,
     reportedCostUsd: null, attributedCostUsd: null, estimateComplete: false, costBasis: "unavailable", missingComponents: ["invalid-evidence"] } : report);
   return foldNativeRequestCosts(requests, invalid);
+}
+
+/** A bounded view for the one-request Studio flow. Never expose headers, user text, or a partial sum as the price. */
+export function singleRequestPrice(cost: NativeCostProjection | undefined) {
+  if (!cost || cost.status === "invalid" || cost.requests.length !== 1) return undefined;
+  const request = cost.requests[0]!;
+  if (request.costBasis !== "unavailable" && request.attributedCostUsd !== null)
+    return { basis: request.costBasis, usd: request.attributedCostUsd } as const;
+  if (request.estimatedRangeUsd && request.missingComponents.length === 1 && request.missingComponents[0] === "billing-period")
+    return { basis: "catalog-range", ...request.estimatedRangeUsd } as const;
+  return { basis: "unknown", reason: request.missingComponents.includes("model-price") ? "pricing" : "usage" } as const;
 }
 
 /** Coverage and subtotals over request rows; invalid evidence yields no subtotal. */

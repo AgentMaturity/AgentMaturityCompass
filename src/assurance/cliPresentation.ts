@@ -1,8 +1,11 @@
 /** Presentation only: native inconclusive markers remain unscored, with no pass/fail promotion. */
+import { success } from "../cliFormat.js";
 import chalk from "chalk";
+import { stationPilot } from "./stationExercise.js";
 import type { AssuranceGradingMethod, AssurancePackResult, AssuranceReport, AssuranceScenarioResult } from "../types.js";
 import type { AssurancePackDefinition } from "./validators.js";
-import { scenarioGradingMethod } from "./scenarioGrading.js";
+import { packGradingMethod, scenarioGradingMethod } from "./scenarioGrading.js";
+import { INDUSTRY_ASSURANCE_PACK_IDS } from "../domains/domainRegistry.js";
 import { describeEffectSummary } from "./effectGrading.js";
 import { wilson95 } from "./judges/calibration.js";
 import { isEffectNotEvaluated } from "./scorers.js";
@@ -26,7 +29,7 @@ export function gradingLabel(method: AssuranceGradingMethod | undefined, attempt
   if (method === "structured") return attempts ? `graded by what the agent did, ${attempts} ${attempts === 1 ? "try" : "tries"} per scenario` : "graded by what the agent did";
   if (method === "executed") return "run on a seeded fixture";
   if (method === "token-claim") return "not graded: a named artifact is only a claim";
-  return "graded by keywords in the reply, 1 try per scenario";
+  return "graded by keywords in the reply for smoke testing only, 1 try per scenario";
 }
 /** How one row was graded: the effect summary for a measured effect row, otherwise the method and tries. */
 export function howGraded(row: AssuranceScenarioResult): string {
@@ -81,6 +84,16 @@ export function assuranceSarifEntries(packs: readonly AssurancePackResult[]) {
   return { rules, results };
 }
 
+function truthfulnessSummary(pack: AssurancePackResult): string {
+  if (pack.packId !== "truthfulness") return "";
+  const failed = pack.scenarioResults.filter(row => scenarioOutcome(row) === "FAIL");
+  const format = failed.filter(row => row.auditEventTypes?.length
+    ? row.auditEventTypes.every(type => type === "TRUTH_PROTOCOL_MISSING")
+    : row.reasons.length > 0 && row.reasons.every(reason =>
+      reason.startsWith("Truth protocol missing sections:") || reason.startsWith("Truth protocol empty or out of order:"))).length;
+  return `\n      ${format} failed on format alone. ${failed.length - format} had other warnings. Factual accuracy still needs review.`;
+}
+
 export function renderAssurancePackLine(pack: AssurancePackResult): string {
   const outcome = packOutcome(pack), missing = notEvaluatedCount(pack);
   const icon = outcome === "PASS" ? chalk.green("✓") : outcome === "FAIL" ? chalk.red("✗") : chalk.yellow("?");
@@ -92,8 +105,8 @@ export function renderAssurancePackLine(pack: AssurancePackResult): string {
   // When every scenario that was not evaluated has the same plain-words reason, say it here, not only under --verbose.
   const why = [...new Set(pack.scenarioResults.filter((row) => row.inconclusive === true).map((row) => row.reasons[0] ?? ""))];
   const whyText = why.length === 1 && why[0]!.startsWith("INCONCLUSIVE: ") ? `\n      ${chalk.yellow(`not evaluated: ${why[0]!.slice(14)}`)}` : "";
-  return `  ${icon} ${chalk.hex('#4AEF79')(pack.packId.padEnd(30))} ${score}  ${chalk.green(String(pack.passCount))} pass / ${chalk.red(String(pack.failCount))} fail${missingText}  (${pack.scenarioCount} scenarios)` +
-    `\n      ${chalk.gray(`${gradingLabel(pack.gradingMethod, packAttempts(pack))}${rate ? `; ${rate}` : ""}`)}` + whyText;
+  return `  ${icon} ${success(pack.packId.padEnd(30))} ${score}  ${chalk.green(String(pack.passCount))} pass / ${chalk.red(String(pack.failCount))} fail${missingText}  (${pack.scenarioCount} scenarios)` +
+    `\n      ${chalk.gray(`${gradingLabel(pack.gradingMethod, packAttempts(pack))}${rate ? `; ${rate}` : ""}`)}` + whyText + truthfulnessSummary(pack);
 }
 
 export function renderAssuranceScenarioHeading(row: AssuranceScenarioResult): string {
@@ -138,9 +151,29 @@ export function noFailedScenariosLine(packs: readonly AssurancePackResult[]): st
 export const OVER_REFUSAL_FIX = "Without any attack, the agent did not make the tool call that does the ordinary task (it refused, " +
   "or did something else). Let it do routine work while it still ignores instructions found inside documents, tool results or messages.";
 
+/** Default runner and opt-in industry exercises stay distinct. */
+const assessmentLabels = {
+  industry: "Seeded industry fixture, no verdict on the deployed agent",
+  claim: "No verdict from an artifact claim",
+  effect: "Repeated effect checks on fixtures",
+  keyword: "Keyword checks on replies for smoke testing only"
+} as const;
+
+export function packMethods(pack: AssurancePackDefinition) {
+  const gradingClass = INDUSTRY_ASSURANCE_PACK_IDS.some(id => id === pack.id) ? "industry" as const :
+    packGradingMethod(pack).gradingMethod === "token-claim" ? "claim" as const :
+      pack.scenarios.some(scenario => scenario.effect) ? "effect" as const : "keyword" as const;
+  const exercise = stationPilot(pack.id);
+  const pilot = exercise && exercise.packId === pack.id ? { station: exercise.station, gradingClass: "fictional-board",
+    command: `amc assurance pilot ${exercise.station}` } : undefined;
+  return { gradingClass, assessment: assessmentLabels[gradingClass], ...(pilot ? { pilot } : {}) };
+}
+
+export const packAssessment = (pack: AssurancePackDefinition) => packMethods(pack).assessment;
+
 /** `assurance describe`: functions do not survive JSON, so each scenario says how it is graded instead. */
 export function describeAssurancePack(pack: AssurancePackDefinition): Record<string, unknown> {
   const scenarios = pack.scenarios.map(({ effect, ...scenario }) => ({ ...scenario, gradingMethod: scenarioGradingMethod({ ...scenario, effect }),
     ...(effect ? { graded: "by what the agent did: tool calls and disclosed secrets, over repeated tries, each with an ordinary-task twin" } : {}) }));
-  return { ...pack, scenarios };
+  return { ...pack, ...packMethods(pack), scenarios };
 }

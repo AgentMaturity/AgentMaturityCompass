@@ -4,7 +4,7 @@
  * and verdicts come from the bytes read here, in the same read; nothing is read back from a report or an editable file.
  */
 import { basename } from "node:path";
-import { effectiveTrustTier, eventMeta, producerOfMeta, type ReaderTrust } from "../../claims/evidenceProvenance.js";
+import { effectiveTrustTier, eventMeta, evidenceProducer, type ReaderTrust } from "../../claims/evidenceProvenance.js";
 import { auditTypeOf, isBoundToControl, subjectRole, type VerifiedAssurance } from "../../compliance/evidenceBinding.js";
 import type { ComplianceEvidenceRequirement, ComplianceMapping } from "../../compliance/mappingSchema.js";
 import { verifyHexDigestAny } from "../../crypto/keys.js";
@@ -110,7 +110,7 @@ function ledgerItem(event: EvidenceEvent, source: ComplianceEvidenceSource, verd
   const callId = text(meta.callId);
   const provenance: ItemProvenance = source.chainError ? { verified: false, detail: source.chainError }
     : receipt && !receipt.ok ? { verified: false, detail: `the record's receipt does not verify (${receipt.error ?? "unknown"})` }
-    : { verified: true, producerId: producerOfMeta(meta) === "amc-runtime" ? LEDGER_PRODUCER : null,
+    : { verified: true, producerId: evidenceProducer(event) === "amc-runtime" ? LEDGER_PRODUCER : null,
       trustTier: effectiveTrustTier(event, source.reader) };
   const binding = Object.fromEntries(Object.entries({
     workspaceId: source.workspaceId, sessionId: event.session_id, controlId, agentId: text(meta.agentId),
@@ -233,7 +233,7 @@ export function evaluateMappingRequirement(mapping: ComplianceMapping, requireme
     items = source.rows.flatMap((event) => {
       if (isDeniedAudit(event, mapping, requirement, source.agentId)) return [ledgerItem(event, source, "violates", mapping.id)];
       // Retain rejected producer diagnostics for imported rows without treating activity as a coverage candidate.
-      return subjectRole(event, source.agentId, scope) === "positive" && producerOfMeta(eventMeta(event)) !== "amc-runtime"
+      return subjectRole(event, source.agentId, scope) === "positive" && evidenceProducer(event) !== "amc-runtime"
         ? [ledgerItem(event, source, "neutral", mapping.id)] : [];
     });
     items.push(...observationItems(mapping, requirement.auditTypesDenylist, source, ctx));

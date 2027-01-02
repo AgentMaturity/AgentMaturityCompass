@@ -1,0 +1,6 @@
+# Additional Python examples use the provider's chat completions endpoint.
+agent-framework-openai==1.18.2
+pydantic-ai-slim[openai]==2.81.0
+strands-agents[openai]==1.69.0
+openai==3.68.0
+httpx==0.29.0

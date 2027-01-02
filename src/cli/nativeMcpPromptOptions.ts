@@ -1,11 +1,11 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { Command } from "commander";
+import { InvalidArgumentError, type Command } from "commander";
 import type { AgentLoopCliIo } from "../cli-agent-options.js";
 import { denyPromptByCommandHooks } from "../extensions/nativeCommandHooks.js";
 import type { ComposedToolSession } from "../kernel/agentLoopRunner.js";
 import { jsonForTerminal, shownServerText } from "../mcp/mcpAddReview.js";
-import { McpScopeError, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid } from "../mcp/mcpScopes.js";
+import { McpKeptOff, McpScopeError, refuseKeptOffRequest, resolveScopedMcpSelection, scopedMcpDirs, scopedProjectSignatureValid } from "../mcp/mcpScopes.js";
 import { listNativeMcpPrompts, NativeMcpPromptRefused, parseNativeMcpPromptSelection, useNativeMcpPrompt } from "../mcp/nativeMcpPrompts.js";
 import { admitFolderContent } from "../security/workspaceTrust.js";
 import { loadNativeMcpConfiguration, NativeMcpConfigError, projectRootForMcpConfig, resolveNativeMcpServer } from "../setup/nativeMcpConfig.js";
@@ -76,7 +76,12 @@ export function prepareMcpPromptForRun(io: AgentLoopCliIo, options: PromptRunSel
         if (denied !== undefined) throw new NativeMcpPromptRefused("hook", `prompt refused by hook: ${denied}`);
         return prompt;
       },
-      resolveServer: () => resolveNativeMcpServer(config, { ...options, workspace }) });
+      resolveServer: async () => {
+        const server = await resolveNativeMcpServer(config, { ...options, workspace });
+        // A key can take its time (a password program waits for its person), so the list is asked again now.
+        try { refuseKeptOffRequest(options, workspace); return server; }
+        catch (error) { throw error instanceof McpKeptOff ? new NativeMcpPromptRefused("connection", error.message) : error; }
+      } });
   } catch (error) {
     const message = error instanceof NativeMcpConfigError || error instanceof McpScopeError || error instanceof NativeMcpPromptRefused
       ? shownServerText(error.message, 768) : "The explicit MCP prompt config could not be read.";
@@ -102,4 +107,15 @@ export async function showNativeMcpPrompts(io: AgentLoopCliIo, options: PromptCr
     io.log(prompt.description === undefined ? prompt.name : `${prompt.name}  ${shownServerText(prompt.description, 1200)}`);
     for (const arg of prompt.arguments) io.log(`  ${arg.name}${arg.required ? " (required)" : ""}${arg.description === undefined ? "" : `  ${shownServerText(arg.description, 1200)}`}`);
   }
+}
+
+/** `--mcp` and `--no-mcp` contradict each other in either order. */
+const BOTH_MCP = "--mcp and --no-mcp cannot be combined.";
+export function collectMcp(value: string, previous: string[] | false = []): string[] {
+  if (previous === false) throw new InvalidArgumentError(BOTH_MCP);
+  return [...previous, value];
+}
+export function withoutMcp(_value: string, previous: string[] | false | undefined): false {
+  if (Array.isArray(previous)) throw new InvalidArgumentError(BOTH_MCP);
+  return false;
 }

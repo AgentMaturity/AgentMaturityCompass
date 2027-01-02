@@ -82,6 +82,9 @@ describe("committed plan-edits manifest (D-15)", () => {
   it("rejects malformed manifests", () => {
     expect(validatePlanEdits(manifest([]))).toEqual([]);
     expect(validatePlanEdits(manifest([entry()]))).toEqual([entry()]);
+    const legacyKey = "T-000";
+    const legacy = entry({ issue: legacyKey, archivePath: `unused-code/plan-edits/${legacyKey}/src/a.ts.landed` });
+    expect(validatePlanEdits(manifest([legacy]))).toEqual([legacy]);
     const axe = entry({ issue: "AXE-23", archivePath: "unused-code/plan-edits/AXE-23/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([axe]))).toEqual([axe]);
     const gap = entry({ issue: "GAP-WP38", archivePath: "unused-code/plan-edits/GAP-WP38/src/a.ts.landed" });
@@ -96,6 +99,10 @@ describe("committed plan-edits manifest (D-15)", () => {
     expect(validatePlanEdits(manifest([cli2]))).toEqual([cli2]);
     const pages = entry({ issue: "L-CONSOLE-PAGES-1115", archivePath: "unused-code/plan-edits/L-CONSOLE-PAGES-1115/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([pages]))).toEqual([pages]);
+    const recordIds = entry({ issue: "L-RECORD-IDS-1213", archivePath: "unused-code/plan-edits/L-RECORD-IDS-1213/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([recordIds]))).toEqual([recordIds]);
+    const runIds = entry({ issue: "L-RUN-IDS-1213", archivePath: "unused-code/plan-edits/L-RUN-IDS-1213/src/a.ts.landed" });
+    expect(validatePlanEdits(manifest([runIds]))).toEqual([runIds]);
     const harness = entry({ issue: "HP-41", archivePath: "unused-code/plan-edits/HP-41/src/a.ts.landed" });
     expect(validatePlanEdits(manifest([harness]))).toEqual([harness]);
     const bad: Array<[unknown, string]> = [
@@ -108,12 +115,14 @@ describe("committed plan-edits manifest (D-15)", () => {
       [manifest([entry({ archivePath: "unused-code/plan-edits/P0-08/src/a.ts.landed" })]), "archivePath"],
       [manifest([entry({ baseCommit: "abc123" })]), "baseCommit"],
       [manifest([entry({ sha256: "B".repeat(64) })]), "sha256"],
+      [manifest([entry({ issue: "T-13", archivePath: "unused-code/plan-edits/T-13/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "P9-01", archivePath: "unused-code/plan-edits/P9-01/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "AXE-22", archivePath: "unused-code/plan-edits/AXE-22/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "GAP-WP3", archivePath: "unused-code/plan-edits/GAP-WP3/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "HP-4", archivePath: "unused-code/plan-edits/HP-4/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "LIVE-VAULT-7",archivePath: "unused-code/plan-edits/LIVE-VAULT-7/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ issue: "LIVE-OTHER-01", archivePath: "unused-code/plan-edits/LIVE-OTHER-01/src/a.ts.landed" })]), "issue"],
+      [manifest([entry({ issue: "L-OTHER-1213", archivePath: "unused-code/plan-edits/L-OTHER-1213/src/a.ts.landed" })]), "issue"],
       [manifest([entry({ path: "../outside.ts", archivePath: "unused-code/plan-edits/P0-06/../outside.ts.landed" })]), "path"],
       [manifest([entry({ path: "src\\a.ts", archivePath: "unused-code/plan-edits/P0-06/src\\a.ts.landed" })]), "path"],
     ];
@@ -184,6 +193,18 @@ describe("scripts/snapshot-plan-edit.mjs", () => {
     ]);
     expect(validatePlanEdits(written)).toHaveLength(2);
     expect(landedSourceAt(root).landedText("src/a.ts")).toBe("a at base\n");
+  });
+
+  it("allows a public archive name only when it matches the exact base revision", () => {
+    const { root, base } = repo();
+    const issue = "BASE-" + base;
+    const wrong = "BASE-" + "0".repeat(40);
+    expect(snapshot(root, "--issue", wrong, "--base", "HEAD", "src/a.ts").status).not.toBe(0);
+    expect(snapshot(root, "--issue", issue, "--base", "HEAD", "src/a.ts").status).toBe(0);
+    const written = read(root);
+    expect(validatePlanEdits(written)).toHaveLength(1);
+    expect(landedSourceAt(root).landedText("src/a.ts")).toBe("a at base\n");
+    expect(() => validatePlanEdits(manifest([entry({ issue: wrong, archivePath: `unused-code/plan-edits/${wrong}/src/a.ts.landed` })]))).toThrow(/issue/);
   });
 
   it.each(["AXE-23", "AXE-27", "LIVE-VAULT-07"])("archives %s base bytes without changing the existing plan-issue contract", (issue) => {

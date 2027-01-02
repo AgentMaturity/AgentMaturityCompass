@@ -129,27 +129,14 @@ if (check) {
     missing.push(`no <h2 id="release-${slug}"> section`);
   }
   if (relabel(page) !== page) missing.push(`a release kicker does not match publication-status.json (published ${published})`);
-  // Compare what a reader sees: tags collapse to a space, entities decode, and
-  // trailing punctuation rejoins the word before it. Checking the raw HTML
-  // reported bullets containing `<controlId>` as missing when they render fine.
-  const visible = page
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .replace(/\s+([,.;:)\]])(?=\s|$)/g, "$1")
-    .replace(/([(\[])\s+/g, "$1")
-    .trim();
-  for (const group of groups) {
-    for (const bullet of group.bullets) {
-      if (!visible.includes(bullet.replaceAll("`", ""))) {
-        missing.push(`bullet not on the page: ${bullet.slice(0, 60)}...`);
-      }
-    }
-  }
+  // Check each generated list item, in order, in this release only. Stripping tags
+  // across the page invents spaces in paths and can match an older release.
+  const section = page.split(`<article class="release-entry" aria-labelledby="release-${slug}">`)[1]?.split("</article>")[0] ?? "";
+  const items = Array.from(section.matchAll(/<li>(.*?)<\/li>/gs), (match) => match[1]);
+  const expected = groups.flatMap(({ bullets }) => bullets.map(renderInline));
+  if (items.length !== expected.length) missing.push(`expected ${expected.length} entries, found ${items.length}`);
+  const index = expected.findIndex((bullet, i) => items[i] !== bullet);
+  if (index !== -1) missing.push(`entry ${index + 1} differs from CHANGELOG.md`);
   if (missing.length > 0) {
     console.error(
       `website/changelog.html is stale for ${version}:\n` +

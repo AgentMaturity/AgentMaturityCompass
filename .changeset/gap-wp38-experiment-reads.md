@@ -2,7 +2,7 @@
 "agent-maturity-compass": patch
 ---
 
-Experiment, optimizer and lesson reads are verified, unambiguous, and keep working after `amc experiment optimize` (GAP-WP38, WP02, WP01).
+Experiment, optimizer and lesson reads are verified, unambiguous, and keep working after `amc experiment optimize`.
 
 - `amc experiment list` and Studio's `/experiments/list` and `/experiments/history` no longer break after `amc experiment optimize`: only directories holding an `experiment.yaml` are experiments, so the optimizer runs stored under the same root stay out of the list. The on-disk layout is unchanged.
 - The latest experiment run is read only when its seal verifies and it describes the experiment's current casebook, baseline and candidate. `amc experiment analyze`, `amc experiment gate` and Studio refuse a tampered, unsealed or out-of-date report and say why; Studio history shows the reason as `latestRunProblem`.

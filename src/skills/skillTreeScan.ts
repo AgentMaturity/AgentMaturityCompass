@@ -1,16 +1,16 @@
 import { describeUntrustedFindings, scanUntrustedText } from "../shield/injection/untrustedTextScan.js";
 import { KEY_SHAPED_SECRET_TYPES, lineFinder, secretRegions } from "../shield/redaction/redactSecrets.js";
-import { readSkillFiles } from "./skillTree.js";
+import { readSkillFolder, type SkillFolderFile } from "./skillTree.js";
 
 /**
- * HP-29 review L4: the HP-20 scan over every file of a skill folder, not SKILL.md alone (the model is told it may
- * `fs.read` the files beside it). A text file is valid UTF-8 without NUL bytes and at most 256 KiB; anything else is
+ * HP-29 review L4: the HP-20 scan over every file of a skill folder, not SKILL.md alone (the model is told about the
+ * others and may read them). A text file is valid UTF-8 without NUL bytes and at most 256 KiB; anything else is
  * listed as binary or oversize, which AMC cannot scan, so a skill that holds one stays quarantined unless signed.
  * SKILL.md itself is scanned for injection by `scanSkill` (src/skills/skillPrompt.ts) as before.
  * HL-30: every text file, SKILL.md included, is also checked for key-shaped secrets and irreversible destructive
  * commands. A finding names the type and line only, never the matched text.
  */
-const TEXT_MAX = 256 * 1024;
+export const SKILL_TEXT_MAX = 256 * 1024;
 
 interface SkillFileScan {
   readonly path: string;
@@ -29,8 +29,11 @@ export interface SkillTreeScan {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-/** The shared key-shaped list plus jwt: a token in a skill folder is worth a person's look, though the write guard allows it. */
-const SKILL_SECRET_TYPES: ReadonlySet<string> = new Set([...KEY_SHAPED_SECRET_TYPES, "jwt"]);
+/** Credentials in instructions and attachments stay out of imports and file replies. */
+const SKILL_SECRET_TYPES: ReadonlySet<string> = new Set([
+  ...KEY_SHAPED_SECRET_TYPES, "jwt", "generic_api_key", "password_in_url", "bearer_token", "basic_auth"
+]);
+
 /** Irreversible commands only: `rm -rf dist` or `git push --force-with-lease` is not flagged. Repeats are bounded, as the text is untrusted. */
 // ponytail: reads text, not a shell parse, so a line continuation, a variable, `sh -c`, brace expansion, a `+ref` more
 // than 200 characters after `push`, more than four git global options or an all-digit ref name (`+1`) are not seen, and
@@ -53,6 +56,12 @@ const DESTRUCTIVE: readonly RegExp[] = [
   /\bdd\b[^\n]{0,200}\bof=\/dev\//g
 ];
 
+/** The line of the first key-shaped value in a text, or null. */
+export function keyLineOf(text: string): number | null {
+  const [key] = secretRegions(text, SKILL_SECRET_TYPES);
+  return key === undefined ? null : lineFinder(text)(key.start);
+}
+
 /** One file needs one finding to be flagged; the list is for the person reviewing it, so it is cut after this many. */
 export const SKILL_FILE_FINDINGS_SHOWN = 5;
 
@@ -69,21 +78,26 @@ function riskFindings(text: string): string[] {
   return all.length <= SKILL_FILE_FINDINGS_SHOWN ? all : [...all.slice(0, SKILL_FILE_FINDINGS_SHOWN), `and ${all.length - SKILL_FILE_FINDINGS_SHOWN} more findings`];
 }
 
-function scanFile(path: string, bytes: Buffer): SkillFileScan {
-  if (bytes.length > TEXT_MAX) return { path, bytes: bytes.length, kind: "oversize", findings: "" };
+/** `main`: the file with the instructions. scanSkill reads its words with the lines a person sees, so here only keys and commands that delete count. */
+export function scanSkillFile(path: string, bytes: Buffer, main = path === "SKILL.md"): SkillFileScan {
+  if (bytes.length > SKILL_TEXT_MAX) return { path, bytes: bytes.length, kind: "oversize", findings: "" };
   let text: string;
   try { text = decoder.decode(bytes); } catch { return { path, bytes: bytes.length, kind: "binary", findings: "" }; }
   if (text.includes("\u0000")) return { path, bytes: bytes.length, kind: "binary", findings: "" };
-  const findings = path === "SKILL.md" ? [] : scanUntrustedText(text, "skill");
+  const findings = main ? [] : scanUntrustedText(text, "skill");
   const words = [...(findings.length === 0 ? [] : [describeUntrustedFindings(findings)]), ...riskFindings(text)];
   return { path, bytes: bytes.length, kind: "text", findings: words.join("; ") };
 }
 
-/** The scan of a skill folder, or null for a command file or a folder that cannot be walked (it has no tree digest either). */
-export function scanSkillTree(skill: { readonly directory?: string }): SkillTreeScan | null {
-  if (skill.directory === undefined) return null;
-  const files = readSkillFiles(skill.directory);
-  if (files === null) return null;
-  const scanned = files.map(file => scanFile(file.path, file.bytes));
+/** The scan of a skill folder, or null for a folder that cannot be walked (it has no tree digest either). */
+export function scanSkillTree(skill: { readonly directory: string }): SkillTreeScan | null {
+  const read = readSkillFolder(skill.directory);
+  if ("problem" in read) return null;
+  return scanSkillFiles(read.files);
+}
+
+/** `main`: the name of a command's own file, which is all it has. */
+export function scanSkillFiles(files: readonly SkillFolderFile[], main = "SKILL.md"): SkillTreeScan {
+  const scanned = files.map(file => scanSkillFile(file.path, file.bytes, file.path === main));
   return { files: scanned, flagged: scanned.some(file => file.findings.length > 0), opaque: scanned.some(file => file.kind !== "text") };
 }

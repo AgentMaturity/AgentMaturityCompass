@@ -22,6 +22,7 @@ import type { Command } from "commander";
 import { randomUUID } from "node:crypto";
 import { isActionClass } from "../governor/actionCatalog.js";
 import type { ActionClass } from "../types.js";
+import { askedByHandPayload } from "./approvalOutcome.js";
 import type { ApprovalRiskTier } from "./seam/approvalSeamTypes.js";
 
 interface AskOptions {
@@ -126,7 +127,7 @@ export function registerApprovalAskCommand(approvals: Command): void {
             actionClass: actionClass as ActionClass,
             riskTier,
             question: opts.reason ?? `operator asked whether ${opts.tool} may run`,
-            intentPayload: { tool: opts.tool, askedBy: "cli", actionClass },
+            intentPayload: askedByHandPayload(opts.tool, actionClass as ActionClass),
             signal: withdrawal.signal
           }
         });

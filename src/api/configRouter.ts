@@ -71,8 +71,9 @@ export async function handleConfigRoute(
       const strictParam = queryParam(req.url ?? '', 'strict')?.trim().toLowerCase();
       const strict = strictParam === 'true' || strictParam === '1';
       const { runDoctorCli } = await import('../doctor/doctorCli.js');
+      const { doctorNeeds } = await import('../doctor/doctorWords.js');
       const result = await runDoctorCli(workspace, { strict });
-      apiSuccess(res, result);
+      apiSuccess(res, { ...result, needs: doctorNeeds(result.checks) });
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Doctor check failed');
     }

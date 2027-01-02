@@ -26,8 +26,10 @@ export interface LanModeConfig {
   requirePairing: boolean;
 }
 
+export const LAN_MODE_FILE = ".amc/studio/lan.yaml";
+
 function lanPath(workspace: string): string {
-  return join(workspace, ".amc", "studio", "lan.yaml");
+  return join(workspace, LAN_MODE_FILE);
 }
 
 function lanSigPath(workspace: string): string {

@@ -112,7 +112,7 @@
     "register": {
       "path": "src/compliance/regulatory/register.json",
       "schemaVersion": 1,
-      "digest": "sha256:1bf5374186c3d108544e29a87510844ec594315ec5ca0a1ceb634be550cc40a4"
+      "digest": "sha256:d5f649d168433b459581d8b9b7ab1b7244298f26b5ce580e0bfc94dd89c74cb6"
     },
     "producers": {
       "digest": "sha256:466909cd3b69596c461ef973080917aed7c76a1abc1c620e243d70687b56d33c"
@@ -900,7 +900,9 @@
               ".amc/cache"
             ],
             "includePaths": [
-              ".amc"
+              ".amc",
+              "a4-projects",
+              "a4-releases"
             ]
           },
           "maintenance": {
@@ -914,7 +916,7 @@
         }
       }
     },
-    "policyDigest": "sha256:f9b495fc2b21606676443067a0e0ebe46d0589dbdf3131ff8128ef3dca158373"
+    "policyDigest": "sha256:79e834e4bfe4642ca289fd110916be1951f359c2d1df443f1875fb846c714d49"
   },
   "evidencePlan": {
     "tests": [
@@ -1057,5 +1059,5 @@
       }
     ]
   },
-  "digest": "sha256:7fd1a0e382749a4789ed2a285eee54aa29c3d8c670f1a0aacdc1c838e28cd912"
+  "digest": "sha256:e3262864b0e5854b2fd4b489945f620e655be1257b50a174671501199b0a7c6a"
 }

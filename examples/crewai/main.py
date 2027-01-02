@@ -1,71 +1,33 @@
-"""
-CrewAI Multi-Agent Crew with AMC Integration
-
-Demonstrates a CrewAI crew where each agent's LLM calls are routed
-through the AMC Gateway for evidence collection and maturity scoring.
-
-CrewAI uses OPENAI_BASE_URL and OPENAI_API_KEY from the environment,
-so AMC integration requires zero code changes.
-"""
+"""A CrewAI agent that checks a fictional register with no tools or delegation."""
 
 import os
-from crewai import Agent, Task, Crew, Process
+from pathlib import Path
+import sys
 
-# ─── AMC Integration ───────────────────────────────────────────────
-# AMC wraps LLM calls by setting OPENAI_BASE_URL to the AMC Gateway.
-# CrewAI reads these env vars automatically — no code changes needed.
-gateway_url = os.environ.get("AMC_GATEWAY_URL") or os.environ.get("OPENAI_BASE_URL")
-if gateway_url:
-    print(f"[AMC] Routing LLM calls through gateway: {gateway_url}")
-# ────────────────────────────────────────────────────────────────────
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frameworks"))
+from local_adapter import PROMPT, local_route, show_reply
 
 
-def main() -> None:
-    # Define agents — each gets scored individually by AMC
-    researcher = Agent(
-        role="Research Analyst",
-        goal="Find accurate, concise information about a given topic",
-        backstory="You are a senior research analyst with expertise in technical topics.",
-        verbose=True,
-        allow_delegation=False,
+def main():
+    base, model, lease, headers = local_route()
+    os.environ["CREWAI_DISABLE_TELEMETRY"] = "true"
+    os.environ["OTEL_SDK_DISABLED"] = "true"
+    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+    from crewai import LLM, Agent, Crew, Task
+
+    client = LLM(
+        model="openai/" + model, base_url=base + "/v1", api_key=lease,
+        default_headers=headers, stream=False, max_retries=0, timeout=30,
     )
-
-    writer = Agent(
-        role="Technical Writer",
-        goal="Write clear, engaging summaries based on research",
-        backstory="You are a skilled technical writer who makes complex topics accessible.",
-        verbose=True,
-        allow_delegation=False,
+    reviewer = Agent(
+        role="Equipment desk",
+        goal="Flag missing dates without inventing values.",
+        backstory="You review a fictional register.",
+        llm=client, tools=[], allow_delegation=False, max_iter=2, max_retry_limit=0,
     )
-
-    # Define tasks
-    research_task = Task(
-        description="Research the topic: 'How do AI agent frameworks compare?' "
-                    "Provide 3 key findings in bullet points.",
-        expected_output="3 bullet points summarizing key findings about AI agent frameworks.",
-        agent=researcher,
-    )
-
-    write_task = Task(
-        description="Using the research findings, write a 2-paragraph summary "
-                    "suitable for a technical blog post.",
-        expected_output="A 2-paragraph blog-style summary of AI agent frameworks.",
-        agent=writer,
-    )
-
-    # Assemble and run the crew
-    crew = Crew(
-        agents=[researcher, writer],
-        tasks=[research_task, write_task],
-        process=Process.sequential,
-        verbose=True,
-    )
-
-    print("=== CrewAI Multi-Agent Crew ===")
-    result = crew.kickoff()
-    print(f"\nFinal output:\n{result}")
-
-    print("\n[AMC] All agent LLM calls captured as evidence via gateway proxy.")
+    task = Task(description=PROMPT, expected_output="One box name", agent=reviewer)
+    result = Crew(agents=[reviewer], tasks=[task], memory=False, verbose=False).kickoff()
+    show_reply(result.raw)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import * as orgSigner from "../src/org/orgSigner.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { observedAepActionEventSchema } from "../src/bridge/hookIngress.js";
 import {
@@ -27,7 +28,7 @@ import {
   mapProviderHookEvent,
   removeHookIntegration
 } from "../src/adapters/hookIntegration.js";
-import { forwardProviderHookEvent, hookWorkspace } from "../src/adapters/hookForwarder.js";
+import { forwardProviderHookEvent, hookWorkspace } from "../src/adapters/hookForward.js";
 import { CLAUDE_CONTROL_STATUS_MESSAGE, CLAUDE_OBSERVE_SESSION_HOOKS, CLAUDE_STATUS_MESSAGE, claudeActionId } from "../src/adapters/hookProviders/claudeCode.js";
 import { HOOK_CONTROL_INTEGRATION_ID, HOOK_INTEGRATION_ID } from "../src/adapters/hookProviders/installFiles.js";
 import { boundClaudeCode } from "./helpers/claudeCodeHookFixtures.js";
@@ -38,7 +39,8 @@ import { loadLeaseRevocations } from "../src/leases/leaseStore.js";
 import { verifyLeaseToken } from "../src/leases/leaseVerifier.js";
 import { verifyReceipt } from "../src/receipts/receipt.js";
 import { initWorkspace } from "../src/workspace.js";
-import { approvalPolicyPath, approvalPolicySigPath } from "../src/approvals/approvalPolicyEngine.js";
+import * as logChain from "../src/transparency/logChain.js";
+import { approvalPolicyPath, approvalPolicySigPath, initApprovalPolicy, verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
 import { signFileWithAuditor } from "../src/org/orgSigner.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
@@ -518,6 +520,49 @@ describe("AMC provider hook integration", () => {
     })).toThrowError(expect.objectContaining<Partial<HookIntegrationError>>({
       code: "HOOK_CONTROL_REMOTE_UNSUPPORTED",
     }));
+  });
+
+  test.each(["claude-code", "pi"] as const)("holds signed setup if %s cannot log the signing event", provider => {
+    const workspace = newWorkspace();
+    const input = { workspace, provider, agentId: "interrupted-hooks", mode: "control" as const };
+    const append = logChain.appendTransparencyEntry;
+    const broken = vi.spyOn(logChain, "appendTransparencyEntry").mockImplementation(entry => {
+      if (entry.type === "APPROVAL_POLICY_SIGNED") throw new Error("policy history unavailable");
+      return append(entry);
+    });
+    try { expect(() => installHookIntegration(input)).toThrow(/policy history unavailable/); }
+    finally { broken.mockRestore(); }
+    const signature = readFileSync(approvalPolicySigPath(workspace));
+    expect(verifyApprovalPolicySignature(workspace).valid).toBe(false);
+    expect(() => installHookIntegration(input)).toThrow(/signing event|original signed|policy signature/i);
+    expect(readFileSync(approvalPolicySigPath(workspace))).toEqual(signature);
+  });
+
+
+  test.each(["claude-code", "pi"] as const)("keeps the first signed rules on a late %s failure so retry is safe", provider => {
+    const workspace = newWorkspace();
+    const input = { workspace, provider, agentId: "retry-hooks", mode: "control" as const };
+    const broken = vi.spyOn(orgSigner, "signFileWithAuditor").mockImplementationOnce(() => {
+      throw new Error("manifest signing offline");
+    });
+    try { expect(() => installHookIntegration(input)).toThrow(/manifest signing offline/); }
+    finally { broken.mockRestore(); }
+    const signature = readFileSync(approvalPolicySigPath(workspace));
+    expect(installHookIntegration(input).applied).toBe(true);
+    expect(readFileSync(approvalPolicySigPath(workspace))).toEqual(signature);
+  });
+
+  test("control install holds when earlier signed rules have disappeared", () => {
+    const workspace = newWorkspace();
+    initApprovalPolicy(workspace);
+    rmSync(approvalPolicyPath(workspace));
+    rmSync(approvalPolicySigPath(workspace));
+    for (const dryRun of [true, false]) {
+      expect(() => installHookIntegration({ workspace, provider: "claude-code", agentId: "prior-control", mode: "control", dryRun }))
+        .toThrow(expect.objectContaining({ code: "HOOK_CONTROL_POLICY_INVALID" }));
+    }
+    expect(existsSync(approvalPolicyPath(workspace))).toBe(false);
+    expect(existsSync(hookPaths(workspace, "claude-code").token)).toBe(false);
   });
 
   test("upgrades observation to control by rotating and revoking the narrow lease exactly once", () => {

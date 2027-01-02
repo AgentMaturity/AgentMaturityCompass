@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { budgetMeta, readBudgetEvents } from "../../../budgets/nativeBudgetUsage.js";
 import { defineTool } from "../../toolRegistry.js";
 import type { ToolDefinition } from "../../toolTypes.js";
-import { receiptedBody, type NativeReceiptRecorder } from "./nativeReceipt.js";
+import { onlySimulated, receiptedBody, type NativeReceiptRecorder } from "./nativeReceipt.js";
 import { NativeToolRefusal } from "./originPolicy.js";
 import {
   persistSignedRecord,
@@ -117,7 +117,7 @@ export function sessionListTool<P extends object>(spec: SessionListSpec<P>, sess
     body: receiptedBody(spec.auditType, record, async (execution, allow) => {
       const payload = spec.argsSchema.parse(execution.arguments);
       const rendered = spec.render(payload);
-      if (execution.effectiveMode === "SIMULATE") {
+      if (onlySimulated(execution)) {
         return { ok: true, output: `${rendered}\n[amc: SIMULATE ${spec.name}; not recorded]` };
       }
       const sessionId = currentSession();

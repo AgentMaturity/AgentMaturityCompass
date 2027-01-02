@@ -12,13 +12,16 @@ const flip = vi.hoisted(() => ({ after: Number.POSITIVE_INFINITY, calls: 0 }));
 vi.mock("../src/skills/skillTree.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/skills/skillTree.js")>();
   // Counts digest reads; from the chosen call on, the files read as changed (a swap between the read and the load).
-  return { ...real, skillTreeDigest: (skill: Parameters<typeof real.skillTreeDigest>[0]) => (++flip.calls > flip.after ? real.TREE_CHANGED : real.skillTreeDigest(skill)) };
+  const changed = (): boolean => ++flip.calls > flip.after;
+  return { ...real, skillTreeDigest: (skill: Parameters<typeof real.skillTreeDigest>[0]) => (changed() ? real.TREE_CHANGED : real.skillTreeDigest(skill)),
+    inspectSkillTree: (...read: Parameters<typeof real.inspectSkillTree>) => (changed() ? { digest: real.TREE_CHANGED } : real.inspectSkillTree(...read)) };
 });
 
 import { governedSkillCatalog } from "../src/skills/skillTiers.js";
 import { prepareSkillTurn, workspaceSkillRoots } from "../src/skills/skillTurn.js";
 import { installLayer, removeLayer } from "./helpers/managedLayer.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
 let base: string, workspace: string;
 beforeEach(() => {

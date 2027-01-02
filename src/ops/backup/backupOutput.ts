@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { captureOrgFiles } from "../../org/preparedOrgPairs.js";
+import { backupLimits } from "./backupLimits.js";
+import { capturePublicationFile } from "../../org/preparedOrgPairs.js";
 import { assertKeysetComplete, keysetPaths, keysetFileRel } from "../../keys/keyset.js";
 import { CONFIG_REL } from "../../keys/keysConfig.js";
 import { highWaterPath } from "../../keys/highWater.js";
@@ -12,7 +13,7 @@ import { merkleCurrentRootPath, merkleCurrentRootSigPath, merkleLeavesPath, merk
 
 type BackupFileState = { bytes: Buffer; mode: number; identity: string } | null;
 export function backupFileState(path: string): BackupFileState {
-  const row = captureOrgFiles([path]).members[0]!;
+  const row = capturePublicationFile(path, undefined, backupLimits.maxEntryBytes);
   return row.bytes === null ? null : { bytes: row.bytes, mode: row.mode!, identity: row.identity! };
 }
 export function sameBackupFile(a: BackupFileState, b: BackupFileState): boolean {

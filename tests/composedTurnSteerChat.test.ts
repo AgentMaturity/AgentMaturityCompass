@@ -18,7 +18,7 @@ describe("runComposedTurn host handle", () => {
   const base = (): ComposedTurnOptions => ({
     workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "do it",
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
-    routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null }
+    routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null }
   });
 
   it("binds steerChat to the owner; a steer before the turn starts is refused with the reason", async () => {

@@ -37,16 +37,16 @@ describe("docs truth reset (P0-28)", () => {
   });
 
   test("the README invites no self-made badge and hand-types no pack count", () => {
-    const readme = read("README.md");
+    const readme = read("README.md") + read("docs/COMMANDS_BY_JOB.md");
     expect(readme).not.toContain("Standalone maturity badges");
     expect(readme).not.toContain("img.shields.io/badge/AMC-L3_(72.5)");
     expect(readme).not.toContain("142 Assurance");
     expect(readme).not.toContain("142 attack");
     // The comparison badge is a local result; AMC issues no program marks, and Gate G3 is still a draft boundary.
-    expect(readme).toContain("It is not a certification mark, endorsement, or independent assessment. AMC does not issue program marks; see the [draft assessor and mark program](docs/program/assessor-and-mark-program.md) for the proposed Gate G3 boundary.");
+    expect(readme).toContain("It is not a certification mark, endorsement, or independent assessment. AMC does not issue program marks; see the [draft assessor and mark program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/program/assessor-and-mark-program.md) for the proposed Gate G3 boundary.");
     // A pack count outside a gen-counts marker is hand-typed.
     const unmarked = (text: string) => text.replace(/<!-- amc:count:\w+ -->[^<]*<!-- \/amc:count -->/g, "");
-    for (const surface of ["README.md", "whitepaper/AMC_WHITEPAPER_v1.md", "website/index.html", "docs/PRICING.md",
+    for (const surface of ["README.md", "docs/COMMANDS_BY_JOB.md", "whitepaper/AMC_WHITEPAPER_v1.md", "website/index.html", "docs/PRICING.md",
       "docs/adr/005-free-core-paid-industry-packs.md"]) {
       expect(unmarked(read(surface)), surface).not.toMatch(/\b\d[\d,]*(?:-pack CLI catalog|\s+(?:registered\s+|adversarial\s+)*(?:assurance|attack(?:\s+test)?|adversarial)\s+packs\b)/i);
     }
@@ -81,7 +81,7 @@ describe("docs truth reset (P0-28)", () => {
   });
 
   test("the quickstart image is run without a second amc and with no example passphrase", () => {
-    const readme = read("README.md");
+    const readme = read("README.md") + read("docs/COMMANDS_BY_JOB.md");
     expect(readme).not.toMatch(/amc-quickstart\s+amc\b/);
     expect(readme).not.toMatch(/AMC_VAULT_PASSPHRASE=\S/);
     expect(readme).toContain("docker run --rm amc-quickstart --version");

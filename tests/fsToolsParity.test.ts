@@ -346,6 +346,12 @@ describe("HL-19: an edit result marks earlier reads of the file stale", () => {
 });
 
 describe("the published schema states the bounds the body enforces (PXA-22)", () => {
+  it("tells the AI which pictures it can see and what happens to other binary content", () => {
+    const read = fsTools({ ledger: new ReadBeforeEditLedger() }).find(tool => tool.name === "fs.read")!;
+    expect(read.description).toContain("A picture (PNG, JPEG, GIF or WebP) comes to you with your next message, when you can look at pictures.");
+    expect(read.description).toContain("Other binary content (a NUL byte in the first 8 KB) is described by media type, size and sha256, not shown.");
+  });
+
   it("declares fs.read maxBytes between 1 and 10,000,000 and refuses a larger one before reading", async () => {
     const read = fsTools({ ledger: new ReadBeforeEditLedger() }).find(tool => tool.name === "fs.read")!;
     expect((read.parameters as { properties: Record<string, unknown> }).properties.maxBytes)
@@ -356,4 +362,21 @@ describe("the published schema states the bounds the body enforces (PXA-22)", ()
     expect(outcome.ok).toBe(false);
     expect(outcome.output).toContain("/maxBytes must be <= 10000000");
   });
+});
+
+it("fs.read hands the original PNG to the next step and keeps bytes out of the text", async () => {
+  const h = harness(), bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  h.put("pixel.png", bytes);
+  const result = await h.run("fs.read", { path: "pixel.png" });
+  expect(result.pictures).toEqual([{ name: "pixel.png", bytes }]);
+  expect(result.output).toContain("an AI that can look at pictures gets this one right after this result");
+  expect(result.output).not.toContain(bytes.toString("base64"));
+});
+
+it("fs.read describes a picture over 5 MB without sending it", async () => {
+  const h = harness();
+  h.put("large.png", Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(5 * 1024 * 1024)]));
+  const result = await h.run("fs.read", { path: "large.png" });
+  expect(result.output).toContain("this picture is too large. AMC gives an AI pictures of up to 5 MB.");
+  expect(result.pictures).toBeUndefined();
 });

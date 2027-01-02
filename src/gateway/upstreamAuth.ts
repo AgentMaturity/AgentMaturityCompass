@@ -19,8 +19,10 @@
  * the proxy worth testing without binding a socket.
  */
 import { credentialRef, isCredentialRefName } from "../credentials/credentialRef.js";
+import { KeyProgramError } from "../credentials/keyProgram.js";
 import { normalizeCredentialValue } from "../credentials/credentialValue.js";
 import type { CredentialsService } from "../credentials/credentialsService.js";
+import type { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import type { GatewayConfig } from "./config.js";
 
@@ -57,6 +59,9 @@ export function seamCredentialResolver(
   };
 }
 
+const hasKey = (credentials: CredentialsService) => (envName: string): boolean =>
+  isCredentialRefName(envName) ? credentials.describe(credentialRef(envName)).configured : normalizeCredentialValue(process.env[envName]) !== null;
+
 /** Environment-only resolution — the seam's behaviour with every other layer removed. */
 export function envCredentialResolver(
   env: NodeJS.ProcessEnv = process.env
@@ -74,7 +79,11 @@ export function envCredentialResolver(
  */
 export interface UpstreamCredentials {
   readonly resolve: UpstreamCredentialResolver;
+  /** Is there a key, without asking a password program for it? */
+  readonly has: (envName: string) => boolean;
   readonly close: () => Promise<void>;
+  /** Why the keys saved on this computer stay closed for this gateway; null when they are open. */
+  readonly locked: CredentialVaultLockedError | null;
 }
 
 /**
@@ -83,16 +92,21 @@ export interface UpstreamCredentials {
  * With no `credentials` supplied this constructs the local layered store —
  * which asserts the store's permissions as it boots, so a world-readable
  * `.credentials.yaml` stops the gateway with the chmod that fixes it rather
- * than being served from quietly. The project `.env` layer is anchored on the
- * gateway's workspace, not the process cwd, so a gateway started from elsewhere
- * still reads the workspace it was pointed at.
+ * than being served from quietly. That store reads no file of the workspace.
+ * It knows the folder only for the look before a password program starts
+ * (src/credentials/keyProgram.ts): one that an AI there could change is not
+ * started, and the request is refused.
+ *
+ * A store that is only locked does not stop the gateway, and with it AMC: the
+ * environment's keys still answer, a request that needs another key is refused,
+ * and `locked` is for the start to tell.
  */
 export function upstreamCredentials(
   workspace: string,
   credentials?: CredentialsService
 ): UpstreamCredentials {
   if (credentials) {
-    return { resolve: seamCredentialResolver(credentials), close: async () => {} };
+    return { resolve: seamCredentialResolver(credentials), has: hasKey(credentials), close: async () => {}, locked: null };
   }
   // projectDir: null — NOT the workspace. These are the credentials AMC sends
   // upstream on the operator's behalf, and the workspace is writable by the
@@ -101,8 +115,8 @@ export function upstreamCredentials(
   // stripAgentProvidedCredentials refuses to accept over the wire; a second
   // door to the same place is still the same escalation. Operator-controlled
   // sources only: process env and the AMC home store.
-  const store = new LocalCredentialsService({ projectDir: null });
-  return { resolve: seamCredentialResolver(store), close: () => store.close() };
+  const store = new LocalCredentialsService({ projectDir: null, workspace, allowLocked: true });
+  return { resolve: seamCredentialResolver(store), has: hasKey(store), close: () => store.close(), locked: store.locked };
 }
 
 export interface UpstreamAuthResult {
@@ -131,7 +145,9 @@ export function applyUpstreamAuth(
 
   // Resolved here, per call. Hoisting this to gateway start would restore the
   // restart-to-rotate behaviour even though the seam underneath supports better.
-  const value = resolve(auth.env);
+  let value: string | null;
+  try { value = resolve(auth.env); }
+  catch (error) { if (error instanceof KeyProgramError) return { ok: false, error: `no API key for ${auth.env}: ${error.message}` }; throw error; }
   if (value === null) {
     return { ok: false, error: `missing API key env: ${auth.env}` };
   }
@@ -160,12 +176,12 @@ export function applyUpstreamAuth(
  */
 export function missingUpstreamAuthRefs(
   config: GatewayConfig,
-  resolve: UpstreamCredentialResolver
+  has: UpstreamCredentials["has"]
 ): string[] {
   const missing = new Set<string>();
   for (const upstream of Object.values(config.upstreams)) {
     if (upstream.auth.type === "none") continue;
-    if (resolve(upstream.auth.env) === null) missing.add(upstream.auth.env);
+    if (!has(upstream.auth.env)) missing.add(upstream.auth.env);
   }
   return [...missing].sort();
 }

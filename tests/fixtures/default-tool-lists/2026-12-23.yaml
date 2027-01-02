@@ -1,0 +1,91 @@
+tools:
+  version: 1
+  denyByDefault: true
+  allowedTools:
+    - name: fs.read
+      actionClass: READ_ONLY
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      maxBytes: 200000
+      requireExecTicket: false
+    - name: fs.write
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: fs.edit
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: ls
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: glob
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}

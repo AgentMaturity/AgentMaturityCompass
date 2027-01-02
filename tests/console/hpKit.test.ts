@@ -22,11 +22,11 @@ describe("hpKit text helpers", () => {
   test("short, words and pct", () => {
     expect(short(`sha256:${"ab".repeat(32)}`)).toBe("abababababab…");
     expect(short("tiny")).toBe("tiny");
-    expect(short(undefined)).toBe("none");
+    expect(short(undefined)).toBe("None recorded");
     expect(words("verifyOnStop")).toBe("Verify on stop");
     expect(words("persona_repeated")).toBe("Persona repeated");
     expect(pct(0.256)).toBe("26%");
-    expect(pct(null)).toBe("none");
+    expect(pct(null)).toBe("Not measured yet");
   });
 
   test("fill leaves out null, undefined and false, so no page prints the word null", () => {
@@ -41,10 +41,13 @@ describe("the seven HP-47 pages", () => {
   test("each page has its title and heading, loads its own module, and every page's menu links all seven", () => {
     for (const [page, title] of Object.entries(PAGES)) {
       const html = readFileSync(`src/console/pages/${page}.html`, "utf8");
-      expect(html).toContain(`<title>${title} · Compass Console</title>`);
-      expect(html).toContain(`<h2>${title}</h2>`);
-      expect(html).toContain(`<script type="module" src="./assets/${page}.js?v=`);
-      for (const other of Object.keys(PAGES)) expect(html).toContain(`<a href="./${other}" title=`);
+      expect(html).toContain(`<body data-look="new" data-page="${page}">`);
+      expect(html).toContain(`<title>${title} · AMC</title>`);
+      if (page === "memory") expect(html).toContain("<h2>Held memory</h2>");
+      else expect(html).toContain('href="./assets/look/tool.css"'); // tool.test.ts checks the rendered heading.
+      expect(html).toContain(`<script type="module" src="./assets/${page}.js">`);
+      const menu = readFileSync("src/console/assets/toolboxPages.js", "utf8");
+      for (const other of Object.keys(PAGES)) expect(menu).toContain('"' + other + '"');
     }
   });
 

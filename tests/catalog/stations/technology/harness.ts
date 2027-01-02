@@ -1,4 +1,5 @@
 /** Executes local draft oracles separately from the catalog's evidence and production-enforcement dimensions. */
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
@@ -30,7 +31,7 @@ export interface TechnologyFixture { ref: string; control: ControlRecord; envelo
 const catalog = loadCatalog();
 export const technologyControls = [...catalog.controls.values()].filter((control) => control.id.startsWith("L1-TECH-"));
 const profile = parseDeploymentProfile(JSON.parse(readFileSync(join(process.cwd(), "docs/catalog/technology/profile.platform-agent.json"), "utf8")));
-export const plan = compilePlan({ profile, catalog, asOf: "2026-10-18T00:00:00Z" });
+export const plan = compilePlan({ profile, catalog, asOf: CATALOG_AS_OF });
 export const technologyFixtures: TechnologyFixture[] = technologyControls.flatMap((control) => control.tests.flatMap((test) =>
   [...test.fixtures.positive, ...test.fixtures.negative].map((ref) => {
     const envelope = catalog.fixtures.get(ref)?.envelope;

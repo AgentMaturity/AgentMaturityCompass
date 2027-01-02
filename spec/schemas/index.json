@@ -23,7 +23,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-gate.schema.json",
       "name": "a4-gate.schema.json",
-      "sha256": "3cd0746dd1906f16b9b373894b9e214aea911ccfb2fea7e0af4ee67aa08aca5d"
+      "sha256": "6acf6df6cca58fd57da34047e0c64c47456423c73bf32a4337abb107d8a79024"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-integration-claim.schema.json",
@@ -48,7 +48,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-readiness.schema.json",
       "name": "a4-readiness.schema.json",
-      "sha256": "d5738b07b2cdb0d965c782a99eaac344956aaf2725d7ae8becafcaf5756a7692"
+      "sha256": "34c7bafb188c485cf1f291ffaa92edaa3235bcb46975d6064909b9c0da1243bf"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/a4-record.schema.json",
@@ -83,7 +83,7 @@
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/amcaudit.schema.json",
       "name": "amcaudit.schema.json",
-      "sha256": "5550adb10019c34e14ede83fcea32a3736963cd44781a02d348b0d83a3b722b4"
+      "sha256": "fd6bd42b7a16c28b7931f0f9f6456569e242f538022316d12392d0ee8fc286c9"
     },
     {
       "$id": "https://agentmaturity.co/spec/schemas/v1/amcbench.schema.json",

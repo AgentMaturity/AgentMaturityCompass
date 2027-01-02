@@ -1,3 +1,4 @@
+import { houseChanged } from "../org/houseEvents.js";
 import { mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -25,15 +26,16 @@ import { agentMarker } from "../vault/operatorContext.js";
  * `recordFolderConsent` does (HP-49 is the known limit: a same-user program that hides the markers). Anyone may add a
  * mark, because a mark only takes loading away.
  */
-const STORE_REL = "state/skill-trust.json";
+export const SKILL_TRUST_REL = "state/skill-trust.json";
 const MAX_BYTES = 4 * 1024 * 1024;
 const sha = z.string().regex(/^[0-9a-f]{64}$/);
 const reviewSchema = z.strictObject({ name: z.string().min(1).max(200), sourcePath: z.string().min(1), treeSha256: sha,
   decision: z.enum(["accepted", "rejected"]), at: z.iso.datetime(), by: z.literal("command") });
-const markSchema = z.strictObject({ origin: z.enum(["agent-authored", "imported", "plugin"]), at: z.iso.datetime(),
-  from: z.string().max(4096).optional() });
 // HP-30: a plugin fetched with `--git` keeps where it came from: an https URL (never with credentials) and the full commit.
-const gitSourceSchema = z.strictObject({ url: z.string().max(2048).regex(/^https:\/\/[a-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/), commit: z.string().regex(/^[0-9a-f]{40}$/) });
+const gitSourceSchema = z.strictObject({ url: z.string().max(2048).regex(/^https:\/\/[a-z0-9.:[\]-]+(?:[/?#][\x21-\x7e]*)?$/), commit: z.string().regex(/^[0-9a-f]{40}$/),
+  /** The branch or tag that a person named: a newer version is looked for there. */ ref: z.string().max(200).optional() });
+const markSchema = z.strictObject({ origin: z.enum(["agent-authored", "imported", "plugin"]), at: z.iso.datetime(),
+  from: z.string().max(4096).optional(), /** Where exactly an imported skill stands. */ source: gitSourceSchema.extend({ folder: z.string().max(1024) }).optional() });
 const pluginSchema = z.strictObject({ name: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), root: z.string().min(1), manifestSha256: sha,
   source: gitSourceSchema.optional(), addedAt: z.iso.datetime() });
 const storeSchema = z.strictObject({ type: z.literal("amc.skill-trust"), version: z.literal(1),
@@ -62,7 +64,7 @@ export const reviewKey = (sourcePath: string, treeSha256: string): string => sha
 /** The store, an empty one when absent, or "corrupt" (every skill that needs a record is then held: fail closed). */
 export function readSkillTrust(opts: SkillTrustOptions = {}): SkillTrustStore | "corrupt" {
   let bytes: Buffer | null;
-  try { bytes = readContainedOrNull(homeOf(opts), STORE_REL, MAX_BYTES); } catch { return "corrupt"; }
+  try { bytes = readContainedOrNull(homeOf(opts), SKILL_TRUST_REL, MAX_BYTES); } catch { return "corrupt"; }
   if (bytes === null) return EMPTY;
   try { return storeSchema.parse(parseCanonicalJson(bytes)); } catch { return "corrupt"; }
 }
@@ -73,9 +75,10 @@ function writeSkillTrust(opts: SkillTrustOptions, change: (store: SkillTrustStor
   ensureContainedDir(home, "state");
   withControlFileLock({ root: `${home}/state`, name: "skill-trust", operation: () => {
     const current = readSkillTrust(opts);
-    if (current === "corrupt") throw new Error(`the skill review store at ${home}/${STORE_REL} is unreadable; move it aside and review the skills again`);
-    writeContained(home, STORE_REL, canonicalize(storeSchema.parse(change(current))), 0o600);
+    if (current === "corrupt") throw new Error(`the skill review store at ${home}/${SKILL_TRUST_REL} is unreadable; move it aside and review the skills again`);
+    writeContained(home, SKILL_TRUST_REL, canonicalize(storeSchema.parse(change(current))), 0o600);
   } });
+  houseChanged(home, "SKILLS_CHANGED");
 }
 
 /** Why this process may not record a person's decision, or null. */
@@ -98,18 +101,35 @@ export function recordSkillReview(review: Omit<SkillReview, "at" | "by">, worksp
   return record;
 }
 
-/** Mark skills (directories or command files) as needing a person's review. Never refused: a mark only tightens. */
+/**
+ * Mark skills (directories or command files) as needing a person's review. Never refused: a mark only tightens. Whatever
+ * is copied in waits like a new skill, so an "imported" mark also ends the yes that the same version had at this place.
+ */
 export function markSkills(paths: readonly string[], mark: Omit<SkillMark, "at">, opts: SkillTrustOptions = {}): void {
   if (paths.length === 0) return;
-  const at = new Date().toISOString();
-  writeSkillTrust(opts, store => ({ ...store, marks: { ...store.marks, ...Object.fromEntries(paths.map(path => [realSkillPath(path), { ...mark, at }])) } }));
+  const at = new Date().toISOString(), places = new Set(paths.map(path => realSkillPath(path)));
+  const ends = (review: SkillReview): boolean => mark.origin === "imported" && review.decision === "accepted" && places.has(review.sourcePath);
+  writeSkillTrust(opts, store => ({ ...store, reviews: Object.fromEntries(Object.entries(store.reviews).filter(([, review]) => !ends(review))),
+    marks: { ...store.marks, ...Object.fromEntries([...places].map(path => [path, { ...mark, at }])) } }));
+}
+
+/** Why this process may not add, switch or remove a plugin, or null. */
+export function pluginDecisionRefusal(workspace: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  return agentDecisionRefusal(workspace, env)?.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin") ?? null;
 }
 
 /** Add (or replace by name) a local plugin folder. A person's step, refused for an agent's process like a review. */
 export function recordAddedPlugin(plugin: Omit<AddedPlugin, "addedAt">, workspace: string, opts: SkillTrustOptions = {}): AddedPlugin {
-  const refusal = agentDecisionRefusal(workspace, opts.env ?? process.env);
-  if (refusal !== null) throw new Error(refusal.replace("review, accept or un-quarantine a skill", "add a plugin").replace("amc skills review", "amc skills add-plugin"));
+  const refusal = pluginDecisionRefusal(workspace, opts.env ?? process.env);
+  if (refusal !== null) throw new Error(refusal);
   const record: AddedPlugin = { ...plugin, root: realSkillPath(plugin.root), addedAt: new Date().toISOString() };
   writeSkillTrust(opts, store => ({ ...store, plugins: [...store.plugins.filter(one => one.name !== record.name), record] }));
   return record;
+}
+
+/** Forget an added plugin. Its folder and the decisions about its skills stay. A person's step too. */
+export function forgetPlugin(name: string, workspace: string, opts: SkillTrustOptions = {}): void {
+  const refusal = pluginDecisionRefusal(workspace, opts.env ?? process.env);
+  if (refusal !== null) throw new Error(refusal);
+  writeSkillTrust(opts, store => ({ ...store, plugins: store.plugins.filter(one => one.name !== name) }));
 }

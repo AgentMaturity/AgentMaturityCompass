@@ -1,3 +1,5 @@
+import { stamp } from "../home/facts.js";
+import { renderBadgeChip } from "./badgeChip.js";
 import { workspacePath } from "../pageKit.js";
 
 function esc(value) {
@@ -10,21 +12,14 @@ function esc(value) {
 }
 
 function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+  return ts && Number.isFinite(Number(ts)) ? stamp(Number(ts)) : "-";
 }
 
 export function renderPassportCard(row) {
-  const status = String(row?.status ?? "INFORMATIONAL").toUpperCase();
-  const css = status === "VERIFIED" ? "status-ok" : status === "INFORMATIONAL" ? "status-warn" : "status-bad";
   return `
     <div class="card">
-      <div class="row spaced">
-        <strong>${esc(row?.passportId ?? "unknown")}</strong>
-        <span class="${css}">${esc(status)}</span>
-      </div>
-      <div class="muted">For: ${esc(String(row?.scopeType ?? "-").toLowerCase())} · made ${esc(iso(row?.generatedTs))}</div>
-      <div><code>${esc(workspacePath(String(row?.file ?? "-")))}</code></div>
+      <div class="row spaced"><strong>Made ${esc(iso(row?.generatedTs))}</strong>${renderBadgeChip({ status: row?.status })}</div>
+      <div class="muted pro"><code>${esc(workspacePath(String(row?.file ?? "-")))}</code></div>
     </div>
   `;
 }
-

@@ -46,10 +46,12 @@ const row = (setting: string, floor: unknown, workspace: unknown, clamped: boole
 
 const honest = (entry: ManagedSettingRow): ManagedSettingRow => ({ ...entry, limit: HONEST_WORKSPACE_ONLY });
 
-function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSettingRow[] {
+export function settingRows(floor: ManagedFloor, view: WorkspaceView | null = null): ManagedSettingRow[] {
   const listed = view?.tools ?? [];
   const allowOnly = floor.tools?.allowOnly;
   return [
+    row("message.text", floor.message?.text, undefined, false),
+    row("message.contact", floor.message?.contact, undefined, false),
     row("tools.deny", floor.tools?.deny, undefined, (floor.tools?.deny ?? []).some(key => listed.includes(key))),
     row("tools.allowOnly", allowOnly, view?.tools, allowOnly !== undefined && listed.some(key => !allowOnly.includes(key))),
     row("tools.shellEgress", floor.tools?.shellEgress, view === null ? undefined : view.shellEgressHosts > 0, floor.tools?.shellEgress === false && (view?.shellEgressHosts ?? 0) > 0),
@@ -58,13 +60,26 @@ function settingRows(floor: ManagedFloor, view: WorkspaceView | null): ManagedSe
     row("models.allow", floor.models?.allow, undefined, false),
     row("models.nonModelPaths", floor.models?.nonModelPaths, undefined, false),
     row("models.proxyTraffic", floor.models?.proxyTraffic, undefined, false),
+    row("thinking.highest", floor.thinking?.highest, undefined, false),
     row("shell.allowUnconfined", floor.shell?.allowUnconfined, undefined, false),
+    row("extensions.workspaceCommandHooks", floor.extensions?.workspaceCommandHooks, undefined, false),
+    row("extensions.workspaceMcpServers", floor.extensions?.workspaceMcpServers, undefined, false),
+    row("extensions.onlyMcpServers", floor.extensions?.onlyMcpServers?.map(one => "url" in one ? one.url : [one.command, ...one.args ?? []].join(" ")), undefined, false),
+    row("extensions.unreviewedSkills", floor.extensions?.unreviewedSkills, undefined, false),
+    row("extensions.mcpSampling", floor.extensions?.mcpSampling, undefined, false),
     row("signing.required", floor.signing?.required, undefined, false),
     row("folderTrust.requirePersonConsent", floor.folderTrust?.requirePersonConsent, undefined, false),
+    row("esign.requireSelectors", floor.esign?.requireSelectors, undefined, false),
     row("tools.shellEgressHosts", floor.tools?.shellEgressHosts, undefined, false),
     row("residency.rules", floor.residency?.rules.map(rule => rule.ruleId), undefined, false),
     row("firewall.mode", floor.firewall?.mode, undefined, false),
     row("sessions.startAuthentication", floor.sessions?.startAuthentication, undefined, false),
+    row("issuance.requireHeadAnchor", floor.issuance?.requireHeadAnchor, undefined, false),
+    row("issuance.requireSealCheck", floor.issuance?.requireSealCheck, undefined, false),
+    row("person.aboutYou", floor.person?.aboutYou, undefined, false),
+    row("person.settings", floor.person?.settings, undefined, false),
+    row("person.startSettings", floor.person?.startSettings, undefined, false),
+    row("person.textForEveryAi", floor.person?.textForEveryAi, undefined, false),
     row("requiredHooks", floor.requiredHooks === undefined ? undefined : Object.entries(floor.requiredHooks).flatMap(([event, hooks]) => (hooks ?? []).map(hook => `${event}: ${hook.command}`)), undefined, false),
     honest(row("actionPolicy", floor.actionPolicy, undefined, false)),
     honest(row("approvalQuorum", floor.approvalQuorum, undefined, false)),
@@ -85,6 +100,7 @@ export function managedFloorReport(workspace?: string): ManagedFloorReport {
 
 function words(value: unknown): string {
   if (value === null) return "not set";
+  if (typeof value === "string" && value.includes("\n")) return JSON.stringify(value);
   if (!Array.isArray(value)) return typeof value === "object" ? JSON.stringify(value) : String(value);
   if (value.length === 0) return "none";
   return value.map(entry => typeof entry === "object" && entry !== null && "provider" in entry

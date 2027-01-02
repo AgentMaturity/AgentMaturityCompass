@@ -1,0 +1,475 @@
+/* The message bar: the field for the words, what goes along with them, who answers, and the round green button. Colours:
+   tokens.css. */
+
+.c-bar {
+  padding: 16px 16px 12px;
+  border-color: var(--edge);
+  border-radius: 30px;
+}
+
+.c-bar:focus-within {
+  border-color: var(--ink-2);
+}
+
+/* The bar shows where the keyboard is: its edge gets twice as wide. */
+.c-bar:has(textarea:focus-visible) {
+  outline: 1px solid var(--ink-2);
+  outline-offset: 0;
+}
+
+[data-pointer] .c-bar:has(textarea:focus-visible) {
+  outline: 0;
+}
+
+/* It grows with the words where the browser can do that. Elsewhere bar.js gives it the height. */
+.c-bar textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 200px;
+  margin: -5px 0;
+  padding: 8px 10px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 18px;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+}
+
+/* One row with whole words, and Send at its end. Only the name of the AI gives way when it is very long. */
+.c-tools {
+  container: bar / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.c-tools > * {
+  flex: none;
+}
+
+.c-tools > i {
+  flex: 1;
+}
+
+.c-tools > .who {
+  flex: 0 1 auto;
+}
+
+.c-round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+}
+
+.c-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.c-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-pill .ico {
+  flex: none;
+}
+
+.c-tools > .c-more,
+.c-word {
+  display: none;
+}
+
+@container bar (min-width: 720px) {
+  .c-tools.has-room > .c-round[data-act="tune"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    padding: 0 10px;
+    border-radius: var(--r-pill);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .has-room .c-word {
+    display: inline;
+  }
+}
+
+/* Without room for every name, "More" holds the buttons that are needed less (menus.js). bar.js says when the names are long.
+   On a phone the words go instead, below. */
+@media (min-width: 641px) {
+  .c-tools .ico ~ .ico {
+    display: none; /* an icon in front says enough */
+  }
+
+  @container bar (max-width: 899px) {
+    .c-tools.is-tight > .c-more {
+      display: grid;
+    }
+
+    .c-tools.is-tight > :is([data-act="surfaces"], [data-act="may"]),
+    .c-tools.is-full > [data-act="tune"] {
+      display: none;
+    }
+  }
+
+  @container bar (max-width: 719px) {
+    .c-tools > .c-more {
+      display: grid;
+    }
+
+    .c-tools:has(> .c-more) > :is([data-act="surfaces"], [data-act="may"]),
+    .c-tools.is-tight > [data-act="tune"] {
+      display: none;
+    }
+  }
+
+  @container bar (max-width: 559px) {
+    .c-tools:has(> .c-more) > [data-act="tune"] {
+      display: none;
+    }
+  }
+}
+
+:is(.c-round, .c-pill):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.c-pill.who {
+  color: var(--ink);
+}
+
+.c-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-left: 4px;
+  border: 1px solid var(--mark-2);
+  border-radius: 50%;
+  background: var(--lume);
+  color: var(--on-lume);
+  transition: transform var(--t-fast) var(--in), background var(--t-fast);
+}
+
+.c-send:hover {
+  background: var(--lume-hi);
+}
+
+.c-send:active {
+  transform: scale(.94);
+}
+
+.c-send.stop {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.c-send.stop i {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: currentColor;
+}
+
+.c-send.stop:disabled {
+  opacity: .5;
+}
+
+.c-goes {
+  margin: 8px 4px 0;
+  padding: 9px 6px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+.c-under {
+  display: flex;
+  align-items: center;
+  margin: 8px 4px 0;
+  border-top: 1px solid var(--line);
+}
+
+.c-under .c-goes {
+  flex: 1;
+  margin: 0;
+  border-top: 0;
+}
+
+/* How full the memory of the AI is. The number stands beside it, so nobody needs the colour. */
+.c-ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 -4px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-ring:hover {
+  background: var(--hover);
+}
+
+.c-ring circle {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 3;
+}
+
+.c-ring .in {
+  stroke: var(--ink-2);
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.c-ring.high .in {
+  stroke: var(--wait-mark);
+}
+
+.c-reading-files {
+  margin: 0 10px 8px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+/* ---- while an AI works: the two ways to send, and the messages that wait ---- */
+
+.c-while {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: -6px;
+}
+
+.c-waiting {
+  display: grid;
+  gap: 4px;
+  max-height: min(34vh, 300px);
+  margin: -2px 0 12px;
+  padding: 0 6px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-y: auto;
+  font-size: 15px;
+  scrollbar-width: thin;
+}
+
+/* Keep space for the conversation and its newest-line button in a short window. */
+@media (max-height: 700px) {
+  .c-talk .c-waiting { max-height: 18vh; }
+}
+
+.c-waiting > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ink-2);
+}
+
+.c-waiting strong {
+  color: var(--ink);
+}
+
+.c-waiting ol {
+  margin: 0;
+  padding: 0;
+}
+
+.c-waiting li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.c-waiting li p:first-child {
+  overflow-wrap: anywhere;
+}
+
+.c-waiting li .tiny {
+  grid-row: 2;
+}
+
+.c-waiting li div {
+  display: flex;
+}
+
+.c-waiting .btn {
+  justify-self: start;
+}
+
+/* ---- files beside the words: in the bar, and in a question ---- */
+
+.c-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.c-files li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--sunk);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.c-bar .c-files li {
+  padding-right: 0;
+}
+
+.c-you .c-files {
+  align-items: flex-start;
+}
+
+/* The own picture, small: beside its name in the bar, and as itself in a question. */
+.c-own {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.c-you .c-files li:has(.c-own) {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 10px 8px;
+}
+
+.c-you .c-own {
+  width: auto;
+  max-width: 220px;
+  height: auto;
+  max-height: 170px;
+  object-fit: contain;
+}
+
+.c-bar .c-files li:has(small) {
+  padding-block: 6px;
+}
+
+.c-files small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* A file from outside hangs over the chat. */
+main[data-drop]::after {
+  content: "Let go to add it";
+  position: fixed;
+  z-index: 5;
+  inset: 84px 12px 12px;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--focus);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--ground) 93%, transparent);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.c-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+}
+
+.c-x:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  main[data-drop]::after {
+    bottom: 84px;
+  }
+
+  .c-bar {
+    padding: 12px 12px 10px;
+    border-radius: 26px;
+  }
+
+  .c-pill {
+    min-width: 44px;
+    justify-content: center;
+    padding: 0 10px;
+  }
+
+  .c-waiting li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .c-waiting li .tiny {
+    grid-row: auto;
+  }
+
+  .c-waiting li div {
+    margin-left: -12px;
+  }
+
+  /* The level and the name of the settings button still belong to its accessible name. */
+  .c-pill:not(.who) span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+/* 400 percent on a small window: the name of the AI stays whole and takes a line of its own. */
+@media (max-width: 400px) {
+  .c-tools {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}

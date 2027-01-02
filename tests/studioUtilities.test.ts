@@ -200,14 +200,14 @@ describe("studio connect wizard", () => {
 
 describe("studio cli bridge", () => {
   test("validateCliExec blocks dangerous, interactive, and shell metacharacter commands", () => {
-    expect(validateCliExec({ command: "vault seal" })).toContain("requires confirm:true");
-    expect(validateCliExec({ command: "quickscore" })).toContain("cannot run headless");
-    expect(validateCliExec({ command: "run; rm -rf /" })).toContain("disallowed shell characters");
-    expect(validateCliExec({ command: "help" })).toBeNull();
+    expect(validateCliExec({ command: "vault forget" }, "full")).toContain("requires confirm:true");
+    expect(validateCliExec({ command: "quickscore" }, "full")).toContain("cannot run headless");
+    expect(validateCliExec({ command: "run; rm -rf /" }, "full")).toContain("disallowed shell characters");
+    expect(validateCliExec({ command: "help" }, "full")).toBeNull();
   });
 
   test("execCliCommand validates early without spawning", async () => {
-    const result = await execCliCommand(workspace(), { command: "vault seal" });
+    const result = await execCliCommand(workspace(), { command: "vault forget" }, "full");
     expect(result.ok).toBe(false);
     expect(result.stderr).toContain("requires confirm:true");
     expect(mocks.spawn).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe("studio cli bridge", () => {
       command: "score report run-1",
       format: "json",
       args: { agent: "agent-1", json: "true" }
-    });
+    }, "full");
 
     for (const fn of listeners["stdout:data"] ?? []) fn(Buffer.from('{"ok":true,"value":1}'));
     for (const fn of listeners["stderr:data"] ?? []) fn(Buffer.from("warning"));
@@ -236,7 +236,7 @@ describe("studio cli bridge", () => {
     expect(result.ok).toBe(true);
     expect(result.structured).toEqual({ ok: true, value: 1 });
     const args = mocks.spawn.mock.calls[0]?.[1] as string[];
-    expect(args.some((part) => part.endsWith("dist/cli.js"))).toBe(true);
+    expect(args.some((part) => part.endsWith("dist/amc.js"))).toBe(true);
     expect(args).toContain("score");
     expect(args).toContain("report");
     expect(args).toContain("run-1");

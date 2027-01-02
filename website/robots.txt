@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /verify/score-check.html
 
 Sitemap: https://agentmaturity.co/sitemap.xml

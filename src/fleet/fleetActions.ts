@@ -3,12 +3,15 @@
  * observed, and the wording and window parser of `amc fleet trust-receipts`.
  */
 import { userInfo } from "node:os";
-import { createFreezeIncidentForAuthority, type FreezeIncident } from "../drift/freezeEngine.js";
+import { FreezeNotActive, MANUAL_FREEZE_RULE_ID, assertPersonLifts, createFreezeIncidentForAuthority, freezeLiftTargets,
+  liftFreeze, liftFreezeForAuthority, type FreezeIncident } from "../drift/freezeEngine.js";
 import { assertOwnerMode, getMode } from "../mode/mode.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
-import { getProviderTemplateById } from "../providers/providerTemplates.js";
+import { getProviderTemplateById, listProviderTemplates } from "../providers/providerTemplates.js";
 import { escapeTerminalControls } from "../tools/builtin/askUserTool.js";
 import type { ActionClass } from "../types.js";
+import { z } from "zod";
+import { agentExists, resolveAgentId } from "./paths.js";
 import { agentConfigSchema, buildAgentConfig, listAgents, loadAgentConfig, saveAgentConfig, scaffoldAgent } from "./registry.js";
 
 /** Shown wherever a freeze is offered or reported: what a freeze does and what it cannot do. */
@@ -17,7 +20,6 @@ export const FREEZE_SCOPE_NOTE =
 export const FLEET_AGENT_FROZEN = "FLEET_AGENT_FROZEN";
 /** Every action class above READ_ONLY: what "freeze now" holds. */
 const MANUAL_FREEZE_CLASSES: readonly ActionClass[] = ["WRITE_LOW", "WRITE_HIGH", "DEPLOY", "SECURITY", "FINANCIAL", "NETWORK_EXTERNAL", "DATA_EXPORT", "IDENTITY"];
-const MANUAL_FREEZE_RULE_ID = "manual-freeze";
 const REASON_MAX = 500;
 const OWNER_MAX = 200;
 /** What an agent id may be before AMC uses it in a file path: no separators, no dots, no spaces. */
@@ -50,10 +52,15 @@ function checkedOwner(owner: string): string {
   return name;
 }
 
+/** The name of an agent's owner as AMC may save it. Only the owner of the folder gives one. */
+export function allowedOwner(workspace: string, owner: string): string {
+  assertOwnerMode(workspace, "fleet tag");
+  return checkedOwner(owner);
+}
+
 /** Sets the named owner of a registered agent. The agent's config is signed again. */
 export function setAgentOwner(workspace: string, agentId: string, owner: string): { agentId: string; owner: string; configPath: string; sigPath: string } {
-  assertOwnerMode(workspace, "agent add");
-  const name = checkedOwner(owner);
+  const name = allowedOwner(workspace, owner);
   const existing = loadAgentConfig(workspace, agentId);
   const next = agentConfigSchema.parse({ ...existing, owner: name, updatedTs: Date.now() });
   return { agentId: existing.id, owner: name, ...saveAgentConfig(workspace, next) };
@@ -88,6 +95,32 @@ export async function addObservedAgent(workspace: string, agentId: string, owner
   return { agentId: created.agentId, configPath: created.configPath, owner: name };
 }
 
+const words = (name: string) => z.string(`${name} has to be text`).trim().min(1, `${name} cannot be empty`).max(OWNER_MAX, `${name} can have at most ${OWNER_MAX} characters`)
+  .refine((text) => !/[\u0000-\u001f\u007f-\u009f]/.test(text), `${name} has to be one line of plain text`);
+export const newAgentSchema = z.object({
+  agentId: z.string("agentId required").min(1, "agentId required").regex(/[a-z0-9_]/i, "agentId needs a letter or a digit").max(64, "agentId can have at most 64 characters"),
+  agentName: words("agentName").optional(), role: words("role").optional(), domain: words("domain").optional(),
+  templateId: z.string("templateId has to be text").refine((id) => listProviderTemplates().some((template) => template.id === id), {
+    error: () => `templateId has to be one of: ${listProviderTemplates().map((template) => template.id).join(", ")}` }).default("custom"),
+  baseUrl: z.url({ protocol: /^https?$/, error: "baseUrl has to be an address, such as https://api.example.com" }).optional(),
+  routePrefix: z.string("routePrefix has to start with /").startsWith("/", "routePrefix has to start with /").optional(),
+  riskTier: z.enum(["low", "med", "high", "critical"], "riskTier has to be low, med, high or critical").default("med")
+}, "agentId required");
+
+/** Adds a new agent from its name alone. What nobody said yet stands there as a placeholder, as with an observed agent. Null: this agent is there already. */
+export function addNewAgent(workspace: string, input: z.infer<typeof newAgentSchema>): ReturnType<typeof scaffoldAgent> | null {
+  assertOwnerMode(workspace, "agent add");
+  if (agentExists(workspace, input.agentId)) return null;
+  const template = getProviderTemplateById(input.templateId), strategy = template.defaultAuthStrategy, env = template.defaultAuthEnv;
+  return scaffoldAgent(workspace, buildAgentConfig({
+    agentId: input.agentId, agentName: input.agentName ?? input.agentId, role: input.role ?? "assistant", domain: input.domain ?? "general",
+    primaryTasks: ["not described yet"], stakeholders: ["not named yet"], riskTier: input.riskTier, templateId: template.id,
+    baseUrl: input.baseUrl ?? (template.defaultBaseUrl || "https://example.com"), routePrefix: input.routePrefix ?? template.routePrefix,
+    auth: strategy === "bearer_env" ? { type: strategy, env } : strategy === "header_env" ? { type: strategy, header: template.defaultHeader ?? "x-api-key", env }
+      : strategy === "query_env" ? { type: strategy, param: template.defaultQueryParam ?? "key", env } : { type: "none" }
+  }));
+}
+
 function terminalUser(): string {
   try { return `${userInfo().username} (at a terminal)`; } catch { return "an operator at a terminal"; }
 }
@@ -98,7 +131,7 @@ function terminalUser(): string {
  * the authenticated principal on the API; `guard` only adds a refusal (the API's authority recheck).
  */
 export async function freezeAgentNow(
-  input: { workspace: string; agentId: string; reason: string; frozenBy?: string; via?: "cli" | "studio" },
+  input: { workspace: string; agentId: string; reason: string; frozenBy?: string; via?: "cli" | "studio"; onPublished?: () => void },
   guard: () => void = () => {}
 ): Promise<FreezeIncident & { auditEventId: string }> {
   const reason = oneLine(input.reason, REASON_MAX);
@@ -114,9 +147,10 @@ export async function freezeAgentNow(
     workspace: input.workspace, agentId, ruleId: MANUAL_FREEZE_RULE_ID,
     previousRunId: "none (frozen by a person)", currentRunId: "none (frozen by a person)",
     deltas: { overallDrop: 0, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 0 },
-    actionClasses: [...MANUAL_FREEZE_CLASSES], reason: `Frozen by ${frozenBy}: ${reason}`,
+    actionClasses: [...MANUAL_FREEZE_CLASSES], reason, frozenBy,
     remediation: { concept: [], culture: [], capabilities: [], configuration: ["A person froze this agent by hand. Lift the freeze when the agent is cleared to act again."] }
   }, guard);
+  input.onPublished?.();
   try {
     const audit = appendOpsAuditEvent({ workspace: input.workspace, auditType: FLEET_AGENT_FROZEN, agentId, severity: "HIGH",
       payload: { incidentId: incident.incidentId, frozenBy, via: input.via ?? "cli", reason, actionClasses: incident.freeze.actionClasses } });
@@ -125,6 +159,48 @@ export async function freezeAgentNow(
     throw new Error(`Agent ${agentId} is frozen (incident ${incident.incidentId}), but AMC could not write the audit row that names who froze it: `
       + `${error instanceof Error ? error.message : String(error)}. The freeze stays in place.`);
   }
+}
+
+/** Some stops of the agent ended and then a step failed: neither "lifted" nor "nothing happened" would be true. */
+class FreezeLiftIncomplete extends Error {
+  readonly code = "FREEZE_LIFT_INCOMPLETE" as const;
+  constructor(ended: number, cause: unknown) {
+    super(`AMC ended ${ended} ${ended === 1 ? "stop" : "stops"} of this agent, but could not finish. Check the agent again.`, { cause });
+  }
+}
+
+/**
+ * Ends one stop, and with a stop that a person made every other active stop of that agent made by a person. Each lift is
+ * signed with the name of the person and has its own row in the ledger. A stop by a rule ends only when it is named itself.
+ */
+export async function liftAgentStops(
+  input: { workspace: string; agentId?: string; incidentId: string; reason: string; liftedBy?: string; via: "cli" | "studio"; onLifted?: () => void },
+  guard?: () => void
+): Promise<{ liftPath: string; liftedIds: string[] }> {
+  const { workspace, agentId, reason, via } = input;
+  assertPersonLifts(workspace);
+  const liftedBy = input.liftedBy ?? (via === "cli" ? terminalUser() : undefined);
+  const liftedIds: string[] = [];
+  let liftPath = "";
+  try {
+    for (const incidentId of freezeLiftTargets(workspace, resolveAgentId(workspace, agentId), input.incidentId)) {
+      const lift = { workspace, agentId, incidentId, reason, liftedBy, once: true };
+      let path: string;
+      try { ({ liftPath: path } = guard ? await liftFreezeForAuthority(lift, guard) : liftFreeze(lift)); }
+      catch (error) {
+        // Somebody else ended this one in the meantime. Their words stay, and the rest still has to end.
+        if (error instanceof FreezeNotActive && incidentId !== input.incidentId) continue;
+        throw error;
+      }
+      liftPath ||= path;
+      liftedIds.push(incidentId);
+      appendOpsAuditEvent({ workspace, agentId: resolveAgentId(workspace, agentId), auditType: "FLEET_AGENT_FREEZE_LIFTED", severity: "HIGH",
+        payload: { incidentId, liftedBy, reason, via } });
+    }
+  } catch (error) {
+    throw liftedIds.length > 0 ? new FreezeLiftIncomplete(liftedIds.length, error) : error;
+  } finally { if (liftedIds.length > 0) input.onLifted?.(); }
+  return { liftPath, liftedIds };
 }
 
 export const TIME_OVERLAP_NOTE =

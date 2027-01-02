@@ -7,8 +7,9 @@
  * settle rebuild in llmRuntime → (5) fails on the loop/retry reason; default maxProviderDelayMs below maxDelayMs → (1) fails.
  */
 import { rmSync } from "node:fs";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { acpRouteFor, type AcpStdioInit } from "../src/acp/acpStdioMain.js";
+import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { decideRetry } from "../src/agent/requestRetry.js";
 import { nativeRouteFor } from "../src/cli-agent-options.js";
 import { classifyResponseFailure } from "../src/llm/adapter/responseFailure.js";
@@ -17,7 +18,9 @@ import { LlmError, parseRateLimitResetMs } from "../src/llm/llmFailure.js";
 import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
 import { resolveRetryPolicy } from "../src/llm/retryPolicy.js";
 import { readLoopRetryMeta } from "../src/session/loopEventMeta.js";
-import { loopHarness, recordingRetryRuntime, textStep, type LoopHarness } from "./helpers/agentLoopHarness.js";
+import { lastAiFailure } from "../src/studio/nativePlanChat.js";
+import type { Entry } from "../src/studio/nativeTaskEntry.js";
+import { LOOP_PROVIDER, loopHarness, recordingRetryRuntime, textStep, type LoopHarness } from "./helpers/agentLoopHarness.js";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 
@@ -25,6 +28,37 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
   const open: LoopHarness[] = [];
   afterEach(() => {
     for (const harness of open.splice(0)) { try { harness.finish(); } catch { /* closed */ } rmSync(harness.dir, { recursive: true, force: true }); }
+  });
+
+  test("Studio chats use the route wait and make a second request after silence", async () => {
+    const chat = { workspace: "/unused", agentId: "default", systemPrompt: "Hello", steeringTaskId: "a".repeat(64), model: "fixture" };
+    const company = acpRouteFor({ ...chat, providerId: "openai" });
+    expect(company).toMatchObject({ studioChat: true, connectTimeoutMs: 300_000, firstByteTimeoutMs: 300_000, streamIdleTimeoutMs: 300_000 });
+    const local = acpRouteFor({ ...chat, providerId: "lmstudio" });
+    expect(local).toMatchObject({ studioChat: true, connectTimeoutMs: 900_000, firstByteTimeoutMs: 900_000, streamIdleTimeoutMs: 900_000 });
+    expect(acpRouteFor({ ...chat, providerId: "lmstudio", steeringTaskId: undefined })).not.toHaveProperty("studioChat");
+    const registry = new AdapterRegistry();
+    if ("error" in local) throw new Error(local.error);
+    registry.register(local);
+    const { studioChat } = registry.pin({ providerId: "lmstudio", model: "fixture" });
+    const register = AdapterRegistry.prototype.register;
+    const spy = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+      return register.call(this, { ...config, ...(studioChat ? { studioChat } : {}) });
+    });
+    try {
+      const silent = loopHarness({ scripts: [textStep("never")], retryRuntime: recordingRetryRuntime(),
+        transport: async () => { throw new LlmError("model stream first-byte timeout after 300000ms", "TIMEOUT"); } });
+      open.push(silent);
+      silent.driver.followup("hello");
+      await silent.driver.whenIdle();
+      silent.finish();
+      expect(silent.events().filter(e => e.event_type === "request/header")).toHaveLength(2);
+      const entry = { descriptor: { provider: LOOP_PROVIDER, sessionId: silent.sessionId, agentId: "default" } } as Entry;
+      expect(lastAiFailure(silent.dir, entry, null, 1)).toEqual({ kind: "ai", revision: 1, code: "NO_CONTACT" });
+      expect(entry.silence).toBe("The AI sent nothing for 5 minutes. AMC asked twice.");
+      const ending = silent.events().filter(e => e.event_type === "request/failure").at(-1)!;
+      expect(lastAiFailure(silent.dir, entry, ending.id, 2)).toBeNull();
+    } finally { spy.mockRestore(); }
   });
 
   test("(1) the provider ceiling defaults to 60 s, never below the local ceiling, and is validated", () => {
@@ -149,4 +183,64 @@ describe("SH-PROVIDERS-04 provider-driven retry delays", () => {
       .toEqual({ error: expect.stringContaining("--retry-max-delay must be an integer") });
     expect(resolveRetryPolicy(nativeRouteFor("stub", {}, undefined).retry, "t").maxProviderDelayMs).toBe(60_000);
   });
+});
+
+test.each([
+  { local: true, retries: undefined, slow: false, attempts: 3 },
+  { local: false, retries: undefined, slow: false, attempts: 6 },
+  { local: true, retries: 1, slow: false, attempts: 2 },
+  { local: true, retries: undefined, slow: true, attempts: 6 }
+])("a transport failure follows the retry policy with local $local, retries $retries and silence $slow", async ({ local, retries, slow, attempts }) => {
+  const register = AdapterRegistry.prototype.register;
+  const route = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+    return register.call(this, { ...config, baseUrl: local ? "http://127.0.0.1:50123" : "https://other.invalid" });
+  });
+  const transport: HttpTransport = async () => {
+    if (slow) throw new LlmError("model stream first-byte timeout after 300000ms", "TIMEOUT");
+    throw Object.assign(new Error("connect"), { code: "ECONNREFUSED" });
+  };
+  let harness: LoopHarness | undefined;
+  try {
+    harness = loopHarness({ scripts: [textStep("never")], retryRuntime: recordingRetryRuntime(), transport,
+      ...(retries === undefined ? {} : { retry: { mode: "normal", maxRetries: retries } }) });
+    harness.driver.followup("hello");
+    await harness.driver.whenIdle();
+    const events = harness.events();
+    expect(events.filter(row => row.event_type === "request/header")).toHaveLength(attempts);
+    const failures = events.filter(row => row.event_type === "request/failure");
+    expect(failures).toHaveLength(attempts);
+    expect(failures.every(row => row.meta_json.includes("ECONNREFUSED"))).toBe(!slow);
+  } finally {
+    route.mockRestore();
+    if (harness) { harness.finish(); rmSync(harness.dir, { recursive: true, force: true }); }
+  }
+});
+
+test.each([false, true])("the connection notice distinguishes a reply that began before the program stopped (%s)", async begun => {
+  const { projectNativeRunDiagnostics } = await import("../src/agent/nativeFailureGuidance.js");
+  const { programAwayWords } = await import("../src/llm/programAway.js");
+  const register = AdapterRegistry.prototype.register;
+  const route = vi.spyOn(AdapterRegistry.prototype, "register").mockImplementation(function(this: AdapterRegistry, config) {
+    return register.call(this, { ...config, baseUrl: "http://127.0.0.1:50123" });
+  });
+  let calls = 0;
+  const transport: HttpTransport = async () => {
+    if (begun && calls++ === 0) return { status: 200, headers: { "content-type": "text/event-stream" }, body: bodyFromChunks([]) };
+    throw Object.assign(new Error("connect"), { code: "ECONNREFUSED" });
+  };
+  const interrupted = async function* () {
+    yield* textStep("The first words").slice(0, 3);
+    throw new LlmError("stream interrupted", "TRANSPORT");
+  };
+  const harness = loopHarness({ scripts: [interrupted], retryRuntime: recordingRetryRuntime(), transport });
+  try {
+    harness.driver.followup("Read the note");
+    await harness.driver.whenIdle();
+    const rows = projectNativeRunDiagnostics(harness.events(), harness.sessionId);
+    expect(programAwayWords(rows.at(-1))).toContain(begun ? "50123 now." : "50123, so nothing was sent.");
+  } finally {
+    route.mockRestore();
+    harness.finish();
+    rmSync(harness.dir, { recursive: true, force: true });
+  }
 });

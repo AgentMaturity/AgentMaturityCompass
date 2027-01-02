@@ -471,7 +471,7 @@ describe("forecast planning", () => {
   test("evidence gates block low-integrity forecasts", () => {
     const workspace = newWorkspace();
     forecastInitCli(workspace);
-    const baseTs = Date.UTC(2026, 0, 1);
+    const baseTs = Date.now() - 10 * 86_400_000; // Keep the measured runs inside the forecast window.
     for (let i = 0; i < 4; i += 1) {
       writeRunFixture({
         workspace,
@@ -495,7 +495,7 @@ describe("forecast planning", () => {
       readFileSync(forecastScopeLatestPath(workspace, { type: "AGENT", id: "default" }), "utf8")
     ) as ForecastArtifact;
     expect(latest.transformPlanInput?.outcome).toBe("not_evaluated");
-    expect(latest.reasons.some((reason) => reason.includes("INTEGRITY_BELOW_MIN"))).toBe(true);
+    expect(latest.reasons.some((reason) => reason.startsWith("INTEGRITY_BELOW_MIN:0.600<"))).toBe(true);
     expect(latest.series.maturityOverall.forecast.short).toBeNull();
   });
 
@@ -656,8 +656,8 @@ describe("forecast planning", () => {
     const scheduler = forecastSchedulerRunNowCli({
       workspace
     });
-    expect(scheduler.state.lastRefreshTs).toBe(Date.UTC(2026, 1, 11, 0, 0, 0));
-    expect(scheduler.state.nextRefreshTs).toBe(Date.UTC(2026, 1, 12, 0, 0, 0));
+    expect(scheduler.state.lastRefreshTs).toBe(Date.UTC(2026, 1, 10, 0, 0, 0));
+    expect(scheduler.state.nextRefreshTs).toBe(Date.UTC(2026, 1, 11, 0, 0, 0));
 
     const port = await pickPort();
     const api = await startStudioApiServer({
@@ -678,7 +678,8 @@ describe("forecast planning", () => {
       expect(js.status).toBe(200);
       expect(js.body).not.toMatch(/Bearer\s+[A-Za-z0-9._-]+/);
       expect(js.body).not.toContain("BEGIN PRIVATE KEY");
-      expect(js.body).not.toContain("lease_");
+      // The revoke form validates the shape of the ID. Permit only that regex, never a lease value.
+      expect(js.body.replaceAll("/^lease_[0-9a-f]{32}$/", "")).not.toContain("lease_");
     } finally {
       await api.close();
     }

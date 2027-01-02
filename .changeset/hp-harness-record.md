@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-Harness record (HP-35). Every session now keeps one harness record: a small signed list that names, by fingerprint
+Harness record. Every session now keeps one harness record: a small signed list that names, by fingerprint
 or name, every part that shapes how the agent behaves (model and provider settings, system prompt, instruction files,
 tools and policy files, compiled policy, hooks and whether they run, offered skills with their tier, MCP servers,
 sub-agent definitions, the agent's files, the organisation floor's rules, folder trust, shell sandbox, loop settings
@@ -13,4 +13,4 @@ exactly which parts differ between two sessions, digests or files) and `amc harn
 this workspace). Resume, lifecycle approvals and A4 build fingerprints are unchanged; sessions from before read as
 having no harness record. See docs/HARNESS_RECORD.md.
 
-freeze-exception: SH-TRUST — amc harness show, diff and verify, the read-only commands for the harness record built under HP-35 of the harness-papers plan
+freeze-exception: SH-TRUST - amc harness show, diff and verify, the read-only commands for the harness record

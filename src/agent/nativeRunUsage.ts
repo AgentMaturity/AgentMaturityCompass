@@ -1,5 +1,7 @@
 import { displayEvidenceIdentifier as displayIdentifier } from "../session/evidenceIdentifier.js";
+import { readReportedModel } from "../session/reportedModel.js";
 import { projectNativeCost, renderNativeCost, type NativeCostProjection } from "../budgets/nativeCostProjection.js";
+import { searchesUsd } from "../budgets/searchCost.js";
 import { parseRequestHeaderMeta, type RequestHeaderMeta } from "../session/requestHeaderMeta.js";
 import type { EvidenceEvent } from "../types.js";
 
@@ -17,6 +19,8 @@ export interface NativeUsageRequest {
   readonly outcomeEventId: string | null;
   readonly providerId: string | null;
   readonly model: string | null;
+  /** The name that the provider gave with its answer; null when it gave none, absent when the row does not say. */
+  readonly reportedModel?: string | null;
   readonly encoderId: string | null;
   readonly encoderVersion: number | null;
   readonly adapterId: string | null;
@@ -37,6 +41,10 @@ export interface NativeRequestCache {
 export interface NativeRunUsage {
   /** Optional on historical summaries; estimates remain separate from observed tokens and budgets. */
   readonly cost?: NativeCostProjection;
+  /** What the searches cost that a company made with a key, beside the requests above. Missing: none did. */
+  readonly searchesUsd?: number;
+  /** Helpers that this session sent out. What they used stands in records of their own and in none of these numbers. Missing: none. */
+  readonly helpers?: number;
   readonly scope: "recorded-session";
   readonly status: "recorded" | "partial" | "unavailable" | "invalid";
   readonly requests: number;
@@ -117,8 +125,9 @@ export function projectNativeRunUsage(events: readonly EvidenceEvent[], sessionI
       issue(event.id, "USAGE_OUTCOME_LINK_INVALID_OR_DUPLICATE"); continue;
     }
     settled.add(headerId);
+    const reportedModel = readReportedModel(meta.reportedModel);
     const report: NativeUsageRequest = {
-      ...requestReports.get(headerId)!, outcomeEventId: displayIdentifier(event.id),
+      ...requestReports.get(headerId)!, ...(reportedModel === undefined ? {} : { reportedModel }), outcomeEventId: displayIdentifier(event.id),
       adapterId: displayIdentifier(meta.adapterId), adapterVersion: version(meta.adapterVersion),
       outcome: event.event_type === "request/response" ? "completed" : "failed",
       dispatchAttempted: typeof meta.dispatchAttempted === "boolean" ? meta.dispatchAttempted : null
@@ -174,12 +183,13 @@ export function projectNativeRunUsage(events: readonly EvidenceEvent[], sessionI
     cacheInput = sum(cacheInput, values.cacheReadTokens, event.id);
     if (values.cacheWriteTokens !== null) cacheInput = sum(cacheInput, values.cacheWriteTokens, event.id);
   }
-  const requests = headers.size;
+  const requests = headers.size, searches = searchesUsd(events, id => id === sessionId);
+  const helpers = events.filter(row => row.session_id === sessionId && row.event_type === "agent_delegation_started").length;
   const providerRequests = requests - syntheticRequests;
   const invalid = issues.length > 0;
   if (invalid) for (const key of TOKEN_FIELDS) { totals[key].observedTokens = null; totals[key].reportedRequests = 0; }
   return {
-    cost: projectNativeCost(events, sessionId, now),
+    cost: projectNativeCost(events, sessionId, now), ...(searches === 0 ? {} : { searchesUsd: searches }), ...(helpers === 0 ? {} : { helpers }),
     scope: "recorded-session",
     status: invalid ? "invalid" : reportedRequests === 0 ? "unavailable" : completeRequests < providerRequests ? "partial" : "recorded",
     requests, syntheticRequests, reportedRequests, completeRequests,
@@ -231,6 +241,7 @@ function hasReadableRequestReports(usage: NativeRunUsage): boolean {
     for (const key of ["headerEventId", "outcomeEventId", "providerId", "model", "encoderId", "adapterId"]) {
       if (row[key] !== null && displayIdentifier(row[key]) !== row[key]) return false;
     }
+    if (row.reportedModel !== undefined && readReportedModel(row.reportedModel) === undefined) return false;
     for (const key of ["encoderVersion", "adapterVersion"]) {
       if (row[key] !== null && version(row[key]) !== row[key]) return false;
     }
@@ -295,7 +306,7 @@ function renderRequestReports(usage: NativeRunUsage, options: NativeUsageDisplay
   const visible = recent ? reports.slice(-10) : reports.slice(0, 10);
   if (recent && reports.length > visible.length) lines.push("  Latest recorded requests in chronological order; all usage totals and rates below remain cumulative for the session.");
   for (const report of visible) {
-    lines.push(`  provider ${label(report.providerId)}; model ${label(report.model)}; encoder ${label(report.encoderId)}@${label(report.encoderVersion)}; adapter ${label(report.adapterId)}@${label(report.adapterVersion)}.`);
+    lines.push(`  provider ${label(report.providerId)}; model ${label(report.model)}${report.reportedModel === undefined ? "" : `; answered as ${report.reportedModel ?? "(no name given)"}`}; encoder ${label(report.encoderId)}@${label(report.encoderVersion)}; adapter ${label(report.adapterId)}@${label(report.adapterVersion)}.`);
     lines.push(`    ${report.outcome}; usage ${report.usageStatus}; cache-read tokens ${report.cacheReadTokens === null ? "unreported" : report.cacheReadTokens}; dispatch attempted ${report.dispatchAttempted === null ? "unavailable" : report.dispatchAttempted ? "yes (recorded)" : "no (recorded)"}.`);
     lines.push(`    evidence: request/header ${label(report.headerEventId)}; outcome ${report.outcome === "pending" ? "pending" : label(report.outcomeEventId)}.`);
   }
@@ -335,6 +346,7 @@ export function renderNativeRunUsage(value: unknown, options: NativeUsageDisplay
   else lines.push(`  Cache-read share of reported input: ${(usage.cache.readShare * 100).toFixed(2)}% (${usage.cache.readTokens}/${usage.cache.inputTokens} tokens; ${usage.cache.eligibleRequests} complete reports).`);
   if (readableCoverage) lines.push(`  Rate coverage: ${usage.cache.excludedRequests} provider requests excluded; ${usage.cache.unreportedWriteRequests} eligible reports omit cache-write counts. This is not an all-request hit probability or a cost estimate.`);
   else lines.push("  Token-rate coverage: unavailable (serialized request counts disagree); no all-request probability or cost estimate is inferred.");
+  if (count(usage.helpers)) lines.push(`  Helpers sent out: ${usage.helpers}. What they used stands in records of their own and is not counted here.`);
   if (usage.syntheticRequests > 0) lines.push(`  ${usage.syntheticRequests} local demonstration requests excluded from provider/cache measurements.`);
   lines.push(...renderRequestReports(usage, options));
   lines.push(renderNativeCost(usage.cost));

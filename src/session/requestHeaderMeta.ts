@@ -110,6 +110,8 @@ export interface RequestHeaderMeta {
   readonly projectionDigest: string;
   /** Ordered ids of every row whose payload went into the request. */
   readonly sourceEventIds: readonly string[];
+  /** Included in sourceEventIds even when omitted from the wire request. */
+  readonly leftOutMessages?: number;
   /** sha256 of the exact transmitted bytes. The claim derivation checks. */
   readonly requestDigest: string;
   /** HP-53/HP-54: the history rule this request was built under; absent on rule 1 (see ./historyRule.ts). */
@@ -164,6 +166,8 @@ export function parseRequestHeaderMeta(metaJson: string): RequestHeaderMeta | nu
     typeof candidate.projectionCutoffEventId !== "string" ||
     typeof candidate.projectionDigest !== "string" ||
     !isStringArray(candidate.sourceEventIds) ||
+    (candidate.leftOutMessages !== undefined && (typeof candidate.leftOutMessages !== "number" ||
+      !Number.isSafeInteger(candidate.leftOutMessages) || candidate.leftOutMessages < 1)) ||
     typeof candidate.requestDigest !== "string" ||
     (candidate.historyRule !== undefined && candidate.historyRule !== 2)
   ) {
@@ -199,6 +203,7 @@ export function parseRequestHeaderMeta(metaJson: string): RequestHeaderMeta | nu
     projectionCutoffEventId: candidate.projectionCutoffEventId,
     projectionDigest: candidate.projectionDigest,
     sourceEventIds: [...candidate.sourceEventIds],
+    ...(candidate.leftOutMessages === undefined ? {} : { leftOutMessages: candidate.leftOutMessages }),
     requestDigest: candidate.requestDigest,
     ...(candidate.historyRule === 2 ? { historyRule: 2 as const } : {})
   };

@@ -37,7 +37,7 @@ export function renderEqualizerSliders(container, rows) {
     })
     .join("");
 
-  container.querySelectorAll("input[type=range][data-qid]").forEach((input) => {
+  container.querySelectorAll("input[data-qid]").forEach((input) => {
     input.addEventListener("input", (event) => {
       const el = event.currentTarget;
       const qid = el.getAttribute("data-qid");
@@ -54,7 +54,7 @@ export function collectEqualizerTargets(container) {
   if (!container) {
     return out;
   }
-  container.querySelectorAll("input[type=range][data-qid]").forEach((input) => {
+  container.querySelectorAll("input[data-qid]").forEach((input) => {
     const qid = input.getAttribute("data-qid");
     if (!qid) {
       return;

@@ -1,11 +1,11 @@
 {
-  "name": "Compass Console",
-  "short_name": "Compass",
-  "start_url": "../home",
+  "name": "AMC",
+  "short_name": "AMC",
+  "start_url": "../",
   "scope": "../",
   "display": "standalone",
-  "background_color": "#F4F6F8",
-  "theme_color": "#F4F6F8",
+  "background_color": "rgb(244, 246, 248)",
+  "theme_color": "rgb(244, 246, 248)",
   "icons": [
     { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }

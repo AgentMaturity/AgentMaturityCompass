@@ -4,11 +4,12 @@ import {
   acceptUnknownUsageAsync,
   budgetsPath,
   evaluateBudgetStatus,
-  initBudgetsAsync,
   resetBudgetDay,
   signBudgetsConfigAsync,
   verifyBudgetsConfigSignature
 } from "./budgets/budgets.js";
+import { NumbersKeptError, writeStartingBudgets } from "./budgets/largerNumbers.js";
+import { unlockBeforeQuestions } from "./vault/operatorContext.js";
 
 /** Explicit local policy operations. Signing never initializes or rewrites limits. */
 export function registerBudgetCommands(program: Command): void {
@@ -17,9 +18,15 @@ export function registerBudgetCommands(program: Command): void {
   budgets.command("init")
     .option("--agent <agentId>", "agent ID", "default")
     .action(async (opts: { agent: string }) => {
-      const out = await initBudgetsAsync(process.cwd(), opts.agent);
-      console.log(chalk.green(`Budgets initialized: ${out.configPath}`));
-      console.log(`Signature: ${out.sigPath}`);
+      try {
+        const out = await writeStartingBudgets(process.cwd(), opts.agent);
+        console.log(chalk.green(`Budgets initialized: ${out.configPath}`));
+        console.log(`Signature: ${out.sigPath}`);
+      } catch (error) {
+        if (!(error instanceof NumbersKeptError)) throw error;
+        console.error(error.message);
+        process.exitCode = 1;
+      }
     });
 
   budgets.command("sign")
@@ -73,6 +80,7 @@ export function registerBudgetCommands(program: Command): void {
         process.exitCode = 1;
         return;
       }
+      if (opts.acceptUnknown === true) await unlockBeforeQuestions(process.cwd(), "budgets reset", "Nothing changed.");
       if (opts.day !== undefined) {
         const eventId = resetBudgetDay({ workspace: process.cwd(), agentId: opts.agent, day: opts.day });
         console.log(chalk.green(`Budget reset logged: ${eventId}`));

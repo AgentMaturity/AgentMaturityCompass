@@ -7,6 +7,7 @@ import { loadTargetProfile } from "../targets/targetProfile.js";
 import { latestAssuranceByPack } from "../assurance/assuranceRunner.js";
 import { computeFailureRiskIndices } from "../assurance/indices.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
 function latestRunId(runsDir: string): string {
   const runs = readdirSync(runsDir)
@@ -80,7 +81,7 @@ export function createUnifiedClaritySnapshot(params: {
     "",
     `Run ID: ${run.runId}`,
     `Generated: ${new Date().toISOString()}`,
-    `IntegrityIndex: ${run.integrityIndex.toFixed(3)} (${run.trustLabel})`,
+    `IntegrityIndex: ${integrityText(run)} (${run.trustLabel})`,
     "",
     "## Overall + Layers",
     `- Overall: ${(run.layerScores.reduce((sum, row) => sum + row.avgFinalLevel, 0) / Math.max(1, run.layerScores.length)).toFixed(2)}`,

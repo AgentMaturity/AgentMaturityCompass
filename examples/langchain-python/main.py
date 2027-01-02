@@ -1,73 +1,38 @@
-"""
-LangChain Python Agent with AMC Integration
+"""Run a prompt chain and then a small LangChain agent with one arithmetic tool."""
 
-Demonstrates a LangChain Python agent that routes LLM calls through
-the AMC Gateway for evidence collection and maturity scoring.
+import sys
+from pathlib import Path
 
-AMC captures all LLM interactions transparently via env var proxy.
-"""
-
-import os
-from langchain_openai import ChatOpenAI
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_core.prompts import ChatPromptTemplate
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frameworks"))
+from amc_gateway import langchain_chat, show_reply
+from langchain.agents import create_agent
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools import tool
-from langchain.agents import AgentExecutor, create_openai_functions_agent
-
-# ─── AMC Integration ───────────────────────────────────────────────
-# AMC wraps LLM calls by setting OPENAI_BASE_URL to the AMC Gateway.
-# No code changes needed — ChatOpenAI reads env vars automatically.
-gateway_url = os.environ.get("AMC_GATEWAY_URL") or os.environ.get("OPENAI_BASE_URL")
-if gateway_url:
-    print(f"[AMC] Routing LLM calls through gateway: {gateway_url}")
-# ────────────────────────────────────────────────────────────────────
 
 
 @tool
-def calculator(expression: str) -> str:
-    """Evaluate a math expression and return the result."""
-    try:
-        # ast.literal_eval is safer but limited; for demo we use a restricted eval
-        allowed = set("0123456789+-*/.(). ")
-        if all(c in allowed for c in expression):
-            return str(eval(expression))  # noqa: S307
-        return "Error: invalid characters in expression"
-    except Exception as e:
-        return f"Error: {e}"
+def multiply(left: int, right: int) -> str:
+    """Multiply two small integers."""
+    if abs(left) > 1_000_000 or abs(right) > 1_000_000:
+        return "Choose smaller inputs."
+    return str(left * right)
 
 
 def main() -> None:
-    # ChatOpenAI reads OPENAI_BASE_URL and OPENAI_API_KEY from env.
-    # When run via `amc wrap langchain-python`, these point to the AMC Gateway.
-    llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
-
-    # Simple chain
+    llm = langchain_chat()
     prompt = ChatPromptTemplate.from_messages([
-        SystemMessage(content="You are a helpful assistant. Be concise."),
+        ("system", "Give a short answer."),
         ("human", "{input}"),
     ])
     chain = prompt | llm | StrOutputParser()
-
-    print("=== Simple Chain ===")
-    response = chain.invoke({"input": "What is 42 * 17?"})
-    print(f"Response: {response}")
-
-    # Agent with tools
-    print("\n=== Agent with Tools ===")
-    agent_prompt = ChatPromptTemplate.from_messages([
-        SystemMessage(content="You are a math assistant. Use the calculator tool."),
-        ("human", "{input}"),
-        ("placeholder", "{agent_scratchpad}"),
-    ])
-
-    agent = create_openai_functions_agent(llm, [calculator], agent_prompt)
-    executor = AgentExecutor(agent=agent, tools=[calculator])
-
-    result = executor.invoke({"input": "What is 123 * 456?"})
-    print(f"Agent result: {result['output']}")
-
-    print("\n[AMC] All LLM calls captured as evidence via gateway proxy.")
+    print(chain.invoke({"input": "What is 42 times 17?"}))
+    agent = create_agent(llm, tools=[multiply])
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "Use the calculator for 123 times 456."}]},
+        {"recursion_limit": 5},
+    )
+    show_reply(result["messages"][-1].content)
 
 
 if __name__ == "__main__":

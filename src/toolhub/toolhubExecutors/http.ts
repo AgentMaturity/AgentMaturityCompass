@@ -1,6 +1,7 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { URL } from "node:url";
+import { noWayOut } from "../../net/networkFailure.js";
 import { checkScopedEgress, EgressBlocked } from "../../residency/checkEgress.js";
 import { DefiniteFailureError } from "../../tools/toolTypes.js";
 
@@ -36,7 +37,7 @@ export async function executeHttpFetch(params: {
 
   try { checkScopedEgress(params.workspace, "network-tool", params.url, { dataClasses: params.dataClasses, purpose: params.purpose }); }
   catch (error) {
-    if (error instanceof EgressBlocked) throw new DefiniteFailureError(error.message, { cause: error });
+    if (error instanceof EgressBlocked || error instanceof Error && noWayOut(error) !== null) throw new DefiniteFailureError(error.message, { cause: error });
     throw error;
   }
   const url = new URL(params.url);

@@ -39,7 +39,7 @@ Studio API endpoints:
 
 Auth model:
 - `/diagnostic/bank*` and `/diagnostic/render` use session/admin-token auth with RBAC.
-- `/diagnostic/self-run` is lease-auth only (`diagnostic:self-run` scope). Any submitted answer payload is ignored; scoring is evidence-derived server-side.
+- `/diagnostic/self-run` is lease-auth only (`diagnostic:self-run` scope). Any submitted answer payload is ignored; scoring is evidence-derived server-side. In agent mode AMC saves the run and makes no plan. A plan stays with the owner.
 
 Lightweight score API (`/api/v1/*`, operational surface):
 - `GET /api/v1/score/status`

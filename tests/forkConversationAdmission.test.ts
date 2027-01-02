@@ -147,7 +147,7 @@ describe("fork conversation preflight guard admission", () => {
     const child = new SessionService(workspace); services.push(child); child.open(identity);
     vi.spyOn(child, "recordUserMessage").mockReturnValue({ eventId: "changed-by-recorder", eventHash: "a".repeat(64), seq: 1, payloadSha256: "0".repeat(64) });
     const receipt = vi.spyOn(child, "recordProjectedEvidence");
-    expect(() => copyForkConversation(child, prepared)).toThrow("Current input or redaction policy changed inherited bytes");
+    expect(() => copyForkConversation(child, prepared, new Map())).toThrow("Current input or redaction policy changed inherited bytes");
     expect(receipt).not.toHaveBeenCalled();
   });
 });

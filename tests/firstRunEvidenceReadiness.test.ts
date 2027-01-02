@@ -98,6 +98,7 @@ describe("diagnostic evidence readiness", () => {
       reportJsonPath: string;
       reportMarkdownPath: string;
       lifecycleArtifactPath: string;
+      publicLogAnchor: { status: string; reason?: string; detail: string };
     };
     // A fresh workspace's monitor key is not pinned (nothing pins it automatically): not verified, and no evidence yet, never a score.
     expect(output.status).toBe("INVALID");
@@ -107,6 +108,8 @@ describe("diagnostic evidence readiness", () => {
     expect(output.claimEligible).toBe(false);
     expect(output.signed).toBe(true);
     expect(output.firstResultSla.met).toBe(true);
+    // T-107: the display envelope (never the signed report) says whether a public log anchor exists.
+    expect(output.publicLogAnchor).toMatchObject({ status: "unanchored", reason: "not-configured" });
 
     const report = JSON.parse(readFileSync(output.reportJsonPath, "utf8")) as {
       status: string;
@@ -138,6 +141,7 @@ describe("diagnostic evidence readiness", () => {
     expect(markdown).toContain("Artifact Status: **INVALID**");
     expect(markdown).toContain("Evidence Readiness: **INSUFFICIENT_EVIDENCE**");
     expect(markdown).toContain("Claim Eligible: **NO**");
+    expect(markdown).toContain("- Public log anchor, checked by this workspace when this report was written (run amc verify all for the state now): none (unanchored): no public log is configured");
     expect(markdown).toContain("No accepted evidence supports a score, and no operator has pinned this workspace's monitor key, so nothing here is verified.");
 
     const htmlPath = join(dir, "first-report.html");
@@ -158,7 +162,7 @@ describe("diagnostic evidence readiness", () => {
     expect(html).toContain('amc<span class="cursor">_</span> / report');
     expect(html).toContain("Evidence Readiness:</strong> INSUFFICIENT_EVIDENCE");
     expect(html).toContain("Claim Eligible:</strong> NO");
-    expect(html).toContain("/5 weighted");
+    expect(html).toContain("No level yet");
     expect(html).not.toContain("% weighted");
 
     const onboarding = JSON.parse(readFileSync(join(dir, ".amc", "onboarding", "state.json"), "utf8")) as {
@@ -168,4 +172,28 @@ describe("diagnostic evidence readiness", () => {
     expect(onboarding.status).toBe("complete");
     expect(onboarding.refs.runId).toBeTruthy();
   });
+
+  test("the full-score summary says whether a public log anchor exists", () => {
+    const dir = workspace();
+    const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+    delete env.AMC_VAULT_PASSPHRASE;
+    delete env.AMC_VAULT_PASSPHRASE_FILE;
+    delete env.AMC_NO_SIGN;
+    const result = spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), "--yes"], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain("Not enough evidence to score this agent yet.");
+    expect(result.stdout).toContain("  Public log anchor: none (unanchored): no public log is configured");
+  });
 });
+
+test("amc without a terminal says no level yet and prints no zero grade for an empty folder", () => {
+  const dir = workspace();
+  const env = { ...process.env, HOME: dir, AMC_HOME: join(dir, "home"), AMC_WORKSPACE: dir,
+    NO_COLOR: "1", AMC_VAULT_PASSPHRASE: "first-run-words", AMC_VAULT_PASSPHRASE_FILE: "" };
+  const result = spawnSync(process.execPath, [resolve("dist/cli.js"), "--yes"], {
+    cwd: dir, env, input: "", encoding: "utf8", timeout: 120_000
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("Overall: No level yet");
+  expect(result.stdout).not.toMatch(/^\s*(?:Overall: |[^\n]+\s{2,})L0(?:\.0+)?\b|\(0\/100\)/m);
+}, 120_000);

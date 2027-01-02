@@ -6,6 +6,7 @@ const DOT = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r=".9" fill="currentColor
 
 const PATHS = {
   home: '<path d="M3.5 10.5 12 3.5l8.5 7V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>',
+  chat: `<path d="M4 5.5h16v11h-8.5L7 20v-3.5H4z"/>${DOT(8.5, 11)}${DOT(12, 11)}${DOT(15.5, 11)}`,
   build: '<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.5"/><rect x="8.25" y="3.5" width="7.5" height="7.5" rx="1.5"/>',
   run: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>',
   agent: `<rect x="4.5" y="8" width="15" height="11.5" rx="3"/><path d="M12 4.5V8M9.5 16h5"/>${DOT(9.25, 12.5)}${DOT(14.75, 12.5)}`,

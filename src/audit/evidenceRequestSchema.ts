@@ -1,4 +1,16 @@
 import { z } from "zod";
+import { safeIdSchema } from "../utils/pathSafety.js";
+
+export const exportFilename = z.string().regex(/^\.amc\/audit\/binders\/exports\/(?:agent|node|workspace)\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,154}\.amcaudit$/);
+
+export const pendingApprovalSchema = z.object({
+  v: z.literal(1),
+  requestId: safeIdSchema,
+  approvalRequestId: safeIdSchema,
+  intentId: z.string().min(1),
+  agentId: safeIdSchema,
+  createdTs: z.number().int()
+});
 
 export const evidenceRequestItemSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -25,6 +37,7 @@ export const evidenceRequestSchema = z.object({
     id: z.string().min(1)
   }),
   requestedItems: z.array(evidenceRequestItemSchema).min(1),
+  controlMapSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   status: z.enum(["OPEN", "APPROVED", "REJECTED", "FULFILLED"]),
   requesterUserIdHash: z.string().min(8),
   approvals: z

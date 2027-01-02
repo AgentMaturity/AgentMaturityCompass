@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
@@ -28,6 +28,8 @@ function temporaryDirectory(): string {
 }
 
 function newWorkspace(): string {
+  // A new fixture has its own monitor. Pin it after creation, without carrying the previous test's pin into init.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   const workspace = temporaryDirectory();
   initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(workspace); // the operator pins the monitor key recorded at creation

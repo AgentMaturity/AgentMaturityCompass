@@ -264,7 +264,7 @@ describe("dashboard Domains view", () => {
   // The Assess button falls back to localAssess whenever /api/v1/domain/assess is
   // unavailable (no server route exists), so the fallback must not invent a score.
   function loadDomainsComponent() {
-    const source = readFileSync(fileURLToPath(new URL("../src/dashboard/templates/components/domains.js", import.meta.url)), "utf8")
+    const source = readFileSync(fileURLToPath(new URL("../src/dashboard/archive/templates/components/domains.js", import.meta.url)), "utf8")
       .replace("window.buildDomains = buildDomains;", "window.buildDomains = buildDomains; window.__p015 = { localAssess, renderAssessResult };");
     const window: Record<string, unknown> = {};
     runInNewContext(source, { window, document: {} });

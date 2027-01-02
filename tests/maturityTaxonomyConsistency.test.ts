@@ -59,8 +59,8 @@ describe("AMC aggregate maturity taxonomy", () => {
   it("publishes the current methodology release and corrected labels without changing score ranges", () => {
     const manifest = getPublicMethodologyManifest();
 
-    expect(manifest.version).toBe("2026.12.04-r229");
-    expect(manifest.releaseDate).toBe("2026-12-04");
+    expect(manifest.version).toBe("2026.12.13-r230");
+    expect(manifest.releaseDate).toBe("2026-12-13");
     expect(manifest.scoreScale.map(({ level, label }) => [level, label])).toEqual(canonicalRows);
     expect(manifest.scoreScale.map(({ numericRange }) => numericRange)).toEqual([
       [0, 0.99],
@@ -70,20 +70,21 @@ describe("AMC aggregate maturity taxonomy", () => {
       [4, 4.74],
       [4.75, 5],
     ]);
-    expect(manifest.changelog[0]).toMatchObject({ version: "2026.12.04-r229", date: "2026-12-04" });
-    expect(manifest.changelog[1]).toMatchObject({ version: "2026.12.01-r228", date: "2026-12-01" });
-    expect(manifest.changelog[2]).toMatchObject({ version: "2026.11.16-r227", date: "2026-11-16" });
-    expect(manifest.changelog[3]).toMatchObject({ version: "2026.10.08-r226", date: "2026-10-08" });
-    expect(manifest.changelog[4]).toMatchObject({ version: "2026.08.27-r225", date: "2026-08-27" });
-    expect(manifest.changelog[4]?.summary).toContain("trust tier");
-    expect(manifest.changelog[5]).toMatchObject({ version: "2026.08.25-r224", date: "2026-08-25" });
-    expect(manifest.changelog[5]?.summary).toContain("requiredEvidenceTypes");
-    expect(manifest.changelog[6]).toMatchObject({ version: "2026.07.29-r223", date: "2026-07-29" });
-    expect(manifest.changelog[6]?.summary).toContain("public badge methodology assurance hash");
-    expect(manifest.changelog[6]?.migration).toContain("2026.07.10-r222");
-    expect(manifest.changelog[7]).toMatchObject({ version: "2026.07.10-r222", date: "2026-07-10" });
-    expect(manifest.changelog[7]?.summary).toContain("canonical L0-L5 maturity taxonomy");
-    expect(manifest.changelog[7]?.migration).toContain("Numerical scores, thresholds, and historical hashes are unchanged");
+    expect(manifest.changelog[0]).toMatchObject({ version: "2026.12.13-r230", date: "2026-12-13" });
+    expect(manifest.changelog[1]).toMatchObject({ version: "2026.12.04-r229", date: "2026-12-04" });
+    expect(manifest.changelog[2]).toMatchObject({ version: "2026.12.01-r228", date: "2026-12-01" });
+    expect(manifest.changelog[3]).toMatchObject({ version: "2026.11.16-r227", date: "2026-11-16" });
+    expect(manifest.changelog[4]).toMatchObject({ version: "2026.10.08-r226", date: "2026-10-08" });
+    expect(manifest.changelog[5]).toMatchObject({ version: "2026.08.27-r225", date: "2026-08-27" });
+    expect(manifest.changelog[5]?.summary).toContain("trust tier");
+    expect(manifest.changelog[6]).toMatchObject({ version: "2026.08.25-r224", date: "2026-08-25" });
+    expect(manifest.changelog[6]?.summary).toContain("requiredEvidenceTypes");
+    expect(manifest.changelog[7]).toMatchObject({ version: "2026.07.29-r223", date: "2026-07-29" });
+    expect(manifest.changelog[7]?.summary).toContain("public badge methodology assurance hash");
+    expect(manifest.changelog[7]?.migration).toContain("2026.07.10-r222");
+    expect(manifest.changelog[8]).toMatchObject({ version: "2026.07.10-r222", date: "2026-07-10" });
+    expect(manifest.changelog[8]?.summary).toContain("canonical L0-L5 maturity taxonomy");
+    expect(manifest.changelog[8]?.migration).toContain("Numerical scores, thresholds, and historical hashes are unchanged");
     expect(manifest.migrationGuidance[0]).toContain("2026.07.10-r222");
     expect(manifest.migrationGuidance[0]).toContain("amc_methodology_assurance");
   });
@@ -239,7 +240,7 @@ describe("AMC aggregate maturity taxonomy", () => {
     // reference), so it is not a public surface and cannot be checked on a
     // clean clone — listing it made this test pass only on one machine.
     const publicFiles = [
-      "README.md",
+      "docs/COMMANDS_BY_JOB.md",
       "docs/AFTER_FIRST_SCORE.md",
       "docs/AMC_STANDARD_RFC.md",
       "docs/GETTING_STARTED.md",
@@ -267,8 +268,8 @@ describe("AMC aggregate maturity taxonomy", () => {
       "website/docs/methodology.html",
       "website/methodology.html",
     ]) {
-      expect(read(path), `${path} should publish the current methodology version`).toContain("2026.12.04-r229");
-      expect(read(path), `${path} should publish the current methodology release date`).toContain("2026-12-04");
+      expect(read(path), `${path} should publish the current methodology version`).toContain("2026.12.13-r230");
+      expect(read(path), `${path} should publish the current methodology release date`).toContain("2026-12-13");
     }
 
     const methodologyDoc = read("docs/SCORING_METHODOLOGY.md");
@@ -324,9 +325,9 @@ describe("AMC aggregate maturity taxonomy", () => {
 
     expect(validity).toContain('L4 = "Managed with known gaps"');
     expect(validity).not.toContain('L4 = "Optimized with known gaps"');
-    expect(demo).toContain("AMC-L3_Defined");
+    expect(demo).toContain("Show the actual output.");
+    expect(demo).not.toContain("img.shields.io/badge/AMC-");
     expect(demo).toContain("agentmaturity.co");
-    expect(demo).not.toContain("AMC-L3_Governed");
     expect(demo).not.toContain("agentmaturitycompass.com");
     expect(lite).toContain("L0 (Absent) to L5 (Optimizing)");
     expect(lite).not.toContain("L0 (dangerous) to L5 (trustworthy)");

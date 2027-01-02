@@ -337,7 +337,7 @@ it("refuses ambiguous histories across the old account root and an implicit new 
   expect(controlCheckpointDir(ws, kind)).toBe(join(account, digest, kind));
 });
 
-it("keeps flat account-home history across the AMC_HOME change and audits once", () => {
+it.each([false, true])("keeps flat account-home history across the AMC_HOME change and audits once (JSON %s)", json => {
   const legacy = join(sandbox, "os-home", ".amc", "control-checkpoints");
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", legacy);
   const first = append();
@@ -346,12 +346,21 @@ it("keeps flat account-home history across the AMC_HOME change and audits once",
   if (initial !== flat) renameSync(initial, flat);
   const output = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   vi.stubEnv("AMC_CONTROL_CHECKPOINT_DIR", undefined);
-  expect(readSignedControlJournal(input()).checkpointSha256).toBe(first.checkpointSha256);
+  const argv = process.argv;
+  try {
+    process.argv = ["node", "amc", ...(json ? ["--json"] : []), "backup", "restore"];
+    expect(readSignedControlJournal(input()).checkpointSha256).toBe(first.checkpointSha256);
+  } finally { process.argv = argv; }
   expect(append().checkpointPath).toBe(join(flat, kind, "000000000002.json"));
   expect(existsSync(join(home, "control-checkpoints"))).toBe(false);
   vi.stubEnv("AMC_HOME", join(sandbox, "another-preferred-home"));
   expect(readSignedControlJournal(input()).checkpointPath).toBe(join(flat, kind, "000000000002.json"));
-  expect(output.mock.calls.filter(([message]) => String(message).includes("CONTROL_CHECKPOINT_LEGACY_HOME_RETAINED"))).toHaveLength(1);
+  const notices = output.mock.calls.map(([message]) => String(message));
+  expect(notices.filter(message => message.includes("CONTROL_CHECKPOINT_LEGACY_HOME_RETAINED"))).toHaveLength(json ? 1 : 0);
+  if (!json) {
+    expect(notices).toContain("AMC still uses the saved checkpoints in your home folder for this workspace.\n");
+    expect(notices.join("")).not.toContain("workspacePathSha256");
+  }
   const ledger = openLedger(ws);
   try {
     const events = ledger.getAllEvents().filter(row => row.payload_inline?.includes("CONTROL_CHECKPOINT_LEGACY_HOME_RETAINED"));

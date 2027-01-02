@@ -25,7 +25,11 @@ Can modify signed posture and governance:
 - set targets
 - rotate vault keys
 - apply archetypes/tuning/upgrades
-- sign artifacts (bundles/certs/configs)
+- sign artifacts (bundles/certs/configs), such as `amc tools sign`, `amc budgets sign` and `amc ops sign`
+- create and sign the first settings of a part of AMC, such as `amc compliance init` and `amc integrations init`
+- name the owner or the environment of an agent (`amc fleet tag`)
+- say who may do what: accounts and roles (`amc user add`, `amc host membership grant`), and which device or program connects (`amc pair create`, `amc connect hooks install`)
+- bring in or take out a pack or an extension (`amc marketplace install`, `amc native-extension install`), and put resources into force (`amc resource apply`)
 
 ## Agent Mode
 
@@ -33,6 +37,7 @@ Read-only/self-check focused. Owner-only commands are blocked (for example `targ
 
 Agent mode can still run evidence collection + diagnostics:
 - `amc run`
+- `amc agent diagnose` (the run is saved; a plan stays with the owner)
 - `amc report`
 - `amc history`
 - `amc compare`

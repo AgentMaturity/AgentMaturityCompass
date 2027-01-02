@@ -1,3 +1,5 @@
+import { openedMetadataJson } from "../ledger/encryption/ledgerCipher.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { join } from "node:path";
 import { z } from "zod";
 import { refineControlMapping, providerSchema } from "../bridge/hookProviders.js";
@@ -14,6 +16,7 @@ import { openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
 import type { EvidenceEvent, EvidenceEventType } from "../types.js";
 import { pathExists } from "../utils/fs.js";
 import { inspectHookActionLifecycle } from "../watch/hookActionLifecycle.js";
+import { firstSealedNativeTurn, type NativeSessionProof } from "./nativeSessionActivation.js";
 
 export type OnboardingActivationMilestoneId =
   | "connected_agent"
@@ -31,14 +34,22 @@ export type OnboardingActivationReasonCode =
   | "HOOK_AGENT_MISMATCH"
   | "HOOK_INTEGRATION_INVALID";
 
+/**
+ * What a milestone's proof is. A receipt-backed reference fills `receiptId` and `receiptSha256`; a native session has no
+ * ledger receipt, so its reference sets both to null and names the session and its turn seal row instead.
+ */
 export interface OnboardingActivationEvidenceRef {
   eventId: string;
   eventType: EvidenceEventType;
-  receiptId: string;
-  receiptSha256: string;
+  receiptId: string | null;
+  receiptSha256: string | null;
   observedAt: string;
-  source: "gateway" | "hook" | "hook_control" | "toolhub";
+  source: "gateway" | "hook" | "hook_control" | "toolhub" | "native_session";
   studioPath: string;
+  sessionId?: string;
+  sealEventId?: string;
+  sealEventHash?: string;
+  standIn?: boolean;
 }
 
 export interface OnboardingActivationMilestone {
@@ -152,7 +163,7 @@ const toolActionCandidateSchema = candidateMetaSchema.extend({
 
 interface ClassifiedEvent {
   event: EvidenceEvent;
-  source: OnboardingActivationEvidenceRef["source"];
+  source: Exclude<OnboardingActivationEvidenceRef["source"], "native_session">;
   actionId: string | null;
   decision: boolean;
   meta: z.infer<typeof receiptMetaSchema>;
@@ -268,15 +279,35 @@ function evidenceRef(row: ClassifiedEvent): OnboardingActivationEvidenceRef {
   };
 }
 
+function sessionEvidenceRef(agentId: string, proof: NativeSessionProof): OnboardingActivationEvidenceRef {
+  return {
+    eventId: proof.sealEventId,
+    eventType: "turn/seal",
+    receiptId: null,
+    receiptSha256: null,
+    observedAt: new Date(proof.observedAt).toISOString(),
+    source: "native_session",
+    studioPath: `/console/evidence?agent=${encodeURIComponent(agentId)}&session=${encodeURIComponent(proof.sessionId)}`,
+    sessionId: proof.sessionId,
+    sealEventId: proof.sealEventId,
+    sealEventHash: proof.sealEventHash,
+    standIn: proof.standIn,
+  };
+}
+
+const WAITING_FOR_ACTION = "Waiting for a signed runtime action receipt or a sealed turn of a native session.";
+
 function hookArtifactsExist(status: HookIntegrationStatus): boolean {
   return [status.files.token, status.files.manifest, status.files.signature].some((path) => pathExists(path));
 }
 
-function connectionReadiness(workspace: string, agentId: string): {
+export function connectionReadiness(workspace: string, agentId: string): {
   ready: boolean;
+  piNotice?: string;
   reasons: OnboardingActivationReasonCode[];
 } {
   let ready = false;
+  let piNotice: string | undefined;
   const reasons = new Set<OnboardingActivationReasonCode>();
   const adapterSignature = verifyAdaptersConfigSignature(workspace);
   if (adapterSignature.signatureExists && !adapterSignature.valid) {
@@ -300,9 +331,13 @@ function connectionReadiness(workspace: string, agentId: string): {
       reasons.add("HOOK_AGENT_MISMATCH");
       continue;
     }
+    if (provider === "pi" && status.mode === "control" && status.governance?.claim !== "enforced_at_pi_tool_call") {
+      piNotice = status.governance?.note;
+      continue;
+    }
     ready = true;
   }
-  return { ready, reasons: [...reasons] };
+  return { ready, ...(piNotice ? { piNotice } : {}), reasons: [...reasons] };
 }
 
 function milestone(
@@ -356,6 +391,13 @@ export function projectOnboardingActivation(input: {
   agentId: string;
 }): OnboardingActivationProjection {
   const readiness = connectionReadiness(input.workspace, input.agentId);
+  const projection = activation(input, readiness);
+  if (!readiness.piNotice) return projection;
+  const [connection, action, decision, proof] = projection.milestones;
+  return { ...projection, milestones: [{ ...connection, summary: readiness.piNotice + " " + connection.summary }, action, decision, proof] };
+}
+
+function activation(input: { workspace: string; agentId: string }, readiness: ReturnType<typeof connectionReadiness>): OnboardingActivationProjection {
   const reasons = new Set<OnboardingActivationReasonCode>(readiness.reasons);
   if (reasons.size > 0) return blockedProjection(input.agentId, reasons);
 
@@ -371,7 +413,7 @@ export function projectOnboardingActivation(input: {
         milestone("connected_agent", connectedStatus, readiness.ready
           ? "Signed connection state is ready; runtime traffic has not been observed."
           : "Configure an agent connection, then run one real action."),
-        milestone("observed_action", "WAITING", "Waiting for a signed runtime action receipt."),
+        milestone("observed_action", "WAITING", WAITING_FOR_ACTION),
         milestone("control_decision", "WAITING", "Waiting for a signed runtime control decision."),
         milestone("signed_proof", "WAITING", "Proof appears only after a verified decision receipt."),
       ],
@@ -420,7 +462,8 @@ export function projectOnboardingActivation(input: {
         reasons.add("EVIDENCE_RECEIPT_INVALID");
         continue;
       }
-      verifiedRows.push(row);
+      // The receipt is projected on the original row. Only authenticated metadata says whether this was a rehearsal.
+      if (!excludeFromLiveTraffic(row.event, JSON.parse(openedMetadataJson(input.workspace, row.event)))) verifiedRows.push(row);
     }
     if (reasons.size > 0) return blockedProjection(input.agentId, reasons);
 
@@ -441,7 +484,10 @@ export function projectOnboardingActivation(input: {
     }
     if (reasons.size > 0) return blockedProjection(input.agentId, reasons);
 
-    const observedEvidence = observed ? evidenceRef(observed) : null;
+    // A receipt-backed row is preferred; a verified native session is read only for the first two milestones.
+    const session = observed === null ? firstSealedNativeTurn(input.workspace, input.agentId) : null;
+    const bySession = observed === null && session !== null;
+    const observedEvidence = observed ? evidenceRef(observed) : session ? sessionEvidenceRef(input.agentId, session) : null;
     const decisionEvidence = decision ? evidenceRef(decision) : null;
     const connectedStatus: OnboardingActivationMilestoneStatus = observedEvidence
       ? "COMPLETE"
@@ -457,14 +503,18 @@ export function projectOnboardingActivation(input: {
       status,
       progress: { completed, total: 4, percent: completed * 25 },
       milestones: [
-        milestone("connected_agent", connectedStatus, observedEvidence
+        milestone("connected_agent", connectedStatus, bySession
+          ? "A verified native session of this agent is recorded in this workspace."
+          : observedEvidence
           ? "Verified runtime traffic is bound to this agent."
           : readiness.ready
             ? "Signed connection state is ready; runtime traffic has not been observed."
             : "Configure an agent connection, then run one real action.", observedEvidence),
-        milestone("observed_action", observedEvidence ? "COMPLETE" : "WAITING", observedEvidence
+        milestone("observed_action", observedEvidence ? "COMPLETE" : "WAITING", bySession
+          ? `A sealed turn of a native session recorded by this workspace was verified.${session?.standIn ? " It ran with the stand-in model, not a real model answer." : ""}`
+          : observedEvidence
           ? "A signed runtime action receipt was verified."
-          : "Waiting for a signed runtime action receipt.", observedEvidence),
+          : WAITING_FOR_ACTION, observedEvidence),
         milestone("control_decision", decisionEvidence ? "COMPLETE" : "WAITING", decisionEvidence
           ? "A signed runtime control decision was verified."
           : "Waiting for a signed runtime control decision.", decisionEvidence),

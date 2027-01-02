@@ -12,7 +12,7 @@
  * follows src, not a possibly stale dist/; dist/ is the fallback.
  *
  * Usage: node scripts/gen-regulatory-calendar.mjs [--check] [--data <register.json>] [--milestones <file.json>] [--out <file.md>]
- *   --check       exit 1 if the calendar differs from a fresh render (drift), 0 if equal
+ *   --check       compare both published files by default. Fixture and --out runs only check the calendar.
  *   --data        render a JSON register (an array, or {frameworks, euRiskMatrix?, milestones?}) instead of src;
  *                 milestones then come from that file (none if absent), not from the sidecar
  *   --milestones  curated milestones file (default docs/industries/_data/regulatory-milestones.json)
@@ -23,7 +23,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { MILESTONES_PATH, REGISTER_JSON, REGISTER_SRC, renderCalendar } from "./lib/regulatoryCalendarRender.mjs";
+import { MILESTONES_PATH, REGISTER_JSON, REGISTER_SRC, renderCalendar, renderRegisterTable } from "./lib/regulatoryCalendarRender.mjs";
 
 export { renderCalendar };
 
@@ -72,7 +72,7 @@ async function main(args) {
   const root = process.cwd();
   const outPath = resolve(root, argValue(args, "--out") ?? DEFAULT_OUT);
   const dataPath = argValue(args, "--data");
-  let next;
+  const outputs = new Map();
   try {
     let register;
     let milestones;
@@ -86,24 +86,31 @@ async function main(args) {
     }
     const milestonesPath = argValue(args, "--milestones");
     if (milestonesPath) milestones = readJson(resolve(root, milestonesPath)).milestones;
-    next = renderCalendar(register.frameworks, { euRiskMatrix: register.euRiskMatrix ?? [], milestones,
-      registerEntries: register.registerEntries ?? [], labelLines: register.labelLines ?? [] });
+    outputs.set(outPath, renderCalendar(register.frameworks, { euRiskMatrix: register.euRiskMatrix ?? [], milestones,
+      registerEntries: register.registerEntries ?? [], labelLines: register.labelLines ?? [] }));
+    if (!["--data", "--milestones", "--out"].some(flag => args.includes(flag))) {
+      const guide = resolve(root, "docs/COMPLIANCE_FRAMEWORKS.md");
+      outputs.set(guide, renderRegisterTable(readFileSync(guide, "utf8"), register.registerEntries));
+    }
   } catch (error) {
     console.error(`gen-regulatory-calendar: ${error.message}`);
     return 2;
   }
-  if (args.includes("--check")) {
-    const current = existsSync(outPath) ? readFileSync(outPath, "utf8") : null;
-    if (current !== next) {
-      console.error(`${outPath} is stale or hand-edited. Run: node scripts/gen-regulatory-calendar.mjs`);
-      return 1;
+  let result = 0;
+  for (const [path, next] of outputs) {
+    if (args.includes("--check")) {
+      if (!existsSync(path) || readFileSync(path, "utf8") !== next) {
+        console.error(`${path} is stale or hand-edited. Run: node scripts/gen-regulatory-calendar.mjs`);
+        result = 1;
+      } else {
+        console.log(`Matches the register (${path}).`);
+      }
+    } else {
+      writeFileSync(path, next);
+      console.log(`Wrote ${path}`);
     }
-    console.log(`Regulatory calendar matches the register (${outPath}).`);
-    return 0;
   }
-  writeFileSync(outPath, next);
-  console.log(`Wrote ${outPath}`);
-  return 0;
+  return result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

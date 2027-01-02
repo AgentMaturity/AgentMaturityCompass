@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -236,9 +237,9 @@ async function studio(f: Fixture) {
   const server = await built.startStudioApiServer({ workspace: f.workspace, host: "127.0.0.1", port: 0, token: `parity-${randomUUID()}` });
   const identities: Record<string, { cookie: string; csrf: string }> = {};
   for (const [name, password] of [[OWNER.username, OWNER.password], ...REVIEWERS.map((r) => [r, `${r}-password`])] as const) {
-    const login = await fetch(`${server.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: name, password }) });
+    const login = await fetch(`${server.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: name, password, ...fixtureLogin(f.workspace, name) }) });
     expect(login.status).toBe(200); await login.arrayBuffer();
-    const cookie = login.headers.getSetCookie().find((value) => value.startsWith("amc_session="))!.split(";")[0]!;
+    const cookie = login.headers.getSetCookie().find((value) => /^amc_session(?:_[0-9a-f]{10})?=/.test(value))!.split(";")[0]!;
     const me = await (await fetch(`${server.url}/auth/me`, { headers: { cookie } })).json() as { nativeCsrfToken: string };
     identities[name] = { cookie, csrf: me.nativeCsrfToken };
   }

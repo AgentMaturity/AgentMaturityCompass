@@ -1,0 +1,106 @@
+import { type EnforceResourceKind, type EnforceResourceManifestRef } from "../enforce/resourceManifest.js";
+import type { DiagnosticReport } from "../types.js";
+import type { DecisionReceipt } from "./decisionReceipt.js";
+import type { EpisodeRecord } from "./episodeRecord.js";
+export type ObservabilityComponentKind = EnforceResourceKind | "question" | "decision" | "experience";
+export type ExperienceSignalSource = "trace" | "failed-evaluation" | "user-action" | "support-observation" | "studio-event" | "cli-event" | "score-run" | "decision";
+export interface ComponentAttribution {
+    componentId: string;
+    kind: ObservabilityComponentKind;
+    label: string;
+    refs: string[];
+    questionIds: string[];
+    evidenceRefs: string[];
+    contribution: "score-gap" | "runtime-evidence" | "governed-resource" | "decision-context";
+    risk: "critical" | "high" | "medium" | "low" | "unknown";
+}
+export interface ExperienceSignal {
+    signalId: string;
+    source: ExperienceSignalSource;
+    ts: string;
+    summary: string;
+    severity: "critical" | "high" | "medium" | "low" | "info";
+    questionIds: string[];
+    evidenceRefs: string[];
+    outcome: "success" | "failure" | "unknown";
+    trustTier: "observed" | "attested" | "self-reported" | "derived";
+}
+export interface DecisionChainEntry {
+    receiptId: string;
+    runId: string;
+    surface: DecisionReceipt["surface"];
+    decisionType: DecisionReceipt["decisionType"];
+    status: DecisionReceipt["status"];
+    owner: DecisionReceipt["owner"];
+    predictedOutcome: string;
+    observedOutcome: string | null;
+    observedRunId: string | null;
+    confidence: number;
+    componentIds: string[];
+    evidenceRefs: string[];
+    rollbackPointer: string | null;
+}
+export interface ObservabilityLaneRef {
+    observabilityId: string;
+    path: string;
+    componentCount: number;
+    experienceSignalCount: number;
+    decisionCount: number;
+}
+export interface ObservabilityLaneRecord {
+    schemaVersion: "2026-05-22";
+    observabilityId: string;
+    runId: string;
+    lifecycleRunId: string;
+    agentId: string;
+    workspace: string;
+    source: EpisodeRecord["source"];
+    command: string;
+    createdAt: string;
+    surfaces: ["Score", "Watch", "Vault"];
+    episodeIds: string[];
+    lifecycleReceiptIds: string[];
+    resourceManifestIds: string[];
+    componentAttribution: ComponentAttribution[];
+    experienceCorpus: ExperienceSignal[];
+    decisionChain: DecisionChainEntry[];
+    observedDecisionReceiptIds: string[];
+    summary: {
+        componentCount: number;
+        highRiskComponentCount: number;
+        experienceSignalCount: number;
+        decisionCount: number;
+        proposedDecisionCount: number;
+        observedDecisionCount: number;
+    };
+}
+export interface WriteObservabilityLaneInput {
+    workspace: string;
+    report: DiagnosticReport;
+    source: EpisodeRecord["source"];
+    command: string;
+    episodeIds?: string[];
+    lifecycleReceiptIds?: string[];
+    resourceManifests?: EnforceResourceManifestRef[];
+    decisionReceipts?: DecisionReceipt[];
+    observedDecisionReceiptIds?: string[];
+}
+export interface WriteObservabilityLaneResult {
+    record: ObservabilityLaneRecord;
+    recordPath: string;
+    signaturePath: string | null;
+    ref: ObservabilityLaneRef;
+}
+export declare function observabilityLaneRef(result: WriteObservabilityLaneResult): ObservabilityLaneRef;
+export declare function writeObservabilityLaneRecord(input: WriteObservabilityLaneInput): WriteObservabilityLaneResult;
+export declare function listObservabilityLaneRecords(input: {
+    workspace: string;
+    agentId?: string;
+    limit?: number;
+}): ObservabilityLaneRecord[];
+export declare function loadObservabilityLaneRecord(input: {
+    workspace: string;
+    selector: string;
+    agentId?: string;
+}): ObservabilityLaneRecord;
+export declare function redactObservabilityLaneRecord(record: ObservabilityLaneRecord): ObservabilityLaneRecord;

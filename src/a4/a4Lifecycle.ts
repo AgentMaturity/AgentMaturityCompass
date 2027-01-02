@@ -31,7 +31,7 @@ const PREVIOUS: Record<BridgeTarget, string> = { testing: "development", staging
 const row = (controlId: string, evidenceRef: string | null, claimKind: ClaimKind | null, reason: string): BridgeControl =>
   ({ controlId, status: evidenceRef === null ? "not_evaluated" : "satisfied", evidenceRef, claimKind, satisfiedBy: evidenceRef === null ? null : "a4_bridge", reason });
 
-/** The lifecycle as `lifecycle/state.json` records it, read without writing a default (lifecycleStatus writes one when absent). */
+/** Use only the stage recorded in `lifecycle/state.json`. */
 export function lifecycleNow(workspace: string, agentId: string): { stage: string; trail: Array<{ transitionId?: unknown; toStage?: unknown; note?: unknown }> } {
   let text: string;
   try {

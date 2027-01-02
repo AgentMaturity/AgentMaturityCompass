@@ -14,6 +14,7 @@ import { toolCallId } from "../../src/llm/streamChunk.js";
 import { initBudgets } from "../../src/budgets/budgets.js";
 import { getPublicKeyPem, verifyHexDigest } from "../../src/crypto/keys.js";
 import { emitterAdmits, emitterById, fromRegisteredEmitter } from "../../src/diagnostic/evidenceEmitters.js";
+import { createWriterSignatureVerifier } from "../../src/diagnostic/writerSignature.js";
 import { parseEvidenceEventWith } from "../../src/diagnostic/gates.js";
 import { evaluateLevels } from "../../src/diagnostic/levelSemantics.js";
 import { LIVE_PROJECTION_VERSION } from "../../src/diagnostic/liveEvidenceProjection.js";
@@ -309,6 +310,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       const sessionIds = owners.flatMap((owner) => owner.sessionId === null ? [] : [owner.sessionId]);
       const reader = openLedger(workspace, { readonly: true });
       let events: EvidenceEvent[];
+      const check = createWriterSignatureVerifier(workspace, reader, true);
       let sessions: SessionRecord[];
       try {
         facts.ledgerReadOnly = reader.db.readonly;
@@ -328,7 +330,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       facts.sessions = sessions.map((session) => ({ sessionId: session.session_id, ended: session.ended_ts !== null,
         sealPresent: session.session_final_event_hash !== null && session.session_seal_sig !== null,
         sealSignatureValid: verifiesNewSeal(session, monitorPem) }));
-      const parsed = events.map((event) => parseEvidenceEventWith(event, () => ({ trustList: trust })));
+      const parsed = events.map((event) => ({ ...parseEvidenceEventWith(event, () => ({ trustList: trust })), writerSignature: check(event) }));
       const callIds = new Set(calls.map((call) => call.callId));
       const audits = parsed.filter((event) => event.event_type === "audit" && callIds.has(String(event.meta.callId))
         && ["TOOL_CALL_ALLOWED", "TOOL_CALL_DENIED"].includes(String(event.meta.auditType)));
@@ -353,7 +355,7 @@ it("binds real allowed and denied native reads from two sealed sessions to the s
       facts.allWriterSignaturesValid = events.every((event) => verifyHexDigest(event.event_hash, event.writer_sig, monitorPem));
       const question = questionBank.find((entry) => entry.id === "AMC-5.29");
       if (!question) throw new Error("shipped AMC-5.29 question is absent");
-      const evaluation = evaluateLevels(question, parsed);
+      const evaluation = evaluateLevels(question, parsed, undefined, undefined, "default");
       for (const id of ["native-step-tool-admitted", "native-step-tool-refused"]) {
         const emitter = emitterById(id)!;
         const observed = parsed.filter(row => emitterAdmits(emitter, row));

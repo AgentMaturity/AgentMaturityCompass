@@ -11,6 +11,7 @@ const payloadSchema = z.object({
   expTs: z.number().int(),
   authType: z.enum(["LOCAL", "OIDC", "SAML", "SCIM"]),
   providerId: z.string().nullable(),
+  ownerGeneration: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   csrfToken: z.string().min(8),
   nonce: z.string().min(8)
 });
@@ -31,6 +32,7 @@ export function issueIdentitySessionToken(params: {
   userId: string;
   authType: "LOCAL" | "OIDC" | "SAML" | "SCIM";
   providerId?: string | null;
+  ownerGeneration?: string;
   ttlMinutes: number;
 }): { token: string; payload: IdentitySessionPayload } {
   const now = Date.now();
@@ -42,6 +44,7 @@ export function issueIdentitySessionToken(params: {
     expTs: now + Math.max(5, params.ttlMinutes) * 60_000,
     authType: params.authType,
     providerId: params.providerId ?? null,
+    ...(params.ownerGeneration ? { ownerGeneration: params.ownerGeneration } : {}),
     csrfToken: randomUUID().replace(/-/g, ""),
     nonce: randomUUID().replace(/-/g, "")
   });

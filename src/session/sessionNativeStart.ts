@@ -6,6 +6,11 @@ import { sessionResumeNotice, type SessionOrphanFinding, type SessionResumeNotic
 import { openSessionSealBoundary } from "./sessionSealBoundary.js";
 import { workspaceSelfTrust, type TrustContext } from "../trust/trustContext.js";
 import { TrustListError } from "../trust/trustList.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { worthCheckingBeforeLock } from "../ledger/checkedRows.js";
+import { openLedger } from "../ledger/ledger.js";
+import { verifyNativeSessionStart } from "../ledger/ledgerVerification.js";
+import { loadCurrentBlobKey, readBlobKeyMaterial, VaultLockedError } from "../storage/blobs/blobKeys.js";
 import { historyAuthenticationRefusal, recordStartRefusal, TRUST_LIST_NEXT_STEP } from "./startRefusal.js";
 import { preLockAuthenticationHelps, verifySessionStartHistory } from "./sessionStartMark.js";
 
@@ -18,6 +23,17 @@ function startTrust(workspace: string): TrustContext {
     if (!(error instanceof TrustListError)) throw error;
     throw new TrustListError(error.code, `${error.message.slice(error.code.length + 2)}. ${TRUST_LIST_NEXT_STEP}`);
   }
+}
+
+/**
+ * Words that did not open only because the vault is closed say nothing about the evidence, and neither does the seal of a
+ * session that still runs: AMC knows it by its words. A finding of another kind is told as it is.
+ */
+function startFindings(workspace: string, errors: readonly string[]): readonly string[] {
+  const closed = errors.filter(error => /^Event \S+ payload authentication failed$/.test(error)).length;
+  if (closed === 0 || errors.some(error => !/^(Event \S+ payload authentication failed|Session \S+ missing seal)$/.test(error))) return errors;
+  try { readBlobKeyMaterial(workspace, loadCurrentBlobKey(workspace).keyVersion); return errors; }
+  catch (error) { return error instanceof VaultLockedError ? [KEYS_CLOSED_FINDING] : errors; }
 }
 
 interface NativeStart {
@@ -38,7 +54,7 @@ export function openNativeStartStore(workspace: string, backend: NativeStart["ba
     if (backend !== "sqlite") return;
     // The writer's own admission, like the JSONL writer's: this workspace's key history, a bound provider key included.
     const { chain, sessions } = verifySessionStartHistory(binding.workspace, startTrust(binding.workspace));
-    if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
+    if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, startFindings(binding.workspace, chain.errors));
     const notice = sessionResumeNotice(sessions.orphans ?? []);
     if (notice !== undefined) binding.notice = notice;
   };
@@ -55,25 +71,30 @@ export function startSessionServiceStore(store: SessionEventStore, params: Sessi
   catch (error) { throw recordStartRefusal(store.workspace, params.sessionId, error); }
 }
 
-/**
- * Authenticates before the write lock, which also raises this machine's verified mark (sessionStartMark.ts); the
- * check repeated under the lock then reads only the rows written in between.
- */
-function authenticateBeforeLock(workspace: string): void {
+/** Incremental starts raise the mark before the lock. Full starts can warm the caches without publishing a mark. */
+function authenticateBeforeLock(workspace: string, incremental: boolean): void {
+  if (!incremental) {
+    try {
+      const ledger = openLedger(workspace, { readonly: true });
+      try {
+        if (worthCheckingBeforeLock(ledger)) verifyNativeSessionStart(workspace, { trust: startTrust(workspace) });
+      } finally { ledger.close(); }
+    } catch { /* The full check under the lock reports any failure. */ }
+    return;
+  }
   const { chain } = verifySessionStartHistory(workspace, startTrust(workspace));
-  if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, chain.errors);
+  if (!chain.ok) throw historyAuthenticationRefusal(START_REFUSED, startFindings(workspace, chain.errors));
 }
 
 function startThroughNativeCheck(store: SessionEventStore, params: SessionStoreStartParams): void {
   const sqlite = store instanceof SqliteSessionEventStore && !store.readOnly;
-  // Only when the check under the lock can then be incremental; a full check runs once, under the lock.
-  const early = sqlite && preLockAuthenticationHelps(store.workspace);
-  if (early && nativeStores.has(store)) authenticateBeforeLock(store.workspace);
+  const incremental = sqlite && preLockAuthenticationHelps(store.workspace);
+  if (sqlite && nativeStores.has(store)) authenticateBeforeLock(store.workspace, incremental);
   if (!sqlite || nativeStores.has(store) || openSessionSealBoundary(store.workspace, "sqlite").cutoverEventCount === null) {
     store.startSession(params);
     return;
   }
-  if (early) authenticateBeforeLock(store.workspace);
+  authenticateBeforeLock(store.workspace, incremental);
   // The native adapter takes an IMMEDIATE lock before authenticating its prefix and inserting this exact start.
   const { store: starter } = openNativeStartStore(store.workspace, "sqlite", params.sessionId);
   try { starter.startSession(params); }

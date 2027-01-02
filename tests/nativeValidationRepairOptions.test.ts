@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
@@ -26,7 +26,8 @@ vi.mock("node:child_process", async importOriginal => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const { EventEmitter } = await import("node:events");
   const { PassThrough } = await import("node:stream");
-  return { ...actual, spawn: (_executable: string, argv: string[]) => {
+  return { ...actual, spawn: (_executable: string, argv: string[], options?: { readonly env?: NodeJS.ProcessEnv }) => {
+    if (options?.env?.AMC_CHAT_NEXT_RUN === "1") throw new Error("This chat starts no program before its question.");
     seam.commands.push([...argv]);
     const child = Object.assign(new EventEmitter(), {
       // Chat writes the turn prompt to a piped stdin (`run -`, SH-UI-01); this child does not read it.
@@ -41,7 +42,8 @@ vi.mock("node:child_process", async importOriginal => {
     return child;
   } };
 });
-vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
+vi.mock("../src/setup/nativeFirstUseGuide.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/setup/nativeFirstUseGuide.js")>(),
   NATIVE_FIRST_USE_PROVIDER_LIST: "openai, stub",
   inspectNativeFirstUse: async () => ({ status: "ready", agentId: "default", model: "synthetic-model", baseUrl: null, credential: null,
     nextAction: { argv: ["amc", "agent-loop", "run", "--credentials-file", "/synthetic/refs.yaml"] } }),
@@ -50,11 +52,15 @@ vi.mock("../src/setup/nativeFirstUseGuide.js", () => ({
   renderNativeVerifyHint: (_cwd: string, sessionId: string) => JSON.stringify(["amc", "agent-loop", "verify", sessionId]),
   missingCredentialGuidance: async () => null
 }));
-vi.mock("../src/extensions/nativeExtensionRuntime.js", () => ({
+vi.mock("../src/extensions/nativeExtensionRuntime.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/extensions/nativeExtensionRuntime.js")>(),
   loadNativeExtensions: () => ({ list: () => [], prepareTurn: () => ({ commands: [] }), unloadAll: () => {} }),
   nativeExtensionRunArgv: () => []
 }));
-vi.mock("../src/skills/skillCatalog.js", () => ({ buildSkillCatalog: () => ({ skills: [], problems: [] }) }));
+vi.mock("../src/skills/skillTiers.js", async importOriginal => ({
+  ...await importOriginal<typeof import("../src/skills/skillTiers.js")>(),
+  governedSkillCatalog: () => ({ skills: [], held: [], problems: [] })
+}));
 
 const roots: string[] = [];
 const policy = { maxRounds: 2, maxRequests: 4, maxTokens: 256, timeoutMs: 5000, allowedEditPaths: ["src/public.ts"] };
@@ -73,7 +79,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "amc-validation-repair-options-")); roots.push(root);
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-validation-repair-options-"))); roots.push(root);
   const file = join(root, "checks.json");
   writeFileSync(file, JSON.stringify({ schemaVersion: 1, checks: [check] }));
   const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -150,7 +156,7 @@ describe("explicit native validation repair options", () => {
     await runNativeInteractiveSession({ workspace: f.root, provider: "stub", validationConfig: f.file,
       validationConfigSha256: f.sha256, validate: ["public"], validationRepair }, { log: line => logs.push(line), error: line => logs.push(line), fail });
     expect(seam.commands).toHaveLength(1);
-    const resume = JSON.parse(logs.find(line => line.startsWith("Resume in this workspace: "))!.slice("Resume in this workspace: ".length)) as string[];
+    const resume = JSON.parse(logs.find(line => line.startsWith("Go on in this folder: "))!.slice("Go on in this folder: ".length)) as string[];
     for (const argv of [seam.commands[0]!, resume]) {
       expect(option(argv, "--validation-repair")).toBe(frozen);
       expect(option(argv, "--validation-config")).toBe(f.file);

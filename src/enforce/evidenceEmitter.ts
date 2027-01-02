@@ -7,7 +7,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { dirname, join, resolve } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { lstatSync, mkdirSync } from 'node:fs';
 import { activeControlPlanHead, loadActiveCompiledPolicy } from '../catalog/compiler/activate.js';
 import { ensureSigningKeys, getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from '../crypto/keys.js';
 import { ROLE_PRIMARY_PURPOSE } from '../vault/vaultPayload.js';
@@ -35,6 +35,13 @@ export function withWorkspaceScope<T>(workspace: string, fn: () => T): T {
 /** The caller's workspace scope only; this never guesses from the process environment or cwd. */
 export function getWorkspaceScope(): string | undefined {
   return workspaceScope.getStore();
+}
+
+const terminalFolder = new AsyncLocalStorage<string>();
+
+/** A check of supplied values alone leaves a folder without a workspace empty. */
+export function terminalCheck<T>(check: () => T): T {
+  return terminalFolder.run(process.cwd(), check);
 }
 
 interface GuardWorkspace {
@@ -347,6 +354,8 @@ function getDb(desiredPath: string): import('better-sqlite3').Database | null {
 export function emitGuardEvent(input: GuardEventInput): void {
   try {
     const target = resolveGuardWorkspace(input.workspace);
+    if (target.cwdFallback && !target.legacyDbOverride && terminalFolder.getStore() === target.workspace &&
+        !lstatSync(join(target.workspace, ".amc"), { throwIfNoEntry: false })) return;
     const db = getDb(databasePath(target));
     if (!db || !_insertStmt) return;
     const id = randomUUID();

@@ -8,16 +8,23 @@ import { describe, expect, it, vi } from "vitest";
 const guardReads = vi.hoisted(() => ({ path: null as string | null, count: 0 }));
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs")>();
-  const readFileSync = ((...args: Parameters<typeof real.readFileSync>) => {
-    if (guardReads.path !== null && args[0] === guardReads.path && (new Error().stack ?? "").includes("guardReason")) guardReads.count += 1;
-    return real.readFileSync(...args);
-  }) as typeof real.readFileSync;
-  return { ...real, readFileSync, default: { ...real, readFileSync } };
+  const openSync = ((...args: Parameters<typeof real.openSync>) => {
+    if (guardReads.path !== null && args[0] === guardReads.path) {
+      const limit = Error.stackTraceLimit;
+      try {
+        Error.stackTraceLimit = 50;
+        if (new Error().stack?.includes("guardReason")) guardReads.count += 1;
+      } finally { Error.stackTraceLimit = limit; }
+    }
+    return real.openSync(...args);
+  }) as typeof real.openSync;
+  return { ...real, openSync, default: { ...real, openSync } };
 });
 
 import { driftedSlots, RESOURCE_SLOTS } from "../src/a4/a4Gates.js";
 import type { A4GateRow, A4ReadinessState } from "../src/a4/a4Readiness.js";
 import { activationExecutionId, openPlanReview, signAdaptPlan, understandAdapt } from "../src/a4/adaptPolicy.js";
+import { CATALOG_AS_OF } from "./catalog/assessmentDate.js";
 import { ACTIVATE_PLAN_EFFECT_ID, ADAPT_SPEC_SCHEMA, type AdaptBuild } from "../src/a4/spec/adapt.js";
 import { agentToolset } from "../src/agent/agentToolset.js";
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
@@ -322,7 +329,7 @@ const TOOLS_WIDER = "The plan's tools.yaml binding is missing or wider than the 
 
 describe("A4 Adapt compiles from the same verified tools.yaml (P1-10F)", () => {
   const adapt = (ws: string) => understandAdapt({ workspace: ws, projectId: "a4p_p110f", workspaceId: "ws-p110f", agentId: "default", answers: [],
-    now: Date.parse("2026-10-18T00:00:00Z") });
+    now: Date.parse(CATALOG_AS_OF) });
 
   it("the same workspace and profile give the same plan digest from amc catalog compile and from Adapt's Understand", () => {
     const ws = governedWorkspace();

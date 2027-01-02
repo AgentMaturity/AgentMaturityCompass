@@ -8,6 +8,7 @@ import { verifyCanonSignature, canonPath } from "../src/canon/canonLoader.js";
 import { loadDiagnosticBank, verifyDiagnosticBankSignature, diagnosticBankPath } from "../src/diagnostic/bank/bankLoader.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { cgxBuildCli } from "../src/cgx/cgxCli.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
 import { cgxLatestGraphPath, cgxLatestPackPath } from "../src/cgx/cgxStore.js";
 import { renderContextualizedDiagnostic } from "../src/diagnostic/contextualizer/contextualizer.js";
 import { issueLeaseForCli } from "../src/leases/leaseCli.js";
@@ -171,6 +172,25 @@ describe("compass canon + cgx + truthguard", () => {
     });
     const packB = readFileSync(cgxLatestPackPath(workspace, "default"), "utf8");
     expect(packB).toBe(packA);
+  });
+
+  test("building an agent's pack again with nothing changed keeps the pack and its time", () => {
+    const workspace = newWorkspace(), path = cgxLatestPackPath(workspace, "default"), graph = getAgentPaths(workspace, "default").contextGraph;
+    const build = (): { text: string; pack: { generatedTs: number; mission: { summary: string } } } => {
+      cgxBuildCli({ workspace, scope: "agent", id: "default" });
+      const text = readFileSync(path, "utf8");
+      return { text, pack: JSON.parse(text) as { generatedTs: number; mission: { summary: string } } };
+    };
+    vi.useFakeTimers({ now: Date.parse("2026-02-13T00:00:00.000Z") });
+    const first = build();
+    vi.advanceTimersByTime(3_600_000);
+    expect(build().text).toBe(first.text);
+    // A pack that somebody edited does not carry AMC's signature any more, so its time is not taken over.
+    writeFileSync(path, JSON.stringify({ ...first.pack, generatedTs: 1 }));
+    expect(build().pack.generatedTs).toBe(Date.now());
+    vi.advanceTimersByTime(3_600_000);
+    writeFileSync(graph, JSON.stringify({ ...(JSON.parse(readFileSync(graph, "utf8")) as object), mission: "Answer billing questions" }));
+    expect(build().pack).toMatchObject({ generatedTs: Date.now(), mission: { summary: "Answer billing questions" } });
   });
 
   test("contextualizer keeps semantic ids stable for each agent type", () => {
@@ -407,7 +427,8 @@ describe("compass canon + cgx + truthguard", () => {
         });
         expect(response.status).toBe(200);
         expect(response.body).not.toMatch(/https?:\/\/cdn/i);
-        expect(response.body).not.toMatch(/BEGIN PRIVATE KEY|Bearer\s+[A-Za-z0-9._-]{10,}|lease_/i);
+        // The input validator in app.js describes an ID. Keep scanning every other byte, including real IDs.
+        expect(response.body.replaceAll("/^lease_[0-9a-f]{32}$/", "")).not.toMatch(/BEGIN PRIVATE KEY|Bearer\s+[A-Za-z0-9._-]{10,}|lease_/i);
       }
     } finally {
       await runtime.close();

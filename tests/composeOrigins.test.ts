@@ -6,7 +6,7 @@ import { read, readYaml } from "./helpers/deployPackFixtures.js";
 import { interpolate, serviceEnv } from "./helpers/composeInterpolate.js";
 
 // Studio admits native and A4 requests only from the bind host or AMC_CORS_ALLOWED_ORIGINS (src/studio/nativeAdmission.ts).
-// Under --bind 0.0.0.0 the bind host alone is http://0.0.0.0:3212, so each Compose Studio service must list the origin a
+// Under --bind 0.0.0.0 Studio also admits local HTTP addresses. Each Compose service adds the origin a
 // browser uses. The compose value is resolved as `docker compose` interpolates it and fed to Studio's own admission code.
 const STACKS = [
   { file: "deploy/compose/docker-compose.yml", service: "studio", origin: "http://localhost:3212" },
@@ -51,8 +51,12 @@ describe("compose browser origins are appended, never replaced (LIVE-DEPLOY-02)"
     expect(() => admitGet(allowedOrigins(file, service, env), expected)).not.toThrow();
   });
 
-  it.each(STACKS)("without the compose value $file refuses the same GET with NATIVE_HOST_DENIED", ({ file, service, origin }) => {
-    expect(() => admitGet(allowedOrigins(file, service, {}, false), origin)).toThrow(expect.objectContaining({ code: "NATIVE_HOST_DENIED" }));
+  it.each(STACKS)("without the compose value $file admits local HTTP only", ({ file, service, origin }) => {
+    const allowed = allowedOrigins(file, service, {}, false);
+    const denied = expect.objectContaining({ code: "NATIVE_HOST_DENIED" });
+    if (origin.startsWith("https:")) expect(() => admitGet(allowed, origin)).toThrow(denied);
+    else expect(() => admitGet(allowed, origin)).not.toThrow();
+    expect(() => admitGet(allowed, "http://another.example:3212")).toThrow(denied);
   });
 
   it("documents the format and the append variable where operators set it", () => {

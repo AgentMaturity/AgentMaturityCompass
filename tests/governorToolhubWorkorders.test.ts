@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { initWorkspace } from "../src/workspace.js";
 import { questionBank } from "../src/diagnostic/questionBank.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
@@ -505,6 +506,7 @@ describe("governor + toolhub + workorders", () => {
       }
     };
     initGatewayConfig(workspace, cfg);
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace });
     const lease = issueLeaseForCli({
       workspace,

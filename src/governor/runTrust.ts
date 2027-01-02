@@ -22,6 +22,30 @@ import { agentRunFiles, latestVerifiedRun, readRunReportBytes, refusedRunsBlocki
  * unverified run use `latestDisplayRun` and label it.
  */
 export function latestTrustedRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
+  const anchored = latestAnchoredRun(workspace, agentId);
+  if (anchored.run?.questionApplicability?.status === "over_limit") {
+    return { run: null, refusal: incompleteRefusal(anchored.run) };
+  }
+  return anchored;
+}
+
+/**
+ * The run a decision about a tool call reads. The first score run of a workspace cannot verify, because nobody has pinned
+ * the recorder's key yet; `ledgerUnpinnedOnly` says that this is its one fault. That is missing evidence, not evidence
+ * against the agent, so it counts as no run: it earns nothing and satisfies no threshold, and a person's yes may stand in
+ * for it as for any missing evidence. Every other run that does not verify stays what it is and closes the gate.
+ */
+export function latestDecisionRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
+  const latest = latestTrustedRun(workspace, agentId);
+  return latest.run?.ledgerUnpinnedOnly === true && latest.run.trustBoundaryViolated === false ? { run: null, refusal: null } : latest;
+}
+
+function incompleteRefusal(run: DiagnosticReport): string {
+  return `diagnostic run ${run.runId} is incomplete because too many questions were excluded`;
+}
+
+/** For individual measurements only. Aggregate scores and authorization must use latestTrustedRun. */
+export function latestAnchoredRun(workspace: string, agentId: string): { run: DiagnosticReport | null; refusal: string | null } {
   const { run, blocking } = latestVerifiedRun(workspace, agentId);
   if (blocking.length > 0) return { run: null, refusal: sealRefusal(blocking) };
   if (!run) return { run: null, refusal: null };
@@ -53,13 +77,14 @@ export interface TrustedRunScan {
  * check: each sealed ledger run is either in `runs`, or attributable on disk to another agent. Unsigned ledger rows are
  * skipped; the ledger itself records them as carrying no seal.
  */
-export function scanTrustedRuns(workspace: string, agentId: string): TrustedRunScan {
+function scanAnchoredRuns(workspace: string, agentId: string): TrustedRunScan & { refused: RefusedRun[] } {
   const scan = scanVerifiedRuns(workspace, agentId);
   let names: Set<string>;
   try {
     names = new Set(agentRunFiles(workspace, agentId).map((file) => basename(file, ".json")));
   } catch {
-    return { runs: [], blocking: scan.refused, untrusted: ["the run directory could not be read to check run history"], foreign: [] };
+    return { runs: [], blocking: scan.refused, refused: scan.refused,
+      untrusted: ["the run directory could not be read to check run history"], foreign: [] };
   }
   const rows = readLedgerRuns(workspace);
   const counts = new Map<string, number>();
@@ -95,12 +120,37 @@ export function scanTrustedRuns(workspace: string, agentId: string): TrustedRunS
       else if (owner === null) untrusted.push(`the ledger records run ${row.run_id} with no matching run file on disk`);
     }
   }
-  return { runs, blocking, untrusted, foreign };
+  return { runs, blocking, untrusted, foreign, refused: scan.refused };
+}
+
+export function scanTrustedRuns(workspace: string, agentId: string): TrustedRunScan {
+  // Check ledger coverage before omitting non-graded history. Never fall back to an earlier grade.
+  const { runs, blocking, untrusted, foreign } = scanAnchoredRuns(workspace, agentId);
+  if (runs[0]?.questionApplicability?.status === "over_limit") {
+    untrusted.push(incompleteRefusal(runs[0]));
+    return { runs: [], blocking, untrusted, foreign };
+  }
+  return { runs: runs.filter(run => run.questionApplicability?.status !== "over_limit"), blocking, untrusted, foreign };
 }
 
 /** The trusted history for a consumer that signs or exports it, newest first; throws with every reason otherwise. */
 export function listTrustedRuns(workspace: string, agentId: string): DiagnosticReport[] {
-  const { runs, blocking, untrusted, foreign } = scanTrustedRuns(workspace, agentId);
+  return requireWholeHistory(agentId, scanTrustedRuns(workspace, agentId));
+}
+
+/** Diagnostic display only. Keep incomplete reports in order to explain a withheld grade.
+ * Gates, exports and aggregate readers must still use listTrustedRuns or scanTrustedRuns. */
+export function latestAnchoredAssessments(workspace: string, agentId: string) {
+  const scan = scanAnchoredRuns(workspace, agentId);
+  const [current, prior] = requireWholeHistory(agentId, scan);
+  // A newer unsigned preview already blocks the reader. A tie makes the latest
+  // ambiguous too. An older preview may still sit between the two sealed runs.
+  if (current && scan.refused.some(row => row.ts === current.ts)) throw new Error("ambiguous latest assessment");
+  const interrupted = scan.refused.some(row => !prior || row.ts === null || row.ts >= prior.ts);
+  return { current, prior: interrupted ? undefined : prior, interrupted };
+}
+
+function requireWholeHistory(agentId: string, { runs, blocking, untrusted, foreign }: TrustedRunScan): DiagnosticReport[] {
   const reasons = [...(blocking.length > 0 ? [sealRefusal(blocking)] : []), ...foreign, ...untrusted];
   if (reasons.length > 0) throw new Error(`run history for agent ${agentId} is not trusted: ${reasons.join("; ")}`);
   return runs;
@@ -113,7 +163,7 @@ function sealRefusal(blocking: readonly RefusedRun[]): string {
 /** The ledger's runs, newest first, or null when it cannot be read (an unreadable ledger never vouches for a run). */
 function readLedgerRuns(workspace: string): RunRecord[] | null {
   try {
-    const ledger = openLedger(workspace);
+    const ledger = openLedger(workspace, { readonly: true });
     try {
       return ledger.listRuns();
     } finally {

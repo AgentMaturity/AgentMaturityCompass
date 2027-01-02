@@ -27,13 +27,16 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { MalformedStoredMetadata, evidenceForSessionVerification, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { protectedLedgerEnabled } from "../ledger/encryption/protectedProfile.js";
+import { verifyEvidencePayload } from "../ledger/retentionVerification.js";
+import { KEYS_CLOSED_FINDING } from "../ledger/sessionVerification.js";
+import { KeyProviderError } from "../keys/provider.js";
+import { buildRetentionProofIndex, type RetentionProofIndex } from "../ops/retention/retentionArchive.js";
 import { readEventPayload } from "../session/eventPayload.js";
 import { getPublicKeyPem, getSigningPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
-import { admitSessionEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
-import { loadBlobPlaintext } from "../storage/blobs/blobStore.js";
-import { pathExists } from "../utils/fs.js";
+import { admitRowEnvelope, SESSION_GENESIS } from "../session/sessionTypes.js";
+import { loadBlobPlaintext, storedPayloadExists } from "../storage/blobs/blobStore.js";
+import { VaultLockedError } from "../storage/blobs/blobKeys.js";
 import { sha256Hex } from "../utils/hash.js";
-import { join } from "node:path";
 import { validateSurfaceCompactions } from "../session/surfaceCompaction.js";
 import { overflowRetryProblems } from "../session/overflowRetryRule.js";
 import { routeFailoverProblems } from "../session/routeFailoverRule.js";
@@ -68,6 +71,8 @@ export interface StoredSessionVerifyOptions {
   /** Bounded local evidence snapshots cannot admit foreign history or reread delegated streams. */
   readonly localAuthorityOnly?: true;
   readonly localReadOnly?: boolean;
+  /** With this list no payload file is opened: each one is named here, as under `blobKeyOptional: "closed"` (verifyEvidencePayload). */
+  readonly closedPayloads?: string[];
 }
 
 export interface StoredSessionTrustRoot {
@@ -135,17 +140,26 @@ export function verifyMonitorTrustRoot(
   return { anchored: !admissionRejected && (pinMatches || independentlyAdmitted), monitorFingerprint, expectedFingerprint };
 }
 
-function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]): void {
-  // Retention states are not produced by any session-store write path. Rather
-  // than treating an archived or pruned row as ordinary (and so passing it on a
-  // payload check it was never subject to), say plainly that this verifier does
-  // not adjudicate it.
+/** Still a finding, once for all rows: nothing starts on records that nobody checked. */
+function keysClosed(errors: string[]): void {
+  if (!errors.includes(KEYS_CLOSED_FINDING)) errors.push(KEYS_CLOSED_FINDING);
+}
+
+function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[], retention: () => RetentionProofIndex, closed?: string[]): void {
+  // Retention states are not produced by any session-store write path, and no hash covers them. Only the signed archive
+  // can say that a row was archived or that its words were deleted. Without that proof, say plainly that this verifier
+  // does not adjudicate the row.
   if ((event.archived ?? 0) !== 0 || (event.payload_pruned ?? 0) !== 0) {
-    errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
+    const problems: string[] = [], proof = retention();
+    if (proof.ok) verifyEvidencePayload(event, workspace, problems, undefined, proof, closed ?? problems, closed && "closed");
+    if (!proof.ok || problems.length > 0) errors.push(`Event ${event.id} carries retention state this verifier does not adjudicate`);
     return;
   }
+  if (closed) return verifyEvidencePayload(event, workspace, errors, undefined, undefined, closed, "closed");
   if (protectedLedgerEnabled(workspace)) {
-    if (readEventPayload(workspace, event).status !== "ok") errors.push(`Event ${event.id} payload authentication failed`);
+    const read = readEventPayload(workspace, event);
+    if (read.status === "missing" && read.detail === "payload-key-unavailable") keysClosed(errors);
+    else if (read.status !== "ok") errors.push(`Event ${event.id} payload authentication failed`);
     return;
   }
   if (event.payload_inline !== null) {
@@ -161,7 +175,7 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     }
     return;
   }
-  if (!pathExists(join(workspace, payloadPath))) {
+  if (!storedPayloadExists(workspace, payloadPath)) {
     errors.push(`Missing blob file for event ${event.id}`);
     return;
   }
@@ -170,8 +184,9 @@ function verifyPayload(event: EvidenceEvent, workspace: string, errors: string[]
     if (sha256Hex(loaded.bytes) !== event.payload_sha256 || loaded.payloadSha256 !== event.payload_sha256) {
       errors.push(`Event ${event.id} payload hash mismatch`);
     }
-  } catch {
-    errors.push(`Event ${event.id} payload authentication failed`);
+  } catch (error) {
+    if (error instanceof VaultLockedError || (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE")) keysClosed(errors);
+    else errors.push(`Event ${event.id} payload authentication failed`);
   }
 }
 
@@ -217,7 +232,7 @@ type SessionTail = { row: EventTail; count: number; expectedSeq: number; envelop
 
 /** Within each session, only admitted envelopes advance the expected sequence and hash. */
 function verifySessionEnvelope(event: EvidenceEvent, tail: SessionTail, errors: string[]): void {
-  const admission = admitSessionEnvelope(event.meta_json, event.event_type);
+  const admission = admitRowEnvelope(event);
   if (!admission.ok) { errors.push(`Event ${event.id} ${admission.message}`); return; }
   const { envelope } = admission;
   if (envelope === null) return;
@@ -258,6 +273,7 @@ class StoredSessionVerifier {
   private readonly sealErrors: string[] = [];
   private readonly cutover: SessionSealVerification | undefined;
   private readonly sqliteEmptyRecords: SessionRecord[] = [];
+  private retained: RetentionProofIndex | undefined;
 
   constructor(private readonly workspace: string, private readonly options: StreamOptions, private readonly seenEventId: SeenEventId,
     private readonly authority: ReturnType<typeof verificationAuthority>, private readonly errors: string[], private readonly full: boolean) {
@@ -275,7 +291,7 @@ class StoredSessionVerifier {
     if (!this.active) return false;
     if (this.phase !== "events") throw new Error("Session events must precede lifecycle verification");
     if (this.seenEventId(event.id)) this.errors.push(`Event ${event.id} duplicate event id`);
-    if (this.full) verifyPayload(event, this.workspace, this.errors);
+    if (this.full) verifyPayload(event, this.workspace, this.errors, () => this.retained ??= buildRetentionProofIndex(this.workspace), this.options.closedPayloads);
     if (event.prev_event_hash !== this.globalHead) this.errors.push(`Event ${event.id} previous hash mismatch`);
     verifyRowIntegrity(this.authority.keys, event, this.errors, this.workspace, this.options.localReadOnly);
     this.globalHead = event.event_hash;
@@ -286,7 +302,10 @@ class StoredSessionVerifier {
     tail.count++;
     this.tails.set(event.session_id, tail);
     try { verifySessionEnvelope(evidenceForSessionVerification(this.workspace, event, this.options.localReadOnly), tail, this.envelopeErrors); }
-    catch { this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`); }
+    catch (error) {
+      if (error instanceof KeyProviderError && error.code === "KEY_PROVIDER_UNAVAILABLE") keysClosed(this.envelopeErrors);
+      else this.envelopeErrors.push(`Event ${event.id} metadata authentication failed`);
+    }
     return this.clean();
   }
 
@@ -389,14 +408,14 @@ function verifyStoredSession(workspace: string, rows: readonly EvidenceEvent[], 
   }, verificationAuthority(workspace, options, errors, rows), errors, full);
   if (!verifier.active) return verifier.finish();
   for (const row of rows) verifier.visitEvent(row);
-  const fullErrors = full ? verifyFullHistory(workspace, rows, options.trust, options.localReadOnly) : [];
+  const fullErrors = full ? verifyFullHistory(workspace, rows, options) : [];
   for (const record of sessionRecords ?? []) verifier.visitSessionRecord(record);
   return verifier.finish(visit => rows.forEach(visit), fullErrors);
 }
 
-function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], trust?: TrustContext, localReadOnly = false): string[] {
+function verifyFullHistory(workspace: string, rows: readonly EvidenceEvent[], { trust, localReadOnly = false, closedPayloads }: StoredSessionVerifyOptions): string[] {
   const errors: string[] = [];
-  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly }); }
+  try { validateSurfaceCompactions(workspace, rows, { trust, localReadOnly, ...(closedPayloads && { blobKeyOptional: "closed" as const }) }); }
   catch (error) {
     // The envelope check reports malformed metadata with the event ID.
     if (!(error instanceof MalformedStoredMetadata)) errors.push(`Session compaction invalid: ${error instanceof Error ? error.message : "unsupported history"}`);

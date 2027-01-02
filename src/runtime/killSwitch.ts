@@ -22,8 +22,9 @@
  * suspension would refuse, and workspace, tool-class and provider kills name no agent. An ungoverned agent (no lifecycle
  * row) is not enrolled by a kill. The suspension runs after the kill is published, and its failure never undoes the kill.
  */
+import { recordSecurityEvent } from "../ops/metrics/metricsRegistry.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { verifyHexDigestAny } from "../crypto/keys.js";
 import { workspaceOversightPublicKeys } from "../incidents/oversightRecord.js";
@@ -40,9 +41,15 @@ import { prepareCheckpointWriteDirectory, recordCheckpointFailure, SignedControl
 import { controlCheckpointDir } from "../lifecycle/signedControlJournalRecords.js";
 import { appendOpsAuditEvent } from "../ops/audit.js";
 import type { ActionClass } from "../types.js";
+import { isActionClass } from "../governor/actionCatalog.js";
+import { normalizeAgentId } from "../fleet/paths.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+
+export class KillRefusal extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
 
 export interface KillSwitchRecord {
   v: 1; killId: string;
@@ -56,10 +63,15 @@ export interface KillSwitchRelease {
   v: 1 | 2; release: true; killId: string; incidentId: string;
   /** Required on v2: the committed release audit named by the signed record. */
   auditEventId?: string;
+  reason?: string;
   releasedBy: string; releasedTs: number; signature: string;
 }
 
+type EndedStop = Omit<KillSwitchRecord, "signature" | "v" | "incidentId"> &
+  Pick<KillSwitchRelease, "incidentId" | "releasedBy" | "releasedTs"> & { releaseReason?: string };
+
 export interface KillSwitchStatus {
+  ended?: EndedStop[];
   active: boolean;
   kills: KillSwitchRecord[];
   /** Files that could not be read or verified; each counts as an active workspace stop_all. */
@@ -95,6 +107,7 @@ function isKill(value: Record<string, unknown>): value is KillSwitchRecord & Rec
 }
 function isRelease(value: Record<string, unknown>): value is KillSwitchRelease & Record<string, unknown> {
   return (value.v === 1 || (value.v === 2 && typeof value.auditEventId === "string" && /^[0-9a-f-]{36}$/.test(value.auditEventId))) && value.release === true && typeof value.killId === "string" && typeof value.incidentId === "string"
+    && (value.reason === undefined || typeof value.reason === "string")
     && typeof value.releasedBy === "string" && Number.isFinite(value.releasedTs) && typeof value.signature === "string";
 }
 
@@ -114,21 +127,24 @@ function alertUnverifiable(workspace: string, files: string[]): void {
   });
 }
 
-/** Every kill record in the workspace and the mirror, verified; any file that fails counts as active. */
-export function killSwitchStatus(workspace: string): KillSwitchStatus {
+/** Every kill record in the workspace and the mirror, verified; any file that fails counts as active. `alert`: false for a look that may write nothing (src/surfaces). */
+export function killSwitchStatus(workspace: string, endedLimit?: number, alert = true): KillSwitchStatus {
   const files = [workspaceDir(workspace), mirrorDir(workspace)].flatMap((dir) => {
-    if (dir === null || !existsSync(dir)) return [];
+    if (dir === null) return [];
     try {
       return readdirSync(dir).filter((name) => !name.startsWith(".")).map((name) => join(dir, name));
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
       return [dir];
     }
   });
-  if (files.length === 0) return { active: false, kills: [], unverifiable: [] };
+  const ended: EndedStop[] = [];
+  const history = endedLimit === undefined ? {} : { ended };
+  if (files.length === 0) return { active: false, kills: [], unverifiable: [], ...history };
   const unverifiable: string[] = [];
   // Keyed by content, not killId, so no record (an unsigned one included) can replace another kill with the same id.
   const kills = new Map<string, KillSwitchRecord>();
-  const releases = new Set<string>();
+  const releases = new Map<string, KillSwitchRelease>();
   const proposals = new Map<string, KillSwitchRelease>();
   let keys: string[] | null;
   try { keys = workspaceOversightPublicKeys(workspace); } catch { keys = null; }
@@ -151,7 +167,7 @@ export function killSwitchStatus(workspace: string): KillSwitchStatus {
         const { signature, ...unsigned } = value;
         if (!verifyHexDigestAny(releaseDigest(unsigned as Omit<KillSwitchRelease, "signature">), signature, keys)) throw new Error("bad signature");
         if (value.v === 2) proposals.set(signature, value);
-        else releases.add(`${value.killId}\0${value.incidentId}`);
+        else releases.set(signature, value);
       } else {
         throw new Error("not a kill-switch record");
       }
@@ -161,20 +177,41 @@ export function killSwitchStatus(workspace: string): KillSwitchStatus {
   }
   if (proposals.size > 0) withLocalLedgerKeys(() => addCommittedReleases(workspace, proposals.values(), releases));
   // A release counts only when it names the kill's own incident (or, for a kill opened without one, any incident).
-  const active = [...kills.values()].filter((kill) => ![...releases].some((key) => {
-    const [killId, incidentId] = key.split("\0");
-    return killId === kill.killId && (kill.incidentId === null || kill.incidentId === incidentId);
-  }));
-  if (unverifiable.length > 0) alertUnverifiable(workspace, unverifiable);
-  return { active: active.length > 0 || unverifiable.length > 0, kills: active, unverifiable };
+  const byKill = new Map<string, KillSwitchRelease>();
+  for (const release of releases.values()) {
+    for (const key of [release.killId, `${release.killId}\0${release.incidentId}`]) {
+      if ((byKill.get(key)?.releasedTs ?? Infinity) > release.releasedTs) byKill.set(key, release);
+    }
+  }
+  const active = [...kills.values()].filter(kill => {
+    const release = byKill.get(kill.incidentId === null ? kill.killId : `${kill.killId}\0${kill.incidentId}`);
+    if (!release) return true;
+    // Anybody who can write the folder can write an unsigned stop: its name and words are no history.
+    if (endedLimit !== undefined && kill.signature !== UNSIGNED) {
+      const { killId, scope, mode, reason, issuedBy, issuedTs } = kill;
+      const { incidentId, releasedBy, releasedTs } = release;
+      ended.push({ killId, scope, mode, reason, issuedBy, issuedTs, incidentId, releasedBy, releasedTs,
+        ...(release.reason === undefined ? {} : { releaseReason: release.reason }) });
+    }
+    return false;
+  });
+  if (endedLimit !== undefined) ended.sort((a, b) => b.releasedTs - a.releasedTs).splice(endedLimit);
+  if (alert && unverifiable.length > 0) alertUnverifiable(workspace, unverifiable);
+  return { active: active.length > 0 || unverifiable.length > 0, kills: active, unverifiable, ...history };
+}
+
+/** One agent can reach a boundary under more than one spelling ("Night Report", "night-report"): a stop holds every one. */
+function sameAgent(one: string, other: string): boolean {
+  if (one === other) return true;
+  try { return normalizeAgentId(one) === normalizeAgentId(other); } catch { return false; }
 }
 
 function scopeMatches(kill: KillSwitchRecord, boundary: KillBoundary): boolean {
   switch (kill.scope.kind) {
     case "workspace": return true;
-    case "agent": return kill.scope.id === boundary.agentId;
+    case "agent": return sameAgent(kill.scope.id, boundary.agentId);
     case "tool_class": return boundary.kind === "tool" && kill.scope.id === boundary.actionClass;
-    case "provider": return boundary.kind === "model" && kill.scope.id === boundary.providerId;
+    case "provider": return boundary.kind === "model" && kill.scope.id.toLowerCase() === boundary.providerId?.toLowerCase();
   }
 }
 
@@ -261,7 +298,7 @@ export function killSwitchFrozenClasses(workspace: string, agentId: string, allC
   try { status = killSwitchStatus(workspace); } catch { return { ids: ["kill-switch:unreadable"], classes: [...allClasses] }; }
   if (!status.active) return { ids: [], classes: [] };
   if (status.unverifiable.length > 0) return { ids: ["kill-switch:unverifiable"], classes: [...allClasses] };
-  const hits = status.kills.filter((kill) => kill.scope.kind === "workspace" || (kill.scope.kind === "agent" && kill.scope.id === agentId)
+  const hits = status.kills.filter((kill) => kill.scope.kind === "workspace" || (kill.scope.kind === "agent" && sameAgent(kill.scope.id, agentId))
     || kill.scope.kind === "tool_class");
   const classes = hits.flatMap((kill) => kill.scope.kind === "tool_class" ? [kill.scope.id as ActionClass]
     : allClasses.filter((c) => kill.mode === "stop_all" || c !== "READ_ONLY"));
@@ -305,7 +342,7 @@ const releaseAuditMeta = (release: KillSwitchRelease) => ({
 });
 
 /** Check only the audit rows named by signed proposals. One connection and one delegated trust context serve all copies. */
-function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchRelease>, releases: Set<string>): void {
+function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchRelease>, releases: Map<string, KillSwitchRelease>): void {
   let ledger: ReturnType<typeof openLedger> | undefined;
   try {
     ledger = openLedger(workspace, { readonly: true });
@@ -318,7 +355,7 @@ function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchR
       const problems: string[] = [];
       if (recomputeEventHash(workspace, row, problems, true) === row.event_hash && !problems.length
         && verifyHexDigestAny(row.event_hash, row.writer_sig, keys) && checkDelegation([row]).length === 0) {
-        releases.add(`${release.killId}\0${release.incidentId}`);
+        releases.set(release.signature, release);
       }
     }
   } catch { /* An inaccessible or unverifiable audit cannot authorize a release. */ }
@@ -328,12 +365,13 @@ function addCommittedReleases(workspace: string, proposals: Iterable<KillSwitchR
 function ledgerAudit(workspace: string, auditType: string, ts: number, meta: Record<string, unknown>, eventId?: string): void {
   const ledger = openLedger(workspace, writerStore());
   try {
+    const sessionId = `kill-switch-${randomUUID()}`;
     runImmediateTransaction(ledger.db, () => {
-      const sessionId = `kill-switch-${randomUUID()}`;
       ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-kill-switch", binarySha256: "amc-kill-switch" });
       ledger.appendEvidence({ ...(eventId ? { id: eventId } : {}), sessionId, runtime: "unknown", eventType: "audit", ts,
         payload: JSON.stringify({ auditType, ...meta }), inline: true, meta: { auditType, trustTier: "OBSERVED", ...meta } });
     });
+    ledger.sealSession(sessionId); // a session that nobody closes counts as damaged after 15 minutes, and then no chat can begin
   } finally {
     ledger.close();
   }
@@ -343,11 +381,20 @@ export interface ActivateKillSwitchInput {
   workspace: string;
   /** The authenticated principal; never a body field. */
   issuedBy: string;
+  onPublished?: () => void;
   scope: KillSwitchRecord["scope"];
   mode: KillSwitchRecord["mode"];
   reason: string;
   incidentId: string | null;
   now?: () => number;
+}
+
+/** A stop whose scope no action can ever match would be signed and shown as a stop, and stop nothing. */
+function assertStopsSomething({ kind, id }: KillSwitchRecord["scope"], mode: KillSwitchRecord["mode"]): void {
+  if (kind === "tool_class" && !isActionClass(id))
+    throw new KillRefusal("KILL_INVALID", "AMC does not know this kind of action. Choose one from the list.");
+  if (kind === "tool_class" && id === "READ_ONLY" && mode === "stop_new_effects")
+    throw new KillRefusal("KILL_INVALID", "This stop would hold changes only, and reading changes nothing. Stop everything of this kind instead.");
 }
 
 /**
@@ -359,6 +406,7 @@ export async function activateKillSwitch(input: ActivateKillSwitchInput): Promis
   if (!SCOPES.includes(input.scope.kind) || !ID.test(input.scope.id)) throw new Error("kill switch refused: scope must be workspace, agent, tool_class or provider with a plain id");
   if (!MODES.includes(input.mode)) throw new Error("kill switch refused: mode must be stop_new_effects or stop_all");
   if (!input.reason.trim()) throw new Error("kill switch refused: a reason is required");
+  assertStopsSomething(input.scope, input.mode);
   if (input.incidentId !== null && !ID.test(input.incidentId)) throw new Error("kill switch refused: incidentId is not a plain id");
   const unsigned: Omit<KillSwitchRecord, "signature"> = {
     v: 1, killId: `kill_${randomUUID().replace(/-/g, "")}`, scope: { ...input.scope }, mode: input.mode, reason: input.reason,
@@ -367,9 +415,17 @@ export async function activateKillSwitch(input: ActivateKillSwitchInput): Promis
   const noSign = process.env.AMC_NO_SIGN === "1";
   const record: KillSwitchRecord = { ...unsigned, signature: noSign ? UNSIGNED : await signDigest(input.workspace, killDigest(unsigned)) };
   publish(input.workspace, `${record.killId}.json`, record);
+  input.onPublished?.();
+  recordSecurityEvent("kill_switch_change");
   ledgerAudit(input.workspace, "KILL_SWITCH_ACTIVATED", record.issuedTs,
     { killId: record.killId, scope: record.scope, mode: record.mode, incidentId: record.incidentId, issuedBy: record.issuedBy,
       agentId: record.scope.kind === "agent" ? record.scope.id : "workspace", ...(noSign ? { unsigned: true } : {}) });
+  if (!noSign && record.scope.kind === "workspace" && record.mode === "stop_all") {
+    const workspace = input.workspace;
+    setImmediate(() => {
+      void import("../integrations/connectionNotices.js").then(m => m.reconcileNotices(workspace, "stops")).catch(() => {});
+    });
+  }
   if (record.scope.kind === "agent" && record.mode === "stop_all") await suspendKilledAgent(input.workspace, record);
   return record;
 }
@@ -390,22 +446,28 @@ async function suspendKilledAgent(workspace: string, kill: KillSwitchRecord): Pr
 }
 
 /** An OWNER's signed release of one active kill, linked to an incident. The route checks the OWNER role. */
-export async function releaseKillSwitch(input: { workspace: string; releasedBy: string; killId: string; incidentId: string; now?: () => number }): Promise<KillSwitchRelease> {
+export async function releaseKillSwitch(input: { workspace: string; releasedBy: string; killId: string; incidentId: string; reason?: string; now?: () => number }): Promise<KillSwitchRelease> {
   // A release is the permissive direction, so it needs a signature: never released by an unsigned record.
-  if (process.env.AMC_NO_SIGN === "1") throw new Error("kill switch release refused: no-sign mode cannot release a kill; release it with a signed OWNER release from a signing session");
+  if (process.env.AMC_NO_SIGN === "1") throw new KillRefusal("KILL_NOT_SIGNED", "kill switch release refused: no-sign mode cannot release a kill; release it with a signed OWNER release from a signing session");
   if (!input.releasedBy.trim()) throw new Error("kill switch release refused: no authenticated OWNER principal");
-  if (!ID.test(input.incidentId)) throw new Error("kill switch release refused: the release must name the incident it closes");
+  if (!ID.test(input.incidentId)) throw new KillRefusal("KILL_REPORT_MISMATCH", "kill switch release refused: the release must name the incident it closes");
+  if (input.reason !== undefined && (!input.reason.trim() || input.reason.length > 500))
+    throw new Error("kill switch release refused: give a reason in 1 to 500 characters");
   const kill = killSwitchStatus(input.workspace).kills.find((k) => k.killId === input.killId);
-  if (!kill) throw new Error(`kill switch release refused: ${input.killId} is not an active, verified kill`);
+  if (!kill) throw new KillRefusal("KILL_NOT_ACTIVE", `kill switch release refused: ${input.killId} is not an active, verified kill`);
   if (kill.incidentId !== null && kill.incidentId !== input.incidentId) {
-    throw new Error(`kill switch release refused: ${input.killId} is linked to incident ${kill.incidentId}`);
+    throw new KillRefusal("KILL_REPORT_MISMATCH", `kill switch release refused: ${input.killId} is linked to incident ${kill.incidentId}`);
   }
   const unsigned: Omit<KillSwitchRelease, "signature"> = {
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
     v: 2, release: true, auditEventId: randomUUID(), killId: kill.killId, incidentId: input.incidentId, releasedBy: input.releasedBy, releasedTs: (input.now ?? Date.now)()
   };
   const release: KillSwitchRelease = { ...unsigned, signature: await signDigest(input.workspace, releaseDigest(unsigned)) };
+  if (!killSwitchStatus(input.workspace).kills.some(entry => entry.killId === kill.killId && entry.signature === kill.signature))
+    throw new KillRefusal("KILL_NOT_ACTIVE", "This stop has changed. Check it again.");
   // Competing or interrupted attempts retain independent proposals. Only a committed audit makes one effective.
   publish(input.workspace, `${release.killId}.${release.auditEventId}.release.json`, release);
+  recordSecurityEvent("kill_switch_change");
   ledgerAudit(input.workspace, "KILL_SWITCH_RELEASED", release.releasedTs, releaseAuditMeta(release), release.auditEventId);
   return release;
 }

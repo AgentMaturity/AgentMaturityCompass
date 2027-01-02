@@ -1,48 +1,52 @@
+import { beforeServiceUpdate, studioUpdateEnv } from "../setup/updateNotice.js";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { constants, existsSync, fstatSync, openSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
-import { initActionPolicyAsync, verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
-import { initToolsConfigAsync, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
-import { initApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { verifyAgentConfigSignature, verifyFleetConfigSignature } from "../fleet/registry.js";
+import { loadGatewayConfig } from "../gateway/config.js";
+import { initActionPolicyAsync } from "../governor/actionPolicyEngine.js";
+import { initToolsConfigAsync } from "../toolhub/toolhubValidators.js";
+import { createFirstApprovalPolicy } from "../approvals/approvalPolicyEngine.js";
 import { getWorkspacePaths } from "../workspace.js";
 import { initWorkspaceAsync } from "../workspaceInitializationAsync.js";
 import { adaptersConfigPath, initAdaptersConfigAsync } from "../adapters/adapterConfigStore.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { ensureSigningKeys } from "../crypto/keys.js";
+import { storeKeyForStudio } from "../credentials/credentialsVault.js";
+import { STORE_KEY_ENV } from "../credentials/rememberedStoreKey.js";
 import { vaultExists, unlockVault, vaultStatus } from "../vault/vault.js";
 import { agentDashboardDir, buildDashboard } from "../dashboard/build.js";
 import { serveDashboard } from "../dashboard/serve.js";
 import { startGateway } from "../gateway/server.js";
+import Database from "better-sqlite3";
+import { assertRegularFileIfPresent, ensureContainedDir } from "../utils/containedFs.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import { sha256Hex } from "../utils/hash.js";
 import { loadLanMode, verifyLanModeSignature } from "../pairing/lanMode.js";
-import { verifyUsersConfigSignature } from "../auth/authApi.js";
-import { initOpsPolicyAsync, opsPolicyPath, verifyOpsPolicySignature } from "../ops/policy.js";
+import { initOpsPolicyAsync, opsPolicyPath } from "../ops/policy.js";
 import { initForecastPolicyAsync } from "../forecast/forecastPublication.js";
 import { forecastPolicyPath } from "../forecast/forecastStore.js";
 import { loadValuePolicyAsync, valuePolicyPath } from "../value/valueStore.js";
-import { initPluginWorkspaceAsync, verifyPluginWorkspace } from "../plugins/pluginApi.js";
-import { checkNotaryTrust, verifyTrustConfigSignature } from "../trust/trustConfig.js";
+import { initPluginWorkspaceAsync } from "../plugins/pluginApi.js";
+import { checkNotaryTrust } from "../trust/trustConfig.js";
 import { initMechanicWorkspaceForAuthority } from "../mechanic/mechanicSettingsPublication.js";
-import { mechanicTargetsPath, verifyMechanicTargetsSignature } from "../mechanic/targetsStore.js";
-import { verifyMechanicProfilesSignature } from "../mechanic/profiles.js";
-import { verifyMechanicTuningSignature } from "../mechanic/tuningStore.js";
-import { ensurePromptDirs, initPromptPolicy, loadPromptPolicyAttemptAsync, promptPolicyPath, verifyPromptPolicySignature } from "../prompt/promptPolicyStore.js";
+import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
+import { ensurePromptDirs, initPromptPolicy, loadPromptPolicyAttemptAsync, promptPolicyPath } from "../prompt/promptPolicyStore.js";
 import { captureOrgPairs, orgPairBytes } from "../org/preparedOrgPairs.js";
 import {
   clearStudioState,
   ensureAdminToken,
   processRunning,
   readStudioState,
-  studioDir,
   studioLogsDir,
   writeStudioState,
   type StudioState
 } from "./studioState.js";
+import { firstOwnerChannel, type FirstOwnerChannel } from "./firstOwner.js";
+import { assertDesktopSettings, DESKTOP_SESSION_PROTOCOL, DesktopSettingsError, studioSignatures } from "./studioSettings.js";
+export { DESKTOP_SESSION_PROTOCOL, DesktopSettingsError };
+import { catalogRecoveryHead } from "./catalogRecovery.js";
 import { startStudioApiServer } from "./studioServer.js";
 import { startMetricsServer } from "../ops/metrics/metricsServer.js";
 import { ensureMetricsBaseline, setBlobMetrics, setDbSizeMetric, setRetentionSegmentsMetric } from "../ops/metrics/metricsMiddleware.js";
@@ -51,9 +55,12 @@ import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { startWorkspaceRouter } from "../workspaces/workspaceRouter.js";
 import { createWorkspaceRecord, getWorkspaceRecord, initHostDb } from "../workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../workspaces/workspacePaths.js";
+import { assertStandaloneWorkspace } from "../workspaces/standaloneWorkspace.js";
 import { isPublicBind } from "../config/loadConfig.js";
 import { assertProxyTrustNamed, assertPublicBindAcknowledged, resolveListenPolicy } from "./listenPolicy.js";
 import { assertPortFree, closeStartedThenThrow, listenOnPolicyPort } from "./studioLifecycle.js";
+import { networkEnvironment } from "../net/companyNetwork.js";
+import { withSavedNetwork } from "../net/networkFile.js";
 import { previousStudioApiPort } from "./studioBridge.js";
 import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
 
@@ -68,6 +75,8 @@ export interface StartStudioDaemonOptions {
   allowLocalDemoWorkspace?: boolean;
   apiPort?: number;
   dashboardPort?: number;
+  /** `amc up` without --no-remember: Studio opens a key store that another folder locked, and keeps the key of its own (src/credentials/rememberedStoreKey.ts). */
+  remember?: boolean;
 }
 
 function ensureDemoVaultPassphrase(hostDir: string): string {
@@ -84,10 +93,12 @@ function ensureDemoVaultPassphrase(hostDir: string): string {
   return generated;
 }
 
+/** The folder of the logs in this workspace. A link in its place is refused, so nothing outside is written or tidied away. */
+const ownLogsDir = (workspace: string): string => ensureContainedDir(workspace, ".amc/studio/logs");
+
 function enforceStudioLogRetention(workspace: string, retentionDays: number): void {
   const days = Math.max(1, Math.trunc(retentionDays));
-  const dir = studioLogsDir(workspace);
-  ensureDir(dir);
+  const dir = ownLogsDir(workspace);
   const cutoffTs = Date.now() - days * 24 * 60 * 60 * 1000;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isFile()) {
@@ -106,6 +117,7 @@ function enforceStudioLogRetention(workspace: string, retentionDays: number): vo
 }
 
 async function ensureWorkspace(workspace: string): Promise<void> {
+  assertStandaloneWorkspace(workspace);
   if (!existsSync(join(workspace, ".amc"))) {
     await initWorkspaceAsync({ workspacePath: workspace, trustBoundaryMode: "isolated" });
   }
@@ -157,62 +169,15 @@ async function ensureWorkspace(workspace: string): Promise<void> {
 }
 
 function writeConfigSignatureAudit(workspace: string, agentId: string): void {
-  const gatewaySig = verifyGatewayConfigSignature(workspace);
-  const actionPolicySig = verifyActionPolicySignature(workspace);
-  const toolsSig = verifyToolsConfigSignature(workspace);
-  const approvalPolicySig = verifyApprovalPolicySignature(workspace);
-  const opsPolicySig = verifyOpsPolicySignature(workspace);
-  const fleetSig = verifyFleetConfigSignature(workspace);
-  const agentSig = verifyAgentConfigSignature(workspace, agentId);
-  const usersSig = verifyUsersConfigSignature(workspace);
-  const lanSig = verifyLanModeSignature(workspace);
-  const plugins = verifyPluginWorkspace({ workspace });
-  const mechanicTargetsSig = verifyMechanicTargetsSignature(workspace);
-  const mechanicProfilesSig = verifyMechanicProfilesSignature(workspace);
-  const mechanicTuningSig = verifyMechanicTuningSignature(workspace);
-  const promptPolicySig = verifyPromptPolicySignature(workspace);
-  const trustSig = verifyTrustConfigSignature(workspace);
-  const invalid =
-    !gatewaySig.valid ||
-    !actionPolicySig.valid ||
-    !toolsSig.valid ||
-    !approvalPolicySig.valid ||
-    !opsPolicySig.valid ||
-    !fleetSig.valid ||
-    !agentSig.valid ||
-    !trustSig.valid ||
-    !promptPolicySig.valid ||
-    !mechanicTargetsSig.valid ||
-    !mechanicProfilesSig.valid ||
-    !mechanicTuningSig.valid ||
-    (usersSig.signatureExists && !usersSig.valid) ||
-    !lanSig.valid ||
-    !plugins.ok;
-  if (!invalid) {
-    return;
-  }
+  const { trusted, policyReady, audit } = studioSignatures(workspace, agentId);
+  if (trusted && policyReady) return;
   const ledger = openLedger(workspace);
   const sessionId = `studio-config-${Date.now()}`;
   const payload = JSON.stringify({
         auditType: "CONFIG_SIGNATURE_INVALID",
         severity: "HIGH",
         agentId,
-        gatewayValid: gatewaySig.valid,
-        actionPolicyValid: actionPolicySig.valid,
-        toolsValid: toolsSig.valid,
-        approvalPolicyValid: approvalPolicySig.valid,
-        opsPolicyValid: opsPolicySig.valid,
-        fleetValid: fleetSig.valid,
-        agentValid: agentSig.valid,
-        trustValid: trustSig.valid,
-        promptPolicyValid: promptPolicySig.valid,
-        mechanicTargetsValid: mechanicTargetsSig.valid,
-        mechanicProfilesValid: mechanicProfilesSig.valid,
-        mechanicTuningValid: mechanicTuningSig.valid,
-        usersValid: usersSig.valid,
-        lanValid: lanSig.valid,
-        pluginsValid: plugins.ok,
-        pluginErrors: plugins.errors
+        ...audit
   });
   try {
     ledger.startSession({
@@ -293,7 +258,44 @@ function writeStudioLifecycleAudit(workspace: string, agentId: string, auditType
   }
 }
 
-export async function runStudioForeground(params: {
+/** A verified catalog mismatch needs the local login page before any producer
+ * tries to open a writable session. No dashboard, gateway or scheduler starts. */
+async function startCatalogListener(params: Parameters<typeof runStudioForeground>[0], head: string): Promise<StudioRuntime> {
+  const { workspace } = params;
+  const lan = loadLanMode(workspace);
+  const listen = resolveListenPolicy({ env: params.env ?? {}, hostMode: false, lan: { ...lan, valid: verifyLanModeSignature(workspace).valid },
+    flags: { bind: params.apiHost, port: params.apiPort, metricsPort: params.metricsPort, allowedCidrs: params.allowedCidrs } });
+  if (listen.publicBind || !["localhost", "127.0.0.1", "::1"].includes(listen.apiHost) || params.trustedProxyHops || listen.trustedProxyCidrs.length) {
+    throw new Error("A catalog review can run only on this computer. Use a loopback address without a proxy.");
+  }
+  const notes: string[] = [];
+  const api = await listenOnPolicyPort({ label: "Catalog review", port: listen.apiPort, source: listen.apiPortSource,
+    preferredPort: previousStudioApiPort(workspace), log: line => notes.push(line),
+    start: port => startStudioApiServer({ workspace, host: listen.apiHost, port, expectedCatalogRecoveryHead: head,
+      token: randomBytes(32).toString("base64url"), allowedCidrs: listen.allowedCidrs, maxRequestBytes: params.maxRequestBytes }) });
+  try {
+    const state: StudioState = {
+      pid: process.pid, startedTs: Date.now(), host: api.host, apiPort: api.port, catalogRecovery: true,
+      ...(params.env?.AMC_STUDIO_DESKTOP === "1" ? { desktopProtocol: DESKTOP_SESSION_PROTOCOL } : {}),
+      gatewayPort: 0, dashboardPort: 0, metricsPort: 0, proxyPort: 0, currentAgent: resolveAgentId(workspace),
+      vaultUnlocked: vaultStatus(workspace).unlocked, untrustedConfig: true, logFile: join(studioLogsDir(workspace), "studio.log"),
+      ...(notes.length ? { portNotes: notes } : {})
+    };
+    writeStudioState(workspace, state);
+    return { state, stop: async () => { await api.close(); clearStudioState(workspace); } };
+  } catch (error) {
+    await api.close();
+    throw error;
+  }
+}
+
+export function catalogRecoveryMessage(state: Pick<StudioState, "host" | "apiPort">): string {
+  const host = state.host === "::1" ? "[::1]" : state.host;
+  return `Work is paused for a catalog review. Open http://${host}:${state.apiPort}/console/a4\nOnly local review is available. Normal configuration checks have not run. Restart Studio after applying the update.`;
+}
+
+
+export async function runStudioForeground(params: FirstOwnerChannel & {
   workspace: string;
   hostDir?: string;
   defaultWorkspaceId?: string;
@@ -318,6 +320,54 @@ export async function runStudioForeground(params: {
   /** The raw environment for the listen policy (the CLI passes process.env); absent, only the options and LAN config count. */
   env?: NodeJS.ProcessEnv;
 }): Promise<StudioRuntime> {
+  const { workspace } = params;
+  assertStandaloneWorkspace(workspace);
+  const desktop = params.env?.AMC_STUDIO_DESKTOP === "1" || !!params.consumeFirstOwnerPermit;
+  let recoveryHead: string | null = null;
+  if (params.hostDir) {
+    assertStandaloneWorkspace(params.hostDir);
+    ensureDir(workspace);
+  } else {
+    beforeServiceUpdate(workspace);
+    recoveryHead = catalogRecoveryHead(workspace, "127.0.0.1", false);
+    if (!recoveryHead) {
+      if (desktop) await assertDesktopSettings(workspace, params.consumeFirstOwnerPermit ? "setup" : "existing");
+      else await ensureWorkspace(workspace);
+    }
+  }
+
+  const release = holdFolder(workspace);
+  // A failed start, including a synchronous file write, closes listeners newest first before yielding the folder.
+  const started: Array<() => Promise<void>> = [];
+  try {
+    const runtime = recoveryHead ? await startCatalogListener(params, recoveryHead) : await startStudioServices(params, desktop, started);
+    let stopping: Promise<void> | undefined;
+    return { state: runtime.state, stop: () => stopping ??= runtime.stop().finally(release) };
+  } catch (error) {
+    return closeStartedThenThrow(started, error).finally(release);
+  }
+}
+
+/** Node closes a database that nothing refers to, and `amc api serve` keeps no runtime. */
+const heldFolders = new Set<Database.Database>();
+
+/** All modes publish the same state file, so one Studio holds the folder until it stops. The system frees this lock with the process, also after a hard stop. */
+function holdFolder(workspace: string): () => void {
+  const path = join(ensureContainedDir(workspace, ".amc/studio"), ".runtime.lock");
+  assertRegularFileIfPresent(path);
+  const lock = new Database(path, { timeout: 0 });
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (cause) {
+    lock.close();
+    if ((cause as { code?: string }).code !== "SQLITE_BUSY") throw cause;
+    throw new Error("Studio is already using this folder. To open it, type: amc up");
+  }
+  heldFolders.add(lock);
+  return () => { heldFolders.delete(lock); lock.close(); };
+}
+
+async function startStudioServices(params: Parameters<typeof runStudioForeground>[0], desktop: boolean, started: Array<() => Promise<void>>): Promise<StudioRuntime> {
   if (params.hostDir) {
     const hostDir = params.hostDir;
     // `amc up --demo` is this machine's own Studio: it reads AMC_STUDIO_PORT and AMC_BIND (not a host server's AMC_HOST_*),
@@ -331,40 +381,47 @@ export async function runStudioForeground(params: {
     }
     const defaultWorkspaceId = params.defaultWorkspaceId ?? "default";
     initHostDb(hostDir);
-    const existing = getWorkspaceRecord(hostDir, defaultWorkspaceId);
-    if (!existing) {
-      createWorkspaceRecord({
-        hostDir,
-        workspaceId: defaultWorkspaceId,
-        name: "Default Workspace"
-      });
-    }
-    const defaultWorkspaceDir = hostWorkspaceDir(hostDir, defaultWorkspaceId);
-    if (!existsSync(join(defaultWorkspaceDir, ".amc", "amc.config.yaml"))) {
-      await initWorkspaceAsync({
-        workspacePath: defaultWorkspaceDir,
-        trustBoundaryMode: "isolated"
-      });
-    }
+    const prepare = async () => {
+      const existing = getWorkspaceRecord(hostDir, defaultWorkspaceId);
+      if (existing && existing.status !== "ACTIVE") return;
+      if (!existing) {
+        createWorkspaceRecord({
+          hostDir,
+          workspaceId: defaultWorkspaceId,
+          name: "Default Workspace"
+        });
+      }
+      const defaultWorkspaceDir = hostWorkspaceDir(hostDir, defaultWorkspaceId);
+      if (!existsSync(join(defaultWorkspaceDir, ".amc", "amc.config.yaml"))) {
+        await initWorkspaceAsync({
+          workspacePath: defaultWorkspaceDir,
+          trustBoundaryMode: "isolated"
+        });
+      }
+    };
+    const instance = demo ? randomBytes(24).toString("hex") : undefined;
     const startRouter = (port: number) => startWorkspaceRouter({
       hostDir,
       host: listen.apiHost,
       port,
       defaultWorkspaceId,
       allowLocalDemoWorkspace: params.allowLocalDemoWorkspace,
+      localDemoInstance: instance,
       allowedCidrs: listen.allowedCidrs,
       trustedProxyHops: params.trustedProxyHops,
       trustedProxyCidrs: listen.trustedProxyCidrs,
       maxRequestBytes: params.maxRequestBytes,
       corsAllowedOrigins: params.corsAllowedOrigins
-    });
+    }, prepare);
     // A host server never moves off its port; the demo falls back from a busy default only.
     const router = demo ? await listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource, start: startRouter })
       : await startRouter(listen.apiPort);
+    started.push(() => router.close());
     const state: StudioState = {
       pid: process.pid,
       startedTs: Date.now(),
       apiPort: router.port,
+      ...(instance ? { localDemoDigest: demoDigest(instance, hostDir, defaultWorkspaceId, process.pid) } : {}),
       gatewayPort: 0,
       proxyPort: 0,
       dashboardPort: 0,
@@ -389,7 +446,6 @@ export async function runStudioForeground(params: {
   }
 
   const workspace = params.workspace;
-  await ensureWorkspace(workspace);
   enforceStudioLogRetention(workspace, params.dataRetentionDays ?? 30);
   const agentId = resolveAgentId(workspace);
 
@@ -405,19 +461,19 @@ export async function runStudioForeground(params: {
     unlockVault(workspace, passphrase);
   }
 
-  if (!existsSync(join(workspace, ".amc", "plugins", "registries.yaml")) || !existsSync(join(workspace, ".amc", "plugins", "installed.lock.json"))) {
+  if (!desktop && (!existsSync(join(workspace, ".amc", "plugins", "registries.yaml")) || !existsSync(join(workspace, ".amc", "plugins", "installed.lock.json")))) {
     await initPluginWorkspaceAsync({ workspace });
   }
 
   const token = ensureAdminToken(workspace);
-  if (!existsSync(join(workspace, ".amc", "action-policy.yaml"))) {
+  if (!desktop && !existsSync(join(workspace, ".amc", "action-policy.yaml"))) {
     await initActionPolicyAsync(workspace, undefined, { onlyIfMissing: true });
   }
-  if (!existsSync(join(workspace, ".amc", "tools.yaml"))) {
+  if (!desktop && !existsSync(join(workspace, ".amc", "tools.yaml"))) {
     await initToolsConfigAsync(workspace, undefined, { onlyIfMissing: true });
   }
-  if (!existsSync(join(workspace, ".amc", "approval-policy.yaml"))) {
-    initApprovalPolicy(workspace);
+  if (!desktop && !existsSync(join(workspace, ".amc", "approval-policy.yaml"))) {
+    await createFirstApprovalPolicy(workspace);
   }
   const lan = loadLanMode(workspace);
   const lanSig = verifyLanModeSignature(workspace);
@@ -426,6 +482,7 @@ export async function runStudioForeground(params: {
     flags: { bind: params.apiHost, port: params.apiPort, metricsPort: params.metricsPort, allowedCidrs: params.allowedCidrs } });
   const metricsHost = params.metricsHost ?? listen.metricsHost;
   const metricsPublicBind = isPublicBind(metricsHost);
+  if (desktop && (listen.publicBind || metricsPublicBind)) throw new DesktopSettingsError();
   assertPublicBindAcknowledged(listen);
   assertProxyTrustNamed(params.trustedProxyHops, listen);
   if (metricsPublicBind && !(lan.enabled && lanSig.valid)) {
@@ -452,9 +509,7 @@ export async function runStudioForeground(params: {
     maxRequestBytes: params.gatewayMaxRequestBytes,
     allowQueryCarrierOverride: params.queryLeaseCarrierEnabled
   });
-  // Anything that fails from here closes what already started, newest first, so a refused start leaves no open session.
-  const started: Array<() => Promise<void>> = [() => gateway.close()];
-  const guard = async <T>(step: () => Promise<T>): Promise<T> => step().catch((error: unknown) => closeStartedThenThrow(started, error));
+  started.push(() => gateway.close());
 
   ensureMetricsBaseline();
   try {
@@ -465,8 +520,8 @@ export async function runStudioForeground(params: {
   } catch {
     // Metrics baselining must remain best-effort.
   }
-  const metrics = await guard(() => listenOnPolicyPort({ label: "Metrics", port: listen.metricsPort, source: listen.metricsPortSource,
-    start: (port) => startMetricsServer({ workspace, host: metricsHost, port, allowRemote: metricsPublicBind, allowedCidrs: listen.allowedCidrs }) }));
+  const metrics = await listenOnPolicyPort({ label: "Metrics", port: listen.metricsPort, source: listen.metricsPortSource,
+    start: (port) => startMetricsServer({ workspace, host: metricsHost, port, allowRemote: metricsPublicBind, allowedCidrs: listen.allowedCidrs }) });
   started.push(() => metrics.close());
 
   const dashboardOut = agentDashboardDir(workspace, agentId);
@@ -488,47 +543,29 @@ export async function runStudioForeground(params: {
     );
   }
   // The dashboard is loopback-only and always falls back to a free port (its port is a convenience, not a probe target).
-  const dashboard = await guard(() => listenOnPolicyPort({ label: "Dashboard", port: params.dashboardPort ?? 4173, source: null, log: () => undefined,
-    start: (port) => serveDashboard({ workspace, agentId, port, outDir: dashboardOut }) }));
+  const dashboard = await listenOnPolicyPort({ label: "Dashboard", port: params.dashboardPort ?? 4173, source: null, log: () => undefined,
+    start: (port) => serveDashboard({ workspace, agentId, port, outDir: dashboardOut }) });
   started.push(() => dashboard.close());
 
+  const signatures = studioSignatures(workspace, agentId, desktop);
+  const trustCheck = await checkNotaryTrust(workspace).catch(() => null);
+  const untrustedConfig = !signatures.trusted || (trustCheck ? !trustCheck.ok : desktop);
+  if (desktop && untrustedConfig) throw new DesktopSettingsError();
+
   const portNotes: string[] = []; // repeated by `amc up`, whose daemon's console is only the log
-  const api = await guard(() => listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
+  const api = await listenOnPolicyPort({ label: "Studio API", port: listen.apiPort, source: listen.apiPortSource,
     preferredPort: previousStudioApiPort(workspace), log: (line) => { portNotes.push(line); console.log(line); },
     start: (port) => startStudioApiServer({ workspace, host: listen.apiHost, port, token, allowedCidrs: listen.allowedCidrs,
-      trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) }));
+      ...firstOwnerChannel(params),
+      gatewayListenerUrl: gateway.listenerUrl,
+      trustedProxyHops: params.trustedProxyHops, trustedProxyCidrs: listen.trustedProxyCidrs, maxRequestBytes: params.maxRequestBytes, corsAllowedOrigins: params.corsAllowedOrigins }) });
   started.push(() => api.close());
 
-  const gatewaySig = verifyGatewayConfigSignature(workspace);
-  const actionPolicySig = verifyActionPolicySignature(workspace);
-  const toolsSig = verifyToolsConfigSignature(workspace);
-  const approvalPolicySig = verifyApprovalPolicySignature(workspace);
-  const opsPolicySig = verifyOpsPolicySignature(workspace);
-  const fleetSig = verifyFleetConfigSignature(workspace);
-  const agentSig = verifyAgentConfigSignature(workspace, agentId);
-  const usersSig = verifyUsersConfigSignature(workspace);
-  const trustSig = verifyTrustConfigSignature(workspace);
-  const plugins = verifyPluginWorkspace({ workspace });
-  const trustCheck = await checkNotaryTrust(workspace).catch(() => null);
-  const untrustedConfig =
-    !gatewaySig.valid ||
-    !actionPolicySig.valid ||
-    !toolsSig.valid ||
-    !approvalPolicySig.valid ||
-    !opsPolicySig.valid ||
-    !fleetSig.valid ||
-    !agentSig.valid ||
-    !trustSig.valid ||
-    (trustCheck ? !trustCheck.ok : false) ||
-    (usersSig.signatureExists && !usersSig.valid) ||
-    !lanSig.valid ||
-    !plugins.ok;
   if (untrustedConfig) {
-    await guard(async () => writeConfigSignatureAudit(workspace, agentId));
+    writeConfigSignatureAudit(workspace, agentId);
   }
 
-  const logFile = join(studioLogsDir(workspace), "studio.log");
-  ensureDir(studioLogsDir(workspace));
+  const logFile = join(ownLogsDir(workspace), "studio.log");
 
   const state: StudioState = {
     pid: process.pid,
@@ -540,6 +577,7 @@ export async function runStudioForeground(params: {
     metricsPort: metrics.port,
     metricsHost: metrics.host,
     host: api.host,
+    ...(desktop ? { desktopProtocol: DESKTOP_SESSION_PROTOCOL } : {}),
     lanEnabled: lan.enabled && lanSig.valid,
     pairingRequired: lan.enabled && lanSig.valid && lan.requirePairing,
     currentAgent: agentId,
@@ -548,7 +586,7 @@ export async function runStudioForeground(params: {
     logFile,
     ...(portNotes.length > 0 ? { portNotes } : {})
   };
-  await guard(async () => writeStudioState(workspace, state));
+  writeStudioState(workspace, state);
   try {
     writeStudioLifecycleAudit(workspace, agentId, "STUDIO_RUNTIME_STARTED");
   } catch {
@@ -578,22 +616,62 @@ export async function runStudioForeground(params: {
 /** How long a live Studio daemon may take to write its state file. */
 const STUDIO_DAEMON_START_MS = 60_000;
 
-export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState> {
-  if (!options.hostDir) {
-    await ensureWorkspace(workspace);
+/** A matching pid cannot prove a desktop is still allowed to sign in. */
+export async function assertDesktopReentry(workspace: string, state: StudioState): Promise<void> {
+  if (state.desktopProtocol !== DESKTOP_SESSION_PROTOCOL || !["127.0.0.1", "::1", "localhost"].includes(state.host)) {
+    throw new DesktopSettingsError();
   }
-  enforceStudioLogRetention(workspace, 30);
-  ensureDir(studioDir(workspace));
-  ensureDir(studioLogsDir(workspace));
+  if (state.catalogRecovery) {
+    if (!catalogRecoveryHead(workspace, state.host, false)) throw new DesktopSettingsError();
+    return;
+  }
+  if (state.untrustedConfig || catalogRecoveryHead(workspace, state.host, false)) throw new DesktopSettingsError();
+  await assertDesktopSettings(workspace, "existing");
+}
+
+// The host label and workspace ID must match a live, loopback-only demo.
+// The nonce distinguishes listeners. Never send credentials or follow a redirect.
+function demoDigest(instance: string, hostDir: string, id: string, pid: number): string {
+  return sha256Hex(JSON.stringify([instance, resolve(hostDir), id, pid]));
+}
+
+async function assertDemoListener(state: StudioState, options: StartStudioDaemonOptions): Promise<void> {
+  const mismatch = new Error("A different Studio is running. Check its workspace before stopping it and opening the local demo.");
+  if (!options.hostDir || !state.localDemoDigest || !["127.0.0.1", "localhost", "::1"].includes(state.host) ||
+      state.lanEnabled || !Number.isInteger(state.apiPort) || state.apiPort < 1 || state.apiPort > 65535) throw mismatch;
+  const host = state.host === "::1" ? "[::1]" : state.host;
+  const reply = await fetch(`http://${host}:${state.apiPort}/healthz`, {
+    method: "HEAD", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(2000)
+  }).catch(() => null);
+  const instance = reply?.headers.get("x-amc-local-demo");
+  if (!reply?.ok || !instance || demoDigest(instance, options.hostDir, options.defaultWorkspaceId ?? "default", state.pid) !== state.localDemoDigest) {
+    throw mismatch;
+  }
+}
+
+export async function startStudioDaemon(workspace: string, options: StartStudioDaemonOptions = {}): Promise<StudioState> {
+  assertStandaloneWorkspace(workspace);
+  if (options.hostDir) assertStandaloneWorkspace(options.hostDir);
+  else beforeServiceUpdate(workspace);
+  const recovery = !options.hostDir && catalogRecoveryHead(workspace, "127.0.0.1", false);
+  if (!options.hostDir && !recovery) {
+    if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopSettings(workspace, "existing");
+    else await ensureWorkspace(workspace);
+  }
+  if (!recovery) enforceStudioLogRetention(workspace, 30);
+  const logFile = join(ownLogsDir(workspace), "studio.log");
   const existing = readStudioState(workspace);
   if (existing && processRunning(existing.pid)) {
+    if (options.allowLocalDemoWorkspace) await assertDemoListener(existing, options);
+    else if (existing.localDemoDigest) throw new Error("This workspace is running a local demo. Stop the demo before starting Studio.");
+    else if (process.env.AMC_STUDIO_DESKTOP === "1") await assertDesktopReentry(workspace, existing);
     return existing;
   }
 
-  const logFile = join(studioLogsDir(workspace), "studio.log");
-  const outFd = openSync(logFile, "a");
-  const errFd = openSync(logFile, "a");
-  const logStart = statSync(logFile).size; // what this start appends begins here
+  const appendOnly = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
+  const outFd = openSync(logFile, appendOnly, 0o666);
+  const errFd = openSync(logFile, appendOnly, 0o666);
+  const logStart = fstatSync(outFd).size; // what this start appends begins here
 
   const args = [process.argv[1] ?? "", "_studio-daemon", "--workspace", workspace];
   if (options.hostDir) {
@@ -611,11 +689,14 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   if (typeof options.dashboardPort === "number") {
     args.push("--dashboard-port", String(options.dashboardPort));
   }
+  const keys = options.remember === true && !options.hostDir ? storeKeyForStudio(workspace) : {};
+  if (keys.beside) args.push("--keys-beside", keys.beside);
 
   const child = spawn(process.execPath, args, {
     detached: true,
     stdio: ["ignore", outFd, errFd],
-    env: process.env
+    env: options.hostDir ? studioUpdateEnv(workspace)
+      : { ...networkEnvironment(withSavedNetwork(studioUpdateEnv(workspace), workspace)), ...(keys.key === undefined ? {} : { [STORE_KEY_ENV]: keys.key }) }
   });
   // P0-62: a daemon that dies during startup is reported at once with its exit, and a live one is given
   // STUDIO_DAEMON_START_MS, not a fixed 6 s that a loaded host can outlast while the daemon is still booting.
@@ -627,6 +708,7 @@ export async function startStudioDaemon(workspace: string, options: StartStudioD
   while (Date.now() - started < STUDIO_DAEMON_START_MS) {
     const state = readStudioState(workspace);
     if (state && state.pid > 0 && processRunning(state.pid)) {
+      if (options.allowLocalDemoWorkspace) await assertDemoListener(state, options);
       return state;
     }
     if (exited !== null) {
@@ -656,10 +738,12 @@ function processCommandLine(pid: number): string | null {
   }
 }
 
+const NOT_RUNNING = "AMC is not running in this folder.";
+
 export function stopStudioDaemon(workspace: string): { stopped: boolean; message: string } {
   const state = readStudioState(workspace);
   if (!state || !state.pid) {
-    return { stopped: false, message: "Studio is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   // state.json is unsigned and outlives a crashed Studio, so its pid can be invalid or reused by another program:
   // only a pid whose command line carries the daemon entry (`amc up` spawns `cli.js _studio-daemon`) is signalled.
@@ -667,7 +751,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
     return { stopped: false, message: `Studio state names an invalid pid (${String(state.pid)}); nothing was signalled.` };
   }
   if (!processRunning(state.pid)) {
-    return { stopped: false, message: "Studio state exists but process is not running." };
+    return { stopped: false, message: NOT_RUNNING };
   }
   const commandLine = processCommandLine(state.pid);
   if (commandLine === null) {
@@ -683,7 +767,7 @@ export function stopStudioDaemon(workspace: string): { stopped: boolean; message
   try {
     process.kill(state.pid, "SIGTERM");
     clearStudioState(workspace);
-    return { stopped: true, message: `Sent SIGTERM to studio pid ${state.pid}` };
+    return { stopped: true, message: "AMC closes now. To open it again, type: amc up" };
   } catch (error) {
     return { stopped: false, message: String(error) };
   }

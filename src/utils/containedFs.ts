@@ -10,10 +10,11 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, renameSync, unlinkSync, writeSync,
   type Stats
 } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { isRecordName } from "./pathSafety.js";
 import { boundedRead } from "./boundedRead.js";
 import { noteCheckPassWrite, statIdentityInPass } from "./checkPass.js";
 
@@ -66,6 +67,12 @@ function checkedFile(path: string, stat: Stats): void {
   if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
   if (stat.nlink === 0) throw new ReplacedWhileRead(`${path} was replaced while it was read`);
   if (stat.nlink !== 1) throw new Error(`${path} has a link count of ${stat.nlink}; refusing a hard link`);
+}
+
+/** Validate just the final name after checking its directory chain. */
+export function assertRegularFileIfPresent(path: string): void {
+  const stat = lstatOrNull(path);
+  if (stat) checkedFile(path, stat);
 }
 
 const REPLACE_RETRIES = 3;
@@ -133,10 +140,11 @@ export function readContained(root: string, rel: string, maxBytes: number): Buff
 }
 
 /** Atomically replaces (or creates) the contained file through a fresh O_EXCL temporary in the same directory. */
-export function writeContained(root: string, rel: string, data: string | Buffer, mode: number): void {
+export function writeContained(root: string, rel: string, data: string | Buffer, mode: number, publication: "create" | "replace" = "replace"): void {
   noteCheckPassWrite();
   const { path, dir, parts } = resolveContained(root, rel, true);
   const temporary = join(dir!, `.${randomBytes(8).toString("hex")}.tmp`);
+  let renamed = false;
   const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
   try {
     try {
@@ -152,10 +160,11 @@ export function writeContained(root: string, rel: string, data: string | Buffer,
       closeSync(fd);
     }
     directoryChain(root, parts.slice(0, -1), false);
-    renameSync(temporary, path);
-  } catch (error) {
-    try { unlinkSync(temporary); } catch { /* already renamed or never created */ }
-    throw error;
+    // Immutable records become visible only after all bytes are durable. Never replace a concurrent publisher.
+    if (publication === "create") linkSync(temporary, path);
+    else { renameSync(temporary, path); renamed = true; }
+  } finally {
+    if (!renamed) try { unlinkSync(temporary); } catch { /* never mask a failed publication */ }
   }
 }
 
@@ -175,7 +184,15 @@ export function removeContained(root: string, rel: string): void {
   if (stat !== null) unlinkSync(path);
 }
 
-/** Makes sure a contained directory exists as a real directory; returns its path. */
+/** Check record directories that permit human-readable names, without relaxing the plain-file APIs. */
+export function recordDirectory(root: string, dir: string, create = false): string | null {
+  const rel = relative(root, dir);
+  const parts = rel.split(sep);
+  if (isAbsolute(rel) || !parts.every(isRecordName)) throw new Error("Invalid record directory");
+  return directoryChain(root, parts, create);
+}
+
+/** Makes sure a contained directory exists as a real directory. Returns its path. */
 export function ensureContainedDir(root: string, rel: string): string {
   return directoryChain(root, segmentsOf(rel), true)!;
 }

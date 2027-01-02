@@ -1,6 +1,6 @@
 /**
  * The Adapt card's residency hold line was only ever seen after the plan was active, where it still said "activating this
- * plan will hold ...". Before activation it says the plan will hold every new session; once a plan is active and no
+ * plan will hold ...". Before activation it now blocks opening the review. Once a plan is active and no
  * signed registry matches it (Studio's residencyHeld), it says the hold is on now. Both name the commands that end it.
  */
 import { describe, expect, test } from "vitest";
@@ -10,9 +10,10 @@ const COMMANDS = ["amc residency profile --out .amc/residency/profile.yaml", "am
 const card = (project: Record<string, unknown>) => registryHoldHtml({ project, readiness: { items: [] } });
 
 describe("the Adapt card's residency hold line", () => {
-  test("before activation: activating this plan will hold every new session", () => {
+  test("before activation: the missing registry pauses the plan review", () => {
     const html = card({ destinationRegistry: "missing", residencyHeld: null });
-    expect(html).toContain("activating this plan will hold every new session in it, for every agent");
+    expect(html).toContain("Set up evidence storage before opening the plan review");
+    expect(html).not.toContain("activating this plan will hold");
     expect(html).not.toContain("is holding");
     for (const command of COMMANDS) expect(html).toContain(command);
   });

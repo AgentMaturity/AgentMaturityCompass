@@ -44,7 +44,7 @@ export function normalizeAgentId(input: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-+|(?<!-)-+$/g, "");
   if (!cleaned) {
     throw new Error("agentId cannot be empty");
   }
@@ -60,9 +60,14 @@ export function getCurrentAgent(workspace: string): string | null {
   return raw.length > 0 ? raw : null;
 }
 
-export function setCurrentAgent(workspace: string, agentId: string): void {
+/**
+ * Selects this folder's agent. Setup selects "default" by itself, so that name alone is nobody's choice. When a person chose
+ * it (`amc agent use default`), the file says "DEFAULT": every reader, older versions too, lower-cases the name.
+ */
+export function setCurrentAgent(workspace: string, agentId: string, chosenByPerson = false): void {
+  const id = normalizeAgentId(agentId);
   ensureDir(fleetRoot(workspace));
-  writeFileAtomic(currentAgentPath(workspace), `${normalizeAgentId(agentId)}\n`, 0o644);
+  writeFileAtomic(currentAgentPath(workspace), `${chosenByPerson && id === "default" ? "DEFAULT" : id}\n`, 0o644);
 }
 
 export function resolveAgentId(workspace: string, explicitAgentId?: string): string {

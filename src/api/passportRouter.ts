@@ -4,8 +4,10 @@ import { apiError, apiRequestError, apiSuccess, bodyJsonSchema, isRequestBodyErr
 import { requestTrustOverride } from "../trust/requestTrust.js";
 import { sha256Hex } from "../utils/hash.js";
 import { secretEquals } from "../utils/secretEquals.js";
+import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import {
   passportPublicForApi,
+  passportReadinessGate,
   passportRegistryForApi,
   passportRevokeForApi,
   passportVerifyPublicForApi
@@ -61,6 +63,26 @@ export async function handlePassportRoute(
       pageSize: Number.isFinite(pageSizeRaw) ? pageSizeRaw : 20,
       baseUrl: inferBaseUrl(req)
     }));
+    return true;
+  }
+
+  // GET /api/v1/passports/file — the newest passport of an agent as the signed file for somebody else. Only an owner at this computer hands it out (isOwnerPath).
+  if (pathname === "/api/v1/passports/file" && method === "GET") {
+    // As every way under /passport/ (studioServer.ts).
+    if (!passportReadinessGate(workspace).ok) {
+      apiError(res, 503, "The rules for passports in this folder do not pass their check, so AMC hands out no passport. Somebody may have changed them without a signature.");
+      return true;
+    }
+    const agentId = new URL(req.url ?? pathname, "http://localhost").searchParams.get("agentId") ?? "default";
+    const [{ passportFile }, { appendOpsAuditEvent }] = await Promise.all([import("../surfaces/read/passport.js"), import("../ops/audit.js")]);
+    const file = passportFile(workspace, agentId);
+    if (file === null) {
+      apiError(res, 404, "This agent has no passport that checks out now. Make a new one.");
+      return true;
+    }
+    appendOpsAuditEvent({ workspace, auditType: "PASSPORT_EXPORTED", severity: "LOW", agentId, payload: { sha256: sha256Hex(file) } });
+    res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${agentId.replace(/[^A-Za-z0-9._-]/g, "-")}.amcpass"`,
+      "cache-control": "no-store", "x-content-type-options": "nosniff" }).end(file);
     return true;
   }
 
@@ -148,7 +170,7 @@ export async function handlePassportRoute(
       }
       const { issueTrustToken } = await import("../passport/trustInterchange.js");
       const token = issueTrustToken(
-        body.workspaceId ?? workspace,
+        body.workspaceId ?? workspaceIdFromDirectory(workspace),
         body.publicKeyHash ?? "",
         body.agentId,
         body.claims as Parameters<typeof issueTrustToken>[3],

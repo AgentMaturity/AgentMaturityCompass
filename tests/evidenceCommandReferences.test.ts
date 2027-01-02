@@ -36,7 +36,7 @@ describe("evidence command references", () => {
   test("code surfaces do not advertise the missing evidence ingest subcommand", () => {
     const cli = readProjectFile("src/cli.ts");
     const repl = readProjectFile("src/repl/replParser.ts");
-    const dashboard = readProjectFile("src/dashboard/templates/app.js");
+    const dashboard = readProjectFile("src/dashboard/archive/templates/app.js");
 
     expect(cli).not.toContain("amc evidence ingest");
     expect(cli).not.toContain("amc ingest import --source");

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -7,13 +7,13 @@ import { afterEach, describe, expect, test } from "vitest";
 const roots: string[] = [];
 
 function workspace(): string {
-  const dir = mkdtempSync(join(tmpdir(), "amc-up-demo-"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-demo-"))); // macOS keeps this folder behind a link
   roots.push(dir);
   return dir;
 }
 
 function runCli(cwd: string, args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", AMC_BIND: "127.0.0.1", AMC_STUDIO_PORT: "41827" };
   delete env.AMC_VAULT_PASSPHRASE;
   delete env.AMC_VAULT_PASSPHRASE_FILE;
   return spawnSync(process.execPath, [resolve(process.cwd(), "dist/cli.js"), ...args], {
@@ -43,13 +43,13 @@ describe("amc up local demo mode", () => {
 
     const plan = runCli(dir, ["up", "--demo", "--dry-run"]);
     expect(plan.status, `${plan.stdout}\n${plan.stderr}`).toBe(0);
-    expect(plan.stdout).toContain("AMC Studio local demo mode");
-    expect(plan.stdout).toContain("No vault passphrase required");
-    expect(plan.stdout).toContain("amc up --demo");
-    expect(plan.stdout).toContain("Auto-open: Compass Console after startup");
-    expect(plan.stdout).toContain("API examples: Compass Console home > API Quickstart");
-    expect(plan.stdout).toContain("Disable auto-open: amc up --demo --no-open");
-    expect(plan.stdout).toContain("not verifier-ready");
+    expect(plan.stdout.trim().split(/\r?\n/)).toEqual([
+      "This would start an example with made-up data.",
+      "Folder  " + dir,
+      "Planned link  http://127.0.0.1:41827/w/demo/console/",
+      "To stop it, run amc down in this folder."
+    ]);
+    expect(existsSync(join(dir, ".amc", "studio-demo-host"))).toBe(false);
     expect(plan.stderr).toBe("");
   });
 
@@ -61,8 +61,11 @@ describe("amc up local demo mode", () => {
     expect(cli).toContain("--host-dir");
     expect(cli).toContain("--default-workspace-id");
     expect(cli).toContain("--allow-local-demo-workspace");
-    expect(cli).toContain("demo data is local and mutable");
-    expect(cli).toContain("no-login session is restricted to loopback");
+    const router = readFileSync(resolve(process.cwd(), "src/workspaces/workspaceRouter.ts"), "utf8");
+    expect(router).toContain("options.allowLocalDemoWorkspace === true && !isLoopbackHost(options.host)");
+    expect(cli).toContain("allowLocalDemoWorkspace: true");
+    expect(supervisor).toContain("assertDemoListener");
+    expect(cli).toContain("!preview && opts.open !== false");
     expect(cli).toContain("openExternalUrl(consoleUrl)");
     expect(supervisor).toContain("startStudioDaemon(workspace: string, options");
     expect(supervisor).toContain("hostDir");
@@ -70,12 +73,12 @@ describe("amc up local demo mode", () => {
     expect(supervisor).toContain("writeStudioState(params.workspace, state)");
   });
 
-  test("Console home includes copy-paste API quickstart examples for demo users", () => {
+  test("the legacy Console retains its copy-paste API quickstart examples", () => {
     const home = readFileSync(resolve(process.cwd(), "src/console/pages/home.html"), "utf8");
     const app = readFileSync(resolve(process.cwd(), "src/console/assets/app.js"), "utf8");
     const styles = readFileSync(resolve(process.cwd(), "src/console/assets/styles.css"), "utf8");
 
-    expect(home).toContain("Compass Console");
+    expect(home).toContain("./assets/home.js");
     expect(app).toContain("API Quickstart");
     expect(app).toContain("GET /status");
     expect(app).toContain("GET /api/v1/score/latest");
@@ -94,7 +97,7 @@ describe("amc up local demo mode", () => {
     const audit = readFileSync(resolve(process.cwd(), "docs/archive/UX_AUDIT_REPORT.md"), "utf8");
 
     expect(audit).toContain("R4 — amc up --demo starts no-vault exploratory Studio");
-    expect(audit).toContain("`amc up --demo --dry-run` previews the ports and no-vault boundary");
+    expect(audit).toContain("`amc up --demo --dry-run` shows the folder and planned link");
     expect(audit).toContain("R15 — up demo opens the Compass Console by default");
     expect(audit).toContain("R33 — demo Console includes API quickstart examples");
     expect(audit).toContain("| 8 | Carlos | API Dev | ⭐⭐ 2/5 | ⭐⭐⭐⭐⭐ 5/5 | +3 | Demo Studio opens the Console with copy-paste API examples, auth headers, endpoint URLs, and response shapes |");
@@ -108,7 +111,7 @@ describe("the Studio daemon start wait (P0-62)", () => {
   // A stand-in for `dist/cli.js _studio-daemon`: startStudioDaemon spawns process.argv[1].
   function fakeDaemon(dir: string, body: string): string {
     const file = join(dir, "fake-daemon.mjs");
-    writeFileSync(file, `import { mkdirSync, writeFileSync } from "node:fs"; import { join } from "node:path";
+    writeFileSync(file, `import { existsSync, mkdirSync, writeFileSync } from "node:fs"; import { join } from "node:path";
 const ws = process.argv[process.argv.indexOf("--workspace") + 1];
 const ready = () => { mkdirSync(join(ws, ".amc", "studio"), { recursive: true });
   writeFileSync(join(ws, ".amc", "studio", "state.json"), JSON.stringify({ pid: process.pid })); setInterval(() => {}, 1000); };
@@ -144,6 +147,21 @@ ${body}\n`);
     const dir = workspace();
     const failure = start(fakeDaemon(dir, `console.error("Port 3210 is already in use. Stop the other process or change the port."); process.exit(1);`), dir);
     await expect(failure).rejects.toThrow(/change the port\. See .*studio\.log/);
+  });
+
+  test.skipIf(process.platform === "win32")("the log stays in the workspace, and the files of another folder stay as they are", async () => {
+    for (const linked of ["", "logs", "logs/studio.log"]) {
+      const dir = workspace(), other = workspace(), old = join(other, "old.txt");
+      writeFileSync(old, "mine");
+      utimesSync(old, 1, 1);
+      const link = join(dir, ".amc", "studio", linked);
+      mkdirSync(join(link, ".."), { recursive: true });
+      if (!linked) mkdirSync(join(other, "logs"));
+      symlinkSync(linked.endsWith(".log") ? old : other, link);
+      await expect(start(fakeDaemon(dir, "console.error('words'); process.exit(1);"), dir), linked).rejects.toThrow(/symlink|symbolic link/);
+      expect(readFileSync(old, "utf8"), linked).toBe("mine");
+      expect(existsSync(join(other, "studio.log")), linked).toBe(false);
+    }
   });
 
   test("keeps waiting for a live daemon that is slow to write its state, as under host load", async () => {

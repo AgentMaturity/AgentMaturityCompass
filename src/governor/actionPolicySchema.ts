@@ -55,9 +55,14 @@ export const actionPolicyRuleSchema = z.object({
    * execution ticket, a work order or `allowExecute: false`.
    */
   executeOnApproval: z.boolean().optional(),
+  /** An additional per-call approval, including reads. Never substitutes for ordinary evidence. */
+  sensitive: z.boolean().optional(),
   /** HL-05: why the rule exists, where it came from, when it can go and when to review it. Notes only; no allow or deny decision reads them. */
   ...controlNoteFields
-}).superRefine((rule, context) => {
+}).strict().superRefine((rule, context) => {
+  if (rule.sensitive && rule.executeOnApproval) {
+    context.addIssue({ code: "custom", path: ["sensitive"], message: "Sensitive classes cannot waive evidence with executeOnApproval" });
+  }
   if (!rule.evidenceLogic) return;
   try {
     validatePolicyEvidenceLogicForRule(rule.evidenceLogic, rule);
@@ -79,6 +84,8 @@ export const actionPolicySchema = z.object({
     high: riskTierDefaultSchema,
     critical: riskTierDefaultSchema
   }),
+  /** Maximum permission for paired, tool-free Studio drafts. Never grants execution or deployment. */
+  parallelDrafts: z.enum(["deny", "separate", "review-merge"]).optional(),
   actions: z.array(actionPolicyRuleSchema)
 });
 

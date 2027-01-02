@@ -13,10 +13,10 @@
  */
 import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import Database from "better-sqlite3";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import { readHighWater, workspaceScope } from "../keys/highWater.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { openEvidenceReader } from "../ledger/ledgerConnection.js";
 import { containedExists, ensureContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -41,7 +41,7 @@ const ownScope = (workspace: string) => workspaceScope(nativeWorkspacePath(works
 /** The store's identity: the hash of its first evidence-ledger row, or null for an empty or missing ledger. */
 function storeKey(workspace: string): string | null {
   if (!containedExists(workspace, SQLITE_PATH)) return null;
-  const db = new Database(join(workspace, SQLITE_PATH), { readonly: true, fileMustExist: true, timeout: 100 });
+  const db = openEvidenceReader(workspace, 100);
   try {
     const first = db.prepare("SELECT event_hash FROM evidence_events ORDER BY rowid LIMIT 1").pluck().get() as string | undefined;
     return first === undefined ? null : sha256Hex(`amc.ledger-head-store/v1\0${first}`);
@@ -84,8 +84,8 @@ export function indexAnchoredPath(workspace: string): boolean {
  * still the live original is judged by the caller (ledgerHeadAnchor.ts `anchoredElsewhere`), which verifies it.
  * Throws when unreadable.
  */
-export function otherAnchoredPaths(workspace: string): Array<{ path: string; scope: string; identity: string; leadsHere: boolean; hasStore: boolean }> {
-  const key = storeKey(workspace);
+export function otherAnchoredPaths(workspace: string, store = workspace): Array<{ path: string; scope: string; identity: string; leadsHere: boolean; hasStore: boolean }> {
+  const key = storeKey(store);
   if (key === null) return [];
   const me = nativeWorkspacePath(workspace);
   return (readIndex()[key] ?? []).flatMap(path => {
@@ -101,8 +101,8 @@ export function otherAnchoredPaths(workspace: string): Array<{ path: string; sco
 const splitsOf = (key: string, path: string) => `split:${key}:${path}`;
 
 /** The paths this path was split off from by a person's accept-head (a copy made its own store). Throws when unreadable. */
-export function splitFrom(workspace: string): string[] {
-  const key = storeKey(workspace);
+export function splitFrom(workspace: string, store = workspace): string[] {
+  const key = storeKey(store);
   return key === null ? [] : readIndex()[splitsOf(key, nativeWorkspacePath(workspace))] ?? [];
 }
 

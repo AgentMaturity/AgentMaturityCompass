@@ -1,16 +1,17 @@
 import { join } from "node:path";
 import { listAgents } from "./registry.js";
-import { openLedger } from "../ledger/ledger.js";
+import { fleetActivity } from "./liveActivity.js";
 import { parseWindowToMs } from "../utils/time.js";
-import { parseEvidenceEvent } from "../diagnostic/gates.js";
+import type { ParsedEvidenceEvent } from "../diagnostic/gates.js";
 import { runDiagnostic } from "../diagnostic/runner.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import type { DiagnosticReport } from "../types.js";
 import { envelopeForAggregate, envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { sealedRunReportVerifies } from "../diagnostic/reportSeal.js";
+import { integrityText } from "../diagnostic/evidenceReadiness.js";
 
-function countModels(events: Array<ReturnType<typeof parseEvidenceEvent>>): Array<{ provider: string; model: string; count: number }> {
+function countModels(events: ParsedEvidenceEvent[]): Array<{ provider: string; model: string; count: number }> {
   const map = new Map<string, number>();
   for (const event of events) {
     if (event.event_type !== "llm_request" && event.event_type !== "llm_response") {
@@ -46,7 +47,7 @@ function renderFleetMarkdown(params: {
         .slice(0, 5)
         .map((row) => `${row.questionId}:${row.gap}`)
         .join(", ");
-      return `| ${report.agentId} | ${overall.toFixed(2)} | ${report.integrityIndex.toFixed(3)} (${report.trustLabel}) | ${topGaps || "-"} | ${params.claims.get(report.agentId)?.claimKind ?? "-"} |`;
+      return `| ${report.agentId} | ${overall.toFixed(2)} | ${integrityText(report)} (${report.trustLabel}) | ${topGaps || "-"} | ${params.claims.get(report.agentId)?.claimKind ?? "-"} |`;
     })
     .join("\n");
 
@@ -128,11 +129,9 @@ export async function generateFleetReport(params: {
     )
   );
 
-  const ledger = openLedger(params.workspace);
   const now = Date.now();
   const start = now - parseWindowToMs(params.window);
-  const events = ledger.getEventsBetween(start, now).map(parseEvidenceEvent);
-  ledger.close();
+  const events = fleetActivity(params.workspace, start, now);
 
   const modelUsageByAgent = new Map<string, Array<{ provider: string; model: string; count: number }>>();
   const evidenceGaps: string[] = [];

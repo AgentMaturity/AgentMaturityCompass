@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const CURRENT_COMMAND_COUNT_FILES = [
-  "README.md",
+  "docs/COMMANDS_BY_JOB.md",
   "docs/API_REFERENCE.md",
   "docs/PRICING.md",
   "docs/PRICING_FAQ.md",

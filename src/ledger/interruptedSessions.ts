@@ -124,6 +124,13 @@ export function sealableInterruptedSessions(ledger: Ledger, chainErrors: readonl
   return sessions;
 }
 
+/** The sessions that a writer left open: no chat starts in the folder before `amc verify --repair --apply` closed them. */
+export function neverClosedSessions(ledger: Ledger, now: number): InterruptedSession[] {
+  const open = ledger.db.prepare(`SELECT session_id FROM sessions s WHERE ended_ts IS NULL AND session_final_event_hash IS NULL AND session_seal_sig IS NULL
+    AND NOT EXISTS (SELECT 1 FROM evidence_events e WHERE e.session_id = s.session_id AND e.event_type = 'session/open')`).pluck().all() as string[];
+  return open.flatMap(id => sealableInterruptedSessions(ledger, [`Session ${id} missing seal`], now) ?? []);
+}
+
 /** -05: seals the planned sessions in one transaction, all or none; each is re-checked by sealInterruptedSession. */
 export function sealInterruptedSessions(ledger: Ledger, input: { ids: readonly string[]; recoveredBy: string; now: number }): string[] {
   const witnessed = witnessedGatewaySeals(ledger);

@@ -15,7 +15,14 @@
  *    call recorded by a failed request is never history, retried or not: it never ran, so it has no result.
  *  - HP-53: a thinking block from an `anthropic-messages` request is history only within the current turn, and goes
  *    back with its recorded signature (or redacted data); thinking from earlier turns is omitted.
+ *  - Thinking that a copy took along (a signed row with `copiedThought` names it) belongs to an earlier turn. It goes back
+ *    only to the provider whose model produced it, in a format that takes the whole text back (DeepSeek with tools, Ollama).
+ *    Copies made before this mark existed carry none, and are read as before.
+ * Under both rules: thinking recorded by an `openai-chat` request (any server that speaks that language) is never history,
+ * and thinking recorded by a `deepseek-chat` request is no history for a DeepSeek request without tools. AMC refused such
+ * a request before, so no recorded one changes (`leftOutThoughts` in src/llm/request/historyRuleTwo.ts).
  */
+import { rowMetadata } from "../ledger/encryption/sameRow.js";
 import type { EvidenceEvent } from "../types.js";
 import { OVERFLOW_DECISION_AUDIT } from "./overflowRetryRule.js";
 import { liveTextCommitProblems } from "./liveTextCommitRule.js";
@@ -25,7 +32,7 @@ const CURRENT_HISTORY_RULE: HistoryRule = 2;
 
 type Meta = Record<string, unknown>;
 function metaOf(row: EvidenceEvent): Meta {
-  try { return JSON.parse(row.meta_json) as Meta; } catch { return {}; }
+  try { return rowMetadata(row) as Meta; } catch { return {}; }
 }
 
 /** The rule one header's meta records: absent is rule 1. */

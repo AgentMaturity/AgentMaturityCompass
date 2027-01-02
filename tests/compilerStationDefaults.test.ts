@@ -1,3 +1,4 @@
+import { CATALOG_AS_OF } from "./catalog/assessmentDate.js";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -17,7 +18,7 @@ import { ACTION_CLASSES } from "../src/governor/actionCatalog.js";
  * plan approval-gates it instead (the ADR's departure). The last block keeps the blueprint module and command out.
  */
 const catalog = loadCatalog();
-const AS_OF = "2026-10-12T00:00:00Z";
+const AS_OF = CATALOG_AS_OF;
 const base = JSON.parse(readFileSync("tests/fixtures/catalog/compiler/finance-ops-us.profile.json", "utf8")) as Record<string, any>;
 
 function stationProfile(station: string, extra: Record<string, unknown> = {}): Record<string, unknown> {

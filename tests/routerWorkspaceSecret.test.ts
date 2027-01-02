@@ -10,21 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-const seen = vi.hoisted(() => ({ apis: [] as Array<{ port: number; routerSecret?: string }> }));
-vi.mock("../src/studio/studioServer.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/studio/studioServer.js")>();
-  return {
-    ...actual,
-    startStudioApiServer: async (options: Parameters<typeof actual.startStudioApiServer>[0]) => {
-      const api = await actual.startStudioApiServer(options);
-      seen.apis.push({ port: api.port, routerSecret: (options as { routerSecret?: string }).routerSecret });
-      return api;
-    }
-  };
-});
-
 import { ROUTER_SECRET_HEADER } from "../src/studio/routerSecret.js";
-import { startStudioApiServer } from "../src/studio/studioServer.js";
+import * as studio from "../src/studio/studioServer.js";
 import { createWorkspaceRecord, initHostDb } from "../src/workspaces/hostDb.js";
 import { hostWorkspaceDir } from "../src/workspaces/workspacePaths.js";
 import { startWorkspaceRouter } from "../src/workspaces/workspaceRouter.js";
@@ -35,7 +22,7 @@ const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
   while (closers.length > 0) await closers.pop()!();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
-  seen.apis.length = 0;
+  vi.restoreAllMocks();
 });
 
 function get(port: number, path: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
@@ -57,14 +44,17 @@ describe("workspace APIs behind the host router", () => {
     initHostDb(hostDir);
     createWorkspaceRecord({ hostDir, workspaceId: "demo", name: "Demo Workspace" });
     initWorkspace({ workspacePath: hostWorkspaceDir(hostDir, "demo"), trustBoundaryMode: "isolated" });
+    const starts = vi.spyOn(studio, "startStudioApiServer");
     const router = await startWorkspaceRouter({ hostDir, host: "127.0.0.1", port: 0, defaultWorkspaceId: "demo", allowLocalDemoWorkspace: true });
     closers.push(() => router.close());
 
     // Through the router: the workspace API starts, and the router's proxied request carries the secret.
-    const proxied = await get(router.port, "/w/demo/console/", { host: `localhost:${router.port}`, [ROUTER_SECRET_HEADER]: "a client guess" });
+    const proxied = await get(router.port, "/w/demo/auth/me", { host: `localhost:${router.port}`, [ROUTER_SECRET_HEADER]: "a client guess" });
     expect(proxied.status).toBe(200);
-    expect(seen.apis).toHaveLength(1);
-    const { port, routerSecret } = seen.apis[0]!;
+    expect(JSON.parse(proxied.body)).toMatchObject({ userId: "local-demo", username: "demo", roles: ["VIEWER"] });
+    expect(starts).toHaveBeenCalledTimes(1);
+    const { routerSecret } = starts.mock.calls[0]![0];
+    const { port } = await starts.mock.results[0]!.value;
     expect(routerSecret).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     // Directly: the rebinding page (its own Host, and X-Forwarded-For to pose as the router's hop), and a plain local client.
@@ -80,7 +70,7 @@ describe("workspace APIs behind the host router", () => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-router-secret-single-"));
     roots.push(workspace);
     initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated" });
-    const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-single" });
+    const api = await studio.startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-single" });
     closers.push(() => api.close());
     expect((await get(api.port, "/healthz", { host: `127.0.0.1:${api.port}` })).status).toBe(200);
   }, 60_000);

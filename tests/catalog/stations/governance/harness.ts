@@ -1,4 +1,5 @@
 /** Draft fixtures exercise the real compiler/evaluator without substituting local oracle outcomes for evidence. */
+import { CATALOG_AS_OF } from "../../assessmentDate.js";
 import { readFileSync } from "node:fs";
 import { compilePlan, parseDeploymentProfile } from "../../../../src/catalog/compiler/compile.js";
 import type { CompiledPlan, DeploymentProfile } from "../../../../src/catalog/compiler/types.js";
@@ -24,7 +25,7 @@ export function governanceHarness() {
   const catalog = loadCatalog();
   const plans = PROFILE_NAMES.map((name): GovernancePlan => {
     const profile = parseDeploymentProfile(JSON.parse(readFileSync(`docs/catalog/governance/profile.${name}.json`, "utf8")));
-    return { profile, plan: compilePlan({ profile, catalog, asOf: "2026-10-18T00:00:00.000Z" }) };
+    return { profile, plan: compilePlan({ profile, catalog, asOf: CATALOG_AS_OF }) };
   });
   const controls = GOVERNANCE_IDS.map((id) => {
     const control = catalog.controls.get(id);

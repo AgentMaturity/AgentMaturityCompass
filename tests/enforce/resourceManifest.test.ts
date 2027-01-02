@@ -19,8 +19,11 @@ import {
   verifyEnforceResourceManifest,
   writeEnforceResourceManifest
 } from "../../src/enforce/resourceManifest.js";
+import { getAgentPaths } from "../../src/fleet/paths.js";
+import { buildAgentConfig, saveAgentConfig } from "../../src/fleet/registry.js";
 import { writeTypedMultiAgentGraph } from "../../src/fleet/typedGraph.js";
 import { verifyArtifactFileSignature } from "../../src/lifecycle/artifactSignature.js";
+import { initWorkspace } from "../../src/workspace.js";
 
 function withWorkspace(fn: (workspace: string) => void): void {
   const workspace = mkdtempSync(join(tmpdir(), "amc-enforce-resource-"));
@@ -189,6 +192,35 @@ describe("enforce resource manifest", () => {
     });
   });
 
+  test("reviews a signature that verifies for its changed file and refuses any other", () => {
+    withWorkspace((workspace) => {
+      const before = process.env.AMC_VAULT_PASSPHRASE;
+      process.env.AMC_VAULT_PASSPHRASE = "resource-manifest-signature-pass";
+      try {
+        initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
+        const agent = buildAgentConfig({ agentId: "default", agentName: "One name", role: "assistant", domain: "general", primaryTasks: ["support"], stakeholders: ["owner"],
+          riskTier: "low", templateId: "custom", baseUrl: "http://127.0.0.1:9", routePrefix: "/custom", auth: { type: "none" } });
+        saveAgentConfig(workspace, agent);
+        writeEnforceResourceManifest({ workspace, agentId: "default" });
+        const decision = () => evaluateEnforceResourceLifecycle({ workspace, agentId: "default" }).decision;
+        expect(decision()).toBe("accept");
+        const { agentConfig } = getAgentPaths(workspace, "default");
+        writeFileSync(agentConfig, readFileSync(agentConfig, "utf8").replace("One name", "Edited name"));
+        expect(decision()).toBe("block");
+        saveAgentConfig(workspace, { ...agent, agentName: "Another name" });
+        expect(decision()).toBe("review");
+        const { agentConfigSig } = getAgentPaths(workspace, "default"), signed = readFileSync(agentConfigSig, "utf8");
+        writeFileSync(agentConfigSig, signed.replace(/"signature":\s*"[^"]+"/, '"signature": "AAAA"'));
+        expect(decision()).toBe("block");
+        rmSync(agentConfigSig);
+        expect(decision()).toBe("block");
+      } finally {
+        if (before === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
+        else process.env.AMC_VAULT_PASSPHRASE = before;
+      }
+    });
+  });
+
   test("exposes the AMC-native resource lifecycle contract", () => {
     const contract = enforceResourceLifecycleContract();
     expect(contract.surface).toBe("Enforce");
@@ -266,5 +298,32 @@ describe("enforce resource manifest", () => {
       writeTypedMultiAgentGraph({ workspace, graph: graph("agent-b", "b2") });
       expect(projectEnforceResourceLifecycleStatus({ workspace, agentId: "agent-b" }).state).not.toBe("ACTIVE");
     });
+  });
+});
+
+test("a changed gate policy needs review and a valid signature", async () => {
+  const { defaultGatePolicy, writeSignedGatePolicy } = await import("../../src/ci/gate.js");
+  withWorkspace(workspace => {
+    const before = process.env.AMC_VAULT_PASSPHRASE;
+    process.env.AMC_VAULT_PASSPHRASE = "gate-policy-fixture";
+    try {
+      const agentId = "default";
+      initWorkspace({ workspacePath: workspace, agentId, trustBoundaryMode: "isolated" });
+      const { gatePolicy: policyPath, gatePolicySig } = getAgentPaths(workspace, agentId);
+      const write = (minOverall: number) => writeSignedGatePolicy({ workspace, policyPath, policy: { ...defaultGatePolicy(), minOverall } });
+      const decision = () => evaluateEnforceResourceLifecycle({ workspace, agentId }).decision;
+      write(3);
+      writeEnforceResourceManifest({ workspace, agentId });
+      expect(decision()).toBe("accept");
+      write(4);
+      expect(decision()).toBe("review");
+      writeFileSync(gatePolicySig, "{}");
+      expect(decision()).toBe("block");
+      rmSync(gatePolicySig);
+      expect(decision()).toBe("block");
+    } finally {
+      if (before === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
+      else process.env.AMC_VAULT_PASSPHRASE = before;
+    }
   });
 });

@@ -4,8 +4,10 @@ Get AMC scoring integrated into your pytest workflow in 5 minutes.
 
 ## 1. Install
 
+Install the plugin from this repository. AMC has not published it on PyPI. Replace `<reviewed-commit-sha>` with a commit you reviewed. The second line installs the last published release of AMC, 1.1.1:
+
 ```bash
-pip install pytest-amc
+pip install "pytest-amc @ git+https://github.com/AgentMaturity/AgentMaturityCompass.git@<reviewed-commit-sha>#subdirectory=integrations/pytest-amc"
 curl -fsSL https://agentmaturity.co/install.sh | sh
 ```
 
@@ -28,7 +30,7 @@ pytest --amc-score
 ## 4. Add Threshold Gate
 
 ```bash
-pytest --amc-score --amc-min-level 3 --amc-fail-below
+pytest --amc-score --amc-min-level 3
 ```
 
 ## 5. Add to CI
@@ -38,37 +40,27 @@ pytest --amc-score --amc-min-level 3 --amc-fail-below
 ```yaml
 - name: Install dependencies
   run: |
-    pip install pytest pytest-amc
+    pip install pytest "pytest-amc @ git+https://github.com/AgentMaturity/AgentMaturityCompass.git@<reviewed-commit-sha>#subdirectory=integrations/pytest-amc"
     curl -fsSL https://agentmaturity.co/install.sh | sh
 
 - name: Run tests with AMC gate
-  run: pytest --amc-score --amc-min-level 3 --amc-fail-below
+  env:
+    AMC_VAULT_PASSPHRASE: ${{ secrets.AMC_VAULT_PASSPHRASE }}
+  run: pytest --amc-score --amc-min-level 3
 ```
 
 ## Example Output
 
 ```
-============================= test session starts ==============================
 collected 42 items
 
-tests/test_agent.py ........................................          [100%]
+tests/test_agent.py ..........................................           [100%]
+AMC gate FAILED: AMC: lowest layer level L2 is below the required L3
 
-============================================================
-🧭 AMC Score: 3.45 (L3)
-============================================================
-
-Dimension Scores:
-  • governance: 3.20 (L3)
-  • security: 3.80 (L3)
-  • reliability: 3.40 (L3)
-  • observability: 3.30 (L3)
-  • evaluation: 3.50 (L3)
-
-✅ AMC score L3 meets minimum L3
-============================================================
-
-============================== 42 passed in 2.34s ===============================
+============================== 42 passed in 2.34s ==============================
 ```
+
+The tests passed, but pytest ends with exit code 1. When the gate passes, the line reads `AMC: lowest layer level L3 meets the required L3`.
 
 ## Configuration
 
@@ -76,7 +68,7 @@ Add to **pytest.ini** or **pyproject.toml**:
 
 ```ini
 [tool.pytest.ini_options]
-addopts = "--amc-score --amc-min-level 3 --amc-fail-below"
+addopts = "--amc-score --amc-min-level 3"
 ```
 
 ## Troubleshooting

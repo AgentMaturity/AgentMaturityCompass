@@ -1,12 +1,15 @@
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createHmac } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initUsersConfig } from "../src/auth/authApi.js";
 import { initIntegrationsConfig } from "../src/integrations/integrationStore.js";
 import { openLedger } from "../src/ledger/ledger.js";
+import { renderOutcomeReportMarkdown, runOutcomeReport } from "../src/outcomes/outcomeReport.js";
 import { outcomesAttestCli, outcomesInitCli } from "../src/outcomes/outcomeCli.js";
 import { outcomeContractSchema } from "../src/outcomes/outcomeContractSchema.js";
 import { computeMetric, outcomeTrustTier } from "../src/outcomes/outcomeScoring.js";
@@ -59,9 +62,16 @@ async function post(url: string, body: string, headers: Record<string, string>):
 describe("outcome ingestion trust tier", () => {
   test("amc outcomes attest records a self-attested SELF_REPORTED signal", () => {
     const dir = workspace();
+    pinWorkspaceMonitor(dir);
     outcomesInitCli({ workspace: dir });
     const out = outcomesAttestCli({ workspace: dir, metricId: "functional.task_success_rate", value: "0.9", reason: "weekly review" });
     expect(out.trustTier).toBe("SELF_REPORTED");
+    const { report } = runOutcomeReport({ workspace: dir, window: "7d" });
+    expect(report.reportedInputs).toContainEqual({ eventId: out.outcomeEventId, metricId: "functional.task_success_rate",
+      source: "manual", trust: "SELF_REPORTED" });
+    expect(report.observedWork).toMatchObject({ status: "none", verdicts: [], actions: [] });
+    expect(renderOutcomeReportMarkdown(report)).toContain("Self-reported");
+    expect(renderOutcomeReportMarkdown(report)).toContain(out.outcomeEventId);
     const row = outcomeRows(dir).find((candidate) => candidate.metric_id === "functional.task_success_rate");
     expect(row?.trust_tier).toBe("SELF_REPORTED");
     expect(row?.meta.attestation).toMatchObject({ kind: "self_attested" });
@@ -107,6 +117,38 @@ describe("outcome ingestion trust tier", () => {
     console.log("P0-18", JSON.stringify({ scoring: "outcome metric with fixed signal", outcome }));
   });
 
+  test("Studio refuses anonymous bodies before reading them and authenticates signed bytes before JSON parsing", async () => {
+    const dir = workspace();
+    initIntegrationsConfig(dir);
+    const token = "outcome-ingest-test";
+    const studio = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: await freePort(), token, maxRequestBytes: 128 });
+    const read = vi.spyOn(IncomingMessage.prototype, Symbol.asyncIterator);
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      for (const path of ["/feedback/ingest", "/outcomes/ingest"]) {
+        const url = studio.url + path;
+        const oversized = JSON.stringify({ marker: "x".repeat(256) });
+        const malformed = '{"marker":"unauthenticated"';
+        read.mockClear();
+        expect((await post(url, oversized, {})).status).toBe(401);
+        expect((await post(url, malformed, {})).status).toBe(401);
+        expect(read).not.toHaveBeenCalled();
+        expect((await post(url, oversized, { "x-amc-admin-token": token })).status).toBe(413);
+        expect(read).not.toHaveBeenCalled();
+        const chunked = await fetch(url, { method: "POST", headers: { "x-amc-signature": "0".repeat(64) },
+          body: new Blob([oversized]).stream(), duplex: "half" } as RequestInit);
+        expect(chunked.status).toBe(413);
+        await chunked.text();
+        expect((await post(url, malformed, { "x-amc-signature": "0".repeat(64) })).status).toBe(401);
+        expect(parse.mock.calls.some(([body]) => body === malformed || body === oversized)).toBe(false);
+      }
+    } finally {
+      read.mockRestore();
+      parse.mockRestore();
+      await studio.close();
+    }
+  }, 60_000);
+
   test("Studio operator and webhook ingestion return and store SELF_REPORTED", async () => {
     const dir = workspace();
     initIntegrationsConfig(dir);
@@ -145,7 +187,7 @@ describe("outcome ingestion trust tier", () => {
     const studio = await startStudioApiServer({ workspace: dir, host: "127.0.0.1", port: await freePort(), token: "truthguard-trust-token" });
     try {
       const login = await fetch(`${studio.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ username: "owner", password: "owner-test-pass" }) });
+        body: JSON.stringify({ username: "owner", password: "owner-test-pass", ...fixtureLogin(dir) }) });
       expect(login.status).toBe(200);
       const cookie = login.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
       const output = { v: 1, answer: "The build passed.", claims: [], unknowns: [], nextActions: [] };

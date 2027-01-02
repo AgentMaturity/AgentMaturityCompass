@@ -66,7 +66,8 @@ export function buildApprovalRow(
         actionClass: record.actionClass ?? null,
         question: record.question,
         // Present only when used, so rows from before HP-14 keep their bytes.
-        ...(record.argumentCoercions === undefined ? {} : { argumentCoercions: record.argumentCoercions })
+        ...(record.argumentCoercions === undefined ? {} : { argumentCoercions: record.argumentCoercions }),
+        ...(record.mayStand === true ? { mayStand: true } : {})
       }
     };
   }
@@ -151,6 +152,9 @@ export function readApprovalRequestMeta(metaJson: string): ApprovalRequestMeta |
     question
   };
 }
+
+/** The reason in the answer row of a step that ran on a yes for its whole chat. The signed decision behind it names that yes. */
+export const ON_CHAT_YES = "a yes for this chat covers this step";
 
 /** Read an `approval/answer` row back. Null for anything malformed — see above. */
 export function readApprovalAnswerMeta(metaJson: string): ApprovalAnswerMeta | null {

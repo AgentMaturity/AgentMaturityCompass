@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,10 +6,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
-import { initToolsConfig, loadToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { initToolsConfig, loadToolsConfig, loadVerifiedToolsConfigSnapshot } from "../src/toolhub/toolhubValidators.js";
 import { discoverNativeMcpCatalog, nativeMcpToolName } from "../src/mcp/nativeMcpClient.js";
+import { canonicalize } from "../src/utils/json.js";
 import { sha256Hex } from "../src/utils/hash.js";
-import type { AMCNativeClient } from "../src/sdk/nativeAgentClient.js";
+import type { AMCNativeClient, AMCNativeClientOptions } from "../src/sdk/nativeAgentClient.js";
 
 // WP21c: the built SDK starts the built `amc acp`, which reviews and mounts each
 // config. Each fixture server records the requests it actually received.
@@ -53,14 +54,14 @@ async function fixture() {
     { name: nativeMcpToolName("first", "lookup"), actionClass: "READ_ONLY" }, { name: nativeMcpToolName("second", "lookup"), actionClass: "WRITE_HIGH" }] } });
   const sdk = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
   const Client = sdk.AMCNativeClient;
-  const start = async () => {
-    const client = await Client.start({ workspace, provider: "stub", tools: "workspace", approveTools: "READ_ONLY",
+  const start = async (more: Partial<AMCNativeClientOptions> = {}, extra: NodeJS.ProcessEnv = {}) => {
+    const client = await Client.start({ workspace, provider: "stub", tools: "workspace", ...(more.approvalMode ? {} : { approveTools: "READ_ONLY" as const }), ...more,
       mcpConfig: paths, mcpConfigSha256: pins, credentialsMode: "operator-only", credentialsHome: home, timeoutMs: 30_000,
-      command: [process.execPath, cli], env: { HOME: home, AMC_VAULT_PASSPHRASE: pass, AMC_CONTROL_CHECKPOINT_DIR: controls } });
+      command: [process.execPath, cli], env: { HOME: home, AMC_VAULT_PASSPHRASE: pass, AMC_CONTROL_CHECKPOINT_DIR: controls, ...extra } });
     clients.push(client); return client;
   };
   const received = () => logs.map(log => readFileSync(log, "utf8").split("\n").filter(Boolean));
-  return { paths, pins, start, received, sdk, logs };
+  return { paths, pins, start, received, sdk, logs, workspace, home };
 }
 
 test("the SDK opens one session over several reviewed MCP servers, each actually mounted", async () => {
@@ -84,6 +85,20 @@ test("the SDK reads each mounted server's status without its config content or s
   for (const secret of ["readline", "wp21c-sdk-mcp", "command", "args", "envRefs", ...f.logs]) expect(wire).not.toContain(secret);
   await expect(client.mcpStatus("not-owned")).rejects.toBeInstanceOf(f.sdk.AMCNativeInputError);
 }, 60_000);
+
+// A chat of the page fixes its list of AMC's own tools. The servers that a person ticked for the chat stand beside it.
+test("a fixed list of tools hides a server, except one that a person chose for this chat", async () => {
+  const f = await fixture();
+  const fixed = { toolNames: ["tool_search"], expectedToolsDigest: loadVerifiedToolsConfigSnapshot(f.workspace).digestSha256!, approvalMode: "default" } as const;
+  const states = async (needs?: object) => {
+    const client = await f.start(fixed, needs === undefined ? {} : { AMC_NATIVE_MCP_NEEDS: JSON.stringify(needs) });
+    const status = await client.mcpStatus((await client.newSession()).sessionId);
+    return status.servers?.map(({ serverId, state }) => [serverId, state]);
+  };
+  expect(await states()).toEqual([["first", "unavailable"], ["second", "unavailable"]]);
+  expect(await states({ second: "may-fail" })).toEqual([["first", "unavailable"], ["second", "registered"]]);
+  expect(await states({ first: "must", second: "may-fail" })).toEqual([["first", "registered"], ["second", "registered"]]);
+}, 90_000);
 
 const unreviewed = (f: Awaited<ReturnType<typeof fixture>>) => {
   const config = JSON.parse(readFileSync(f.paths[1]!, "utf8")) as Record<string, unknown>;
@@ -120,4 +135,20 @@ test("the SDK reports an unresolved MCP credential at session/new as a coded ref
   expect(error).toBeInstanceOf(f.sdk.AMCNativeStartupRefusedError);
   expect(error).toMatchObject({ reason: "mcp-credential-unavailable", code: -32003, data: { reason: "mcp-credential-unavailable" } });
   for (const secret of ["AMC_ABSENT_MCP_FIXTURE_REFERENCE_9B32", "AMC_FIXTURE_SECRET", ...f.logs]) expect((error as Error).message).not.toContain(secret);
+}, 60_000);
+
+test.each([
+  ["mcp-off-everywhere", "first is off in all folders. Switch it on again first: amc mcp on user:first --everywhere"],
+  ["mcp-use-unreadable", "AMC cannot read which tool programs are on, so none starts by itself. See them: amc mcp list"]
+])("the SDK receives %s on initialize before starting either server", async (reason, message) => {
+  const f = await fixture();
+  mkdirSync(join(f.home, "mcp"), { mode: 0o700 });
+  linkSync(f.paths[0]!, join(f.home, "mcp/first.json"));
+  mkdirSync(join(f.home, "state/mcp-use"), { mode: 0o700, recursive: true });
+  const off = canonicalize({ type: "amc.mcp-use", version: 1, folders: {}, nowhere: ["user:first"] });
+  writeFileSync(join(f.home, "state/mcp-use/this-computer.json"), reason === "mcp-off-everywhere" ? off : "{", { mode: 0o600 });
+  const error = await f.start().then(() => undefined, (failure: unknown) => failure);
+  expect(error).toBeInstanceOf(f.sdk.AMCNativeStartupRefusedError);
+  expect(error).toMatchObject({ code: -32003, reason, message, data: { reason } });
+  expect(f.received()).toEqual([[], []]);
 }, 60_000);

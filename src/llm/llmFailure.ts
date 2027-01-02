@@ -273,12 +273,15 @@ const OVERFLOW_MESSAGES: readonly RegExp[] = Object.freeze([
   /^prompt is too long: \d+ tokens > \d+ maximum\b/i,
   /^the input token count \(\d+\) exceeds the maximum number of tokens allowed\b/i,
   /^prompt contains \d+ tokens\b.{0,80}\btoo large for model with \d+ maximum context length\b/i,
-  /^the input length exceeds the context length\b/i
+  /^the input length exceeds the context length\b/i,
+  // Ollama, llama.cpp's server, and LM Studio when the instruction alone is longer than what it loaded the model for.
+  /^(?:the )?request (?:\(\d+ tokens\) )?exceeds the available context size\b/i,
+  /^the number of tokens to keep from the initial prompt is greater than the context length\b/i
 ]);
 /** The excess is the requested output, which compaction cannot shrink: not a recoverable overflow. */
 const OUTPUT_EXCESS = /\b(?:max_tokens|max_completion_tokens|max_output_tokens|output tokens?)\b/i;
 
-/** `code`, `type` and `message` of a provider's error object (`{error:{...}}`, `[{error:{...}}]` or flat); a non-JSON body is the message. */
+/** The provider's structured error, a flat message, or Ollama's string error. A non-JSON body is the message. */
 function providerErrorFields(detail: string): { readonly code: string; readonly message: string } {
   let parsed: unknown;
   try { parsed = JSON.parse(detail); } catch { return { code: "", message: detail.trim() }; }
@@ -286,7 +289,7 @@ function providerErrorFields(detail: string): { readonly code: string; readonly 
   const outer = first !== null && typeof first === "object" ? first as Record<string, unknown> : {};
   const error = outer.error !== null && typeof outer.error === "object" ? outer.error as Record<string, unknown> : outer;
   const text = (value: unknown): string => typeof value === "string" ? value : "";
-  return { code: text(error.code), message: text(error.message).trim() };
+  return { code: text(error.code), message: text(error.message).trim() || text(outer.error).trim() };
 }
 
 /**
@@ -338,7 +341,7 @@ export function httpFailureCode(status: number, detail = ""): string {
   if (status === 429) return LLM_FAILURE_CODE.RATE_LIMIT;
   if (status === 400) {
     if (isContextWindowExceededDetail(detail)) return LLM_FAILURE_CODE.CONTEXT_WINDOW_EXCEEDED;
-    return LLM_FAILURE_CODE.INVALID_REQUEST;
+    return namesMissingModel(detail) ? LLM_FAILURE_CODE.MODEL_UNAVAILABLE : LLM_FAILURE_CODE.INVALID_REQUEST;
   }
   if (status >= 500) return LLM_FAILURE_CODE.SERVER;
   if (status === 404 && namesMissingModel(detail)) return LLM_FAILURE_CODE.MODEL_UNAVAILABLE;
@@ -346,21 +349,27 @@ export function httpFailureCode(status: number, detail = ""): string {
 }
 
 /**
- * HL-49: whether a 404 body is a provider's own structured missing-model error, per provider shape:
- * - OpenAI chat and Responses: `error.code === "model_not_found"`;
+ * HL-49: whether the body of a 404 or 400 is a provider's own structured missing-model error, per provider shape:
+ * - OpenAI chat and Responses, LM Studio: `error.code === "model_not_found"`;
+ * - OpenRouter: `error.code === 400` with a message of the form `<id> is not a valid model ID`;
  * - Anthropic: `error.type === "not_found_error"` with a message of the form `model: <id>`;
  * - Gemini: `error.status === "NOT_FOUND"` with a message starting `models/<id> is not found`;
- * - DeepSeek: `error.message === "Model Not Exist"`.
+ * - DeepSeek: `error.message === "Model Not Exist"`;
+ * - vLLM: `error.type === "NotFoundError"` with a message of the form ``The model `<id>` does not exist.``;
+ * - Ollama: `error` itself is the sentence `model '<id>' not found`, in older versions with an advice behind it.
  * A message that only mentions the word "model", or a body that is not such JSON, is not.
  */
 function namesMissingModel(detail: string): boolean {
   let error: unknown;
   try { error = (JSON.parse(detail) as { error?: unknown } | null)?.error; } catch { return false; }
+  if (typeof error === "string") return /^model ["'][A-Za-z0-9._:@/-]+["'] not found(?:, try pulling it first)?$/.test(error);
   if (error === null || typeof error !== "object") return false;
   const { code, type, message, status } = error as Record<string, unknown>;
   if (code === "model_not_found") return true;
   if (typeof message !== "string") return false;
+  if (code === 400) return /^[A-Za-z0-9._:@/~-]+ is not a valid model ID\.?$/.test(message);
   if (type === "not_found_error") return /^model: [A-Za-z0-9._:@/-]+$/.test(message);
+  if (type === "NotFoundError") return /^The model `[A-Za-z0-9._:@/-]+` does not exist\.?$/.test(message);
   if (status === "NOT_FOUND") return /^models\/[A-Za-z0-9._-]+ is not found\b/.test(message);
   return message === "Model Not Exist";
 }

@@ -8,7 +8,7 @@ import { buildConnectorRequest, CONNECTOR_RESOURCE_REQUIRED, connectorMetadataSc
 import { findConnectorResource, prepareConnectorAttemptWriter, readConnectorAttempt } from "./connectorAttempts.js";
 import { resolveConnectorDestination, sendConnectorRequest } from "./connectorTransport.js";
 import type { IntegrationQueueRow } from "./integrationDeliveryQueue.js";
-import { isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
+import { hasPrivateAddress, isConnectorSecretRef, type ConnectorChannel } from "./integrationSchema.js";
 import { resolveSecretRef } from "./integrationStore.js";
 import { normalizeWebhookDeliveryError, type WebhookHttpClient } from "./webhookDelivery.js";
 
@@ -48,7 +48,7 @@ async function sendConnectorAttempt(input: ConnectorSend, headers: Record<string
   if (!request) return { status: null, error: CONNECTOR_RESOURCE_REQUIRED, resourceId: null, outcome: "skipped" };
   try {
     if (!secret?.trim()) throw new Error("DELIVERY_CREDENTIAL_MISSING");
-    const url = channel.type === "teams" ? resolveConnectorDestination(channel, secret) : request.url;
+    const url = hasPrivateAddress(channel.type) ? resolveConnectorDestination(channel, secret) : request.url;
     const response = await sendConnectorRequest({ workspace, channel, request: { ...request, url, headers: { ...request.headers, ...headers } },
       secret, timeoutMs, beforeSend: assertCurrent });
     const acceptedCreate = createsResource && response.status >= 200 && response.status < 300;
@@ -102,7 +102,7 @@ export function prepareConnectorQueueRequest(input: {
   let secret: string | null = null;
   if (!isConnectorSecretRef(channel.id, channel.secretRef)) throw new Error("DELIVERY_CONNECTOR_CREDENTIAL_REFUSED");
   if (request) {
-    try { secret = resolveSecretRef(workspace, channel.secretRef); }
+    try { secret = resolveSecretRef(workspace, channel.secretRef, channel.id); }
     catch { secret = null; } // The attempt records a scrubbed credential refusal and follows the normal backoff.
   }
   const checkCurrent = () => {

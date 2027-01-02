@@ -59,7 +59,8 @@ const ACP_STARTUP_REFUSED = -32003;
  * a reviewed MCP server cannot be mounted. `reason` is the runtime's stable code
  * (mcp-config-tampered, mcp-config-unreviewed, mcp-config-duplicate, mcp-config-unpaired,
  * mcp-grant-class-mismatch, mcp-config-invalid, mcp-credential-unavailable, mcp-oauth-refused,
- * or startup-refused for any other failure); the message is the runtime's fixed, secret-free text. @public
+ * mcp-off-everywhere, mcp-use-unreadable, or startup-refused for any other failure); the message is
+ * the runtime's fixed, secret-free text. @public
  */
 export class AMCNativeStartupRefusedError extends AMCNativeRefusedError {
   constructor(readonly reason: string, message: string) {

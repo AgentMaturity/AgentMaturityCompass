@@ -136,7 +136,7 @@ function parseTransformString(str: string): PipelineTransform {
   const rest = str.slice(colonIdx + 1).trim();
 
   // Try "field>value", "field<value", "field=value"
-  const opMatch = rest.match(/^(\w+)\s*([><=!]+)\s*(.+)$/);
+  const opMatch = rest.match(/^(\w+)\s*([><=!]+)\s*(\S.*)$/);
   if (opMatch) {
     const [, field, opStr, valueStr] = opMatch;
     const op = opStr === '>' ? 'gt' : opStr === '<' ? 'lt' : opStr === '!=' ? 'neq' : 'eq';

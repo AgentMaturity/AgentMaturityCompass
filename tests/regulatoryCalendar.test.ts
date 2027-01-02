@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { renderCalendar, validateMilestones } from "../scripts/lib/regulatoryCalendarRender.mjs";
+import { renderCalendar, renderRegisterTable, validateMilestones } from "../scripts/lib/regulatoryCalendarRender.mjs";
 import { EU_AI_ACT_RISK_MATRIX, GLOBAL_FRAMEWORKS } from "../src/compliance/globalRegulatory.js";
 import { REGULATORY_REGISTER } from "../src/compliance/regulatory/index.js";
 import { questionnaireLabelLines } from "../src/domains/questionnaireLabel.js";
@@ -15,7 +15,8 @@ const sidecar = JSON.parse(readFileSync(join(root, "docs/industries/_data/regula
 /** What scripts/gen-regulatory-calendar.mjs renders from source: the register, its key dates, the label and the sidecar. */
 const fresh = () => renderCalendar(GLOBAL_FRAMEWORKS, { euRiskMatrix: EU_AI_ACT_RISK_MATRIX, milestones: sidecar.milestones,
   registerEntries: REGULATORY_REGISTER.entries, labelLines: questionnaireLabelLines("regulatory-calendar") });
-const keyDateCount = REGULATORY_REGISTER.entries.reduce((n, e) => n + e.keyDates.length, 0);
+const registerEvents = REGULATORY_REGISTER.entries.flatMap(entry => entry.keyDates).filter(date => !date.observation);
+const keyDateCount = registerEvents.length;
 
 function run(args: string[]) {
   return spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: "utf8", timeout: 60_000 });
@@ -95,12 +96,21 @@ describe("regulatory calendar renderer", () => {
   test.each([
     ["the committed calendar", () => readFileSync(committed, "utf8")],
     ["a fresh render", fresh]
-  ])("%s has one register-section row per key date in the sourced register, with its verified flag", (_name, load) => {
+  ])("%s counts dated events and excludes retrieval observations from the calendar", (_name, load) => {
     const section = load().split("## Sourced register key dates")[1]!.split("\n## ")[0]!;
     const rows = section.split("\n").filter((l) => /^\| \d{4}(-\d{2}){0,2} \|/.test(l));
     expect(keyDateCount).toBeGreaterThan(0);
+    for (const [entryId, dateId] of [
+      ["us-ed-ai-resources-2024", "rescissionSeen"],
+      ["intl-iso-iec-25012", "reviewNoEdition"],
+      ["intl-iso-22301", "revision"]
+    ]) {
+      const date = REGULATORY_REGISTER.entries.find(entry => entry.id === entryId)?.keyDates.find(item => item.id === dateId);
+      expect(date?.observation, entryId).toBe(true);
+      expect(section).not.toContain(date!.event);
+    }
     expect(rows).toHaveLength(keyDateCount);
-    expect(rows.filter((r) => r.includes("| yes |"))).toHaveLength(REGULATORY_REGISTER.entries.flatMap((e) => e.keyDates).filter((k) => k.verified).length);
+    expect(rows.filter((r) => r.includes("| yes |"))).toHaveLength(registerEvents.filter(date => date.verified).length);
     expect(load()).toContain(`Register key dates: ${keyDateCount} `);
   });
 
@@ -119,7 +129,11 @@ describe("regulatory calendar renderer", () => {
   });
 
   test("no marketing or superiority language in the rendered calendar", () => {
-    expect(readFileSync(committed, "utf8")).not.toMatch(/10x|industry[- ]standard|superior|better than|best[- ]in[- ]class|world[- ]class|unmatched|leading /i);
+    const promotional = /10x|industry[- ]standard|superior|better than|best[- ]in[- ]class|world[- ]class|unmatched|\bleading\b/i;
+    expect("leading product").toMatch(promotional);
+    expect("market-leading product").toMatch(promotional);
+    expect("misleading health care titles").not.toMatch(promotional);
+    expect(readFileSync(committed, "utf8")).not.toMatch(promotional);
   });
 });
 
@@ -186,6 +200,38 @@ describe("curated milestones sidecar", () => {
     expect(md).toMatch(/\| 2025-11-14 \| Test Act \| Rules notified \| superseded by source \(`b-law` obligation\) \|/);
     expect(md).toMatch(/\| 2026-01-01 \| Test Act \| Other \| notified \|/);
     expect(md).toContain("| 2025-11-14 | `b-law` | Rules apply |");
+  });
+});
+
+describe("published register in the framework guide", () => {
+  const source = readFileSync(join(root, "docs/COMPLIANCE_FRAMEWORKS.md"), "utf8");
+  const begin = "<!-- register-table:begin -->";
+  const end = "<!-- register-table:end -->";
+  const entries = REGULATORY_REGISTER.entries;
+
+  test("the published table follows each entry by ID and distinguishes an unconfirmed date from an observation", () => {
+    expect(renderRegisterTable(source, entries)).toBe(source);
+    const rows = source.split(begin)[1]!.split(end)[0]!.split("\n");
+    for (const entry of entries) {
+      const row = rows.filter(line => line.endsWith(" | `" + entry.id + "` |"));
+      expect(row, entry.id).toHaveLength(1);
+      const dates = entry.keyDates.filter(item => !item.observation);
+      const expected = dates.map(item => item.verified ? item.date : item.date + " (unconfirmed)").join(", ");
+      expect(row[0]!.split(" | ")[3], entry.id).toBe(expected || "—");
+    }
+    const observed = rows.find(line => line.includes("`us-reg-e`"))!;
+    expect(observed.split(" | ")[3]).toBe("—");
+  });
+
+  test("only the bounded table changes and missing, reversed or duplicate markers stop the writer", () => {
+    const fixture = "above\n" + begin + "\nedited\n" + end + "\nbelow";
+    const rendered = renderRegisterTable(fixture, entries);
+    expect(rendered.startsWith("above\n" + begin)).toBe(true);
+    expect(rendered.endsWith(end + "\nbelow")).toBe(true);
+    expect(rendered).not.toContain("\nedited\n");
+    for (const input of ["", end + begin, begin + begin + end, begin + end + end]) {
+      expect(() => renderRegisterTable(input, entries)).toThrow(/register-table/);
+    }
   });
 });
 

@@ -83,7 +83,7 @@ test("rendered guide links stay in the Docs router and unknown targets fail clos
       setOptions() {},
       parse(markdown) {
         if (markdown.includes("NESTED_ROUTE_FIXTURE")) {
-          return '<h1>Runtime plane</h1><p><a id="public-guide-link" href="../GETTING_STARTED.md#first-score">First score</a></p><p><a id="internal-guide-link" href="../IMPLEMENTATION_REALITY_MAP.md">Internal plan</a></p><p><code>INSUFFICIENT_EVIDENCE_WITH_A_VERY_LONG_UNBROKEN_REFERENCE_TOKEN</code></p>';
+          return '<h1>Runtime plane</h1><p><a id="public-guide-link" href="../GETTING_STARTED.md#first-score">First score</a></p><p><a id="internal-guide-link" href="../IMPLEMENTATION_REALITY_MAP.md">Internal plan</a></p><p><a id="recovery-link" href="../deploy/reference/BACKUP_RESTORE.md">Rehearse recovery</a></p><p><a id="unknown-runbook" href="../deploy/reference/untested.md">Other guide</a></p><p><code>INSUFFICIENT_EVIDENCE_WITH_A_VERY_LONG_UNBROKEN_REFERENCE_TOKEN</code></p>';
         }
         return '<h1>Getting started</h1><h2 id="first-score">First score</h2>';
       }
@@ -98,6 +98,10 @@ test("rendered guide links stay in the Docs router and unknown targets fail clos
   const axe = await new AxeBuilder({ page }).analyze();
   expect(axe.violations).toEqual([]);
 
+  await expect(page.locator("#recovery-link")).toHaveAttribute("href",
+    "https://github.com/AgentMaturity/AgentMaturityCompass/blob/0123456789abcdef0123456789abcdef01234567/docs/deploy/reference/BACKUP_RESTORE.md");
+  await expect(page.locator("#unknown-runbook")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.locator("#unknown-runbook")).not.toHaveAttribute("href");
   const internal = page.locator("#internal-guide-link");
   await expect(internal).not.toHaveAttribute("href");
   await expect(internal).toHaveAttribute("data-doc-link-unavailable", "true");
@@ -202,8 +206,8 @@ test("rendered code controls preserve the AMC identity and announce copy outcome
   expect(initialLayout?.documentWidth).toBe(initialLayout?.viewportWidth);
   expect(initialLayout?.buttonAppearance).toBe("none");
   expect(initialLayout?.buttonPosition).toBe("absolute");
-  expect(initialLayout?.buttonFont).toContain("Space Mono");
-  expect(initialLayout?.buttonBorder).toBe("rgba(74, 239, 121, 0.2)");
+  expect(initialLayout?.buttonFont).toContain("JetBrains Mono");
+  expect(initialLayout?.buttonBorder).toBe("rgb(107, 120, 113)");
   expect(initialLayout?.buttonLeft).toBeGreaterThanOrEqual(initialLayout?.wrapperLeft ?? 0);
   expect(initialLayout?.buttonRight).toBeLessThanOrEqual(initialLayout?.wrapperRight ?? 0);
   expect(initialLayout?.preContainsButton).toBe(false);

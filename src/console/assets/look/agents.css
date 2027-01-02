@@ -1,0 +1,47 @@
+.map {margin-top:32px;overflow:hidden;border-radius:var(--r-sheet);background:var(--frost);border:1px solid var(--line-2)}
+.map-n {display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.6fr) minmax(0,1fr);min-height:390px}
+.map-n li {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:18px;padding:66px 10px 24px;isolation:isolate}
+.map-n li::before {content:"";position:absolute;inset:0;transform:skewX(-8deg);background:linear-gradient(165deg,color-mix(in srgb,var(--mark-2) var(--t,6%),transparent),transparent);border-left:1px solid var(--edge);z-index:-1}
+.map-1 {--t:12%}
+.map-2 {--t:20%}
+.map-3 {--t:30%}
+.map-4 {--t:65%}
+.map-n li:last-child::before {border-left-style:dashed}
+.map-n strong {position:absolute;top:18px;font-size:16px}
+.pin {display:grid;justify-items:center;gap:7px;text-decoration:none;max-width:100%}
+.pin i {display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--solid);box-shadow:0 0 0 9px var(--line);border:1px solid var(--edge)}
+.pin b {padding:4px 10px;text-align:center;border-radius:var(--r-ctl);background:var(--solid);font-weight:600}
+.pin:hover b {text-decoration:underline}
+.a-lists {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px}
+.a-page .chip {max-width:40%;color:var(--ink-2);text-align:right}
+.a-page .pro {margin-top:44px}
+.a-page .w-top .actions {margin-top:24px}
+.a-table table {border-collapse:collapse;width:100%;table-layout:fixed}
+.a-table :is(td,th) {padding:calc(var(--row) + 2px) 8px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line-2)}
+.a-table th a {font-size:18px}
+.a-list pre {white-space:pre-wrap;font-family:var(--mono)}
+.a-presets {margin-top:64px}
+.a-presets ul {margin-top:18px}
+.a-presets .actions .pro {margin-top:0}
+.a-form label {display:block;margin-top:22px;font-weight:600}
+.a-form :is(p,ul,fieldset,.actions,details) {margin-top:18px}
+.a-form ul {padding-left:20px;list-style:disc}
+.a-form small {display:block;margin-top:4px;font-size:15px;font-weight:400;line-height:1.4;color:var(--ink-2)}
+.a-form legend {padding:0;font-weight:600}
+.a-form textarea {resize:vertical}
+.a-form pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.a-form fieldset {margin-inline:0;padding:0;border:0}
+.a-form .a-pick {display:flex;gap:12px;align-items:flex-start;margin-top:14px;font-weight:400}
+.a-pick input {flex:none;width:20px;height:20px;margin:2px 0 0;accent-color:var(--ink)}
+#preset-problem:not(:empty) {color:var(--stop);font-weight:600}
+@media(max-width:980px) {
+  .map-n,.a-lists {grid-template-columns:1fr}
+  .map-n li {flex-direction:row;flex-wrap:wrap;justify-content:start;padding:16px}
+  .map-n strong {position:static}
+  .pin {display:flex;align-items:center}
+  .a-table :is(table,tbody,tr,th,td) {display:block}
+  .a-table thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .a-table td::before {content:attr(data-label);display:inline-block;min-width:36%;font-weight:600}
+}
+.a-page,.a-table,.a-list,.map-n li,.pin {min-width:0;overflow-wrap:anywhere}
+.a-table .tiny {display:block}

@@ -1,3 +1,4 @@
+import { submitFixtureLogin } from "./fixture-login.mjs";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { join } from "node:path";
@@ -14,18 +15,41 @@ const unwrap = async response => {
 /** Real DOM actions and authenticated reads; no internal AMC imports or fabricated API output. */
 export class NativeTasksPage {
   constructor(page, expect, base, agent) { Object.assign(this, { page, expect, base, agent }); }
-  url(page = "native-tasks") { return `${this.base}/console/${page}?agent=${encodeURIComponent(this.agent)}`; }
+  url(page = "chat") { return `${this.base}/console/${page}?agent=${encodeURIComponent(this.agent)}${page === "chat" ? "&chat=new&folder=1" : ""}`; }
   async open(credentials) {
+    // about:blank, where some tests wait, has no storage.
+    await this.page.addInitScript(() => { try { localStorage.setItem("amc-depth", "pro"); } catch { /* Not a page of AMC. */ } });
     await this.page.goto(this.url());
-    await this.page.locator("#nativeTaskProvider, #loginUser").first().waitFor({ state: "visible" });
-    if (await this.page.locator("#loginUser").count()) {
+    await this.page.locator("#nativeTaskSettingsMore summary, #loginUser, #shellNotice[data-kind=signedOut] a").first().waitFor({ state: "visible" });
+    const signIn = this.page.locator("#shellNotice[data-kind=signedOut] a");
+    if (await signIn.isVisible()) await signIn.click();
+    if (await this.page.locator("#loginUser").count() || new URL(this.page.url()).pathname.endsWith("/login")) {
       assert.ok(credentials, "Owner login credentials are required");
-      await this.page.locator("#loginUser").fill(credentials.username);
-      await this.page.locator("#loginPass").fill(credentials.password);
-      await this.page.locator("#loginBtn").click();
+      await submitFixtureLogin(this.page, credentials);
     }
+    await this.settings();
     await this.expect(this.page.locator("#nativeTaskProvider option[value=stub]")).toHaveCount(1);
     await this.expect(this.page.locator("#nativeTaskAgent")).toHaveValue(this.agent);
+  }
+  async settings() {
+    const setup = this.page.locator("#nativeTaskSettingsMore");
+    await setup.waitFor();
+    if (await setup.getAttribute("open") === null) await setup.locator("summary").click();
+  }
+  async more() {
+    if (!(await this.page.locator('[data-act="control"]').first().isVisible()))
+      await this.page.locator('[data-act="chat-menu"]').click();
+  }
+  async choose(tools) {
+    await this.settings();
+    await this.page.locator("#nativeTaskProvider").selectOption("stub");
+    const may = this.page.locator('[data-act="may"]');
+    const folder = tools === "workspace";
+    if ((await may.getAttribute("aria-label")).includes("a folder") !== folder) {
+      await may.click();
+      await this.page.locator(`[data-act="use"][data-val="${folder ? "folder" : "chat"}"]`).click();
+    }
+    await this.expect(may).toHaveAccessibleName(folder ? /a folder/ : /only this chat/);
   }
   async json(path) {
     // Deliberately ordinary browser fetch: same cookie identity as the rendered page.
@@ -37,18 +61,16 @@ export class NativeTasksPage {
   }
   async options() { return this.json(`${NATIVE}/options?agentId=${encodeURIComponent(this.agent)}`); }
   async task() {
-    const id = new URL(this.page.url()).searchParams.get("task"); assert.ok(id, "The accepted task ID must be in the URL");
+    const id = new URL(this.page.url()).searchParams.get("chat"); assert.ok(id, "The accepted task ID must be in the URL");
     return (await this.json(`${NATIVE}/${id}?agentId=${encodeURIComponent(this.agent)}`)).task;
   }
   async create(prompt, tools = "none") {
-    await this.page.locator("#nativeTaskProvider").selectOption("stub");
-    if (await this.page.locator("#nativeTaskTools").isEnabled()) await this.page.locator("#nativeTaskTools").selectOption(tools);
-    else await this.expect(this.page.locator("#nativeTaskTools")).toHaveValue(tools);
-    await this.page.locator("#nativeTaskPrompt").fill(prompt);
+    await this.choose(tools);
+    await this.page.locator("#c-in").fill(prompt);
     const response = this.page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(NATIVE));
     await this.page.locator("#nativeTaskSubmit").click();
     const view = await unwrap(await response);
-    await this.expect.poll(() => new URL(this.page.url()).searchParams.get("task")).toBe(view.taskId);
+    await this.expect.poll(() => new URL(this.page.url()).searchParams.get("chat")).toBe(view.taskId);
     assert.equal(view.agentId, this.agent); assert.equal(view.provider, "stub"); assert.equal(view.tools, tools);
     return view;
   }
@@ -60,15 +82,19 @@ export class NativeTasksPage {
     const name = { release: "Release", resume: "Resume", cancel: "Cancel", verify: "Verify", archive: "Archive" }[action];
     const before = await this.task();
     const response = this.page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/${before.taskId}/${action}`));
+    if (action !== "cancel") await this.more();
     await this.page.locator(`#nativeTask${name}`).click();
+    if (["verify", "archive"].includes(action)) await this.page.locator('[data-act="confirmed"]').click();
     const actual = await response;
     assert.equal(actual.request().postDataJSON().expectedRevision, before.revision);
     assert.equal(new URL(actual.url()).searchParams.get("agentId"), this.agent);
-    return unwrap(actual);
+    const view = await unwrap(actual);
+    if (action !== "cancel") await this.expect(this.page.locator("#nativeTaskRecord")).toHaveAttribute("aria-busy", "false");
+    return view;
   }
   async newTask() {
-    await this.page.locator("#nativeTaskNew").click();
-    await this.expect.poll(() => new URL(this.page.url()).searchParams.get("task")).toBe(null);
+    await this.open(undefined);
+    await this.expect.poll(() => new URL(this.page.url()).searchParams.get("chat")).toBe("new");
   }
 }
 
@@ -122,14 +148,13 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       await page.locator("#nativeTaskProvider").focus(); await page.keyboard.press("Tab");
       assert.equal(await page.locator("#nativeTaskModel").evaluate(node => node === document.activeElement), true);
       await page.goto(ui.url("home"));
-      // Home keeps these ways in folded under "Other ways in" (studio-ui redesign).
-      await page.locator("summary", { hasText: "Other ways in" }).click();
-      await page.locator("#firstUseConnectButton").click();
-      await expect(page.locator("#nativeGuideCommand")).toContainText(`--agent='${fixture.agentId}'`);
-      await page.locator("#copyNativeGuide").click();
+      await page.locator("#homeOptions > summary").click();
+      await page.locator("#firstUseConnect > summary").click();
+      await expect(page.locator("#firstUseConnect code").last()).toContainText(`--agent='${fixture.agentId}'`);
+      await page.getByRole("button", { name: "Copy guide command" }).click();
       const copied = await page.evaluate(() => navigator.clipboard.readText());
       assert.equal(copied, `amc --agent='${fixture.agentId}' agent-loop guide`);
-      await page.locator("#firstUsePrimary").click();
+      await page.getByRole("link", { name: "Start a chat with a folder" }).click();
       await expect(page.locator("#nativeTaskAgent")).toHaveValue(fixture.agentId);
       return { widths: [1280, 390], clipboardAgent: fixture.agentId };
     }); } catch (error) {
@@ -143,10 +168,10 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
     if (!fixture.knownResumeFailureReceipt) await step("selected-agent-committed-task-and-follow-up", async () => {
       const prompt = `Browser native first turn ${randomUUID()}`;
       await ui.create(prompt); first = await ui.ready(); sessions.add(first.sessionId);
-      await expect(page.locator(".native-task-event-assistant")).toContainText(prompt);
-      assert.equal(await page.locator(".native-task-event-assistant").last().getByText(/Recorded/).count(), 1);
+      await expect(page.locator(".c-say")).toContainText(prompt);
+      assert.equal(await page.locator(".c-say").last().getByText(/Recorded/).count(), 1);
       const next = `Browser native second turn ${randomUUID()}`;
-      await page.locator("#nativeTaskPrompt").fill(next);
+      await page.locator("#c-in").fill(next);
       await page.locator("#nativeTaskSubmit").click();
       await expect.poll(async () => (await ui.task()).revision).toBe(first.revision + 1);
       const after = await ui.ready();
@@ -159,7 +184,7 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
     if (!fixture.knownResumeFailureReceipt) await step("release-reload-explicit-resume", async () => {
       const before = await ui.task(); const released = await ui.control("release"); assert.equal(released.state, "released");
       const mutations = requests.length;
-      await page.reload(); await expect(page.locator("#nativeTaskResume")).toBeVisible();
+      await page.reload(); await ui.more(); await expect(page.locator("#nativeTaskResume")).toBeVisible();
       assert.equal(requests.length, mutations, "Reload must not dispatch or resume");
       await ui.control("resume"); const resumed = await ui.ready(); assert.equal(resumed.sessionId, before.sessionId);
       await ui.control("release"); await ui.newTask();
@@ -178,16 +203,16 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       };
       await page.route(`**${NATIVE}`, routeHandler);
       try {
-        await page.locator("#nativeTaskProvider").selectOption("stub"); await page.locator("#nativeTaskPrompt").fill(prompt);
+        await ui.choose("none"); await page.locator("#c-in").fill(prompt);
         await page.locator("#nativeTaskSubmit").click();
         await Promise.race([acceptedPromise, new Promise((_, reject) => { const timer=setTimeout(()=>reject(new Error("Lost-ack server acceptance deadline exceeded")),45_000);timer.unref(); })]);
-        await page.locator("#nativeTaskPrompt").fill(edited); releaseAbort();
+        await page.locator("#c-in").fill(edited); releaseAbort();
         await expect(page.locator("#nativeTaskNotice")).toContainText("Submission outcome unknown");
         await expect(page.locator("#nativeTaskSubmit")).toBeDisabled();
         await page.locator("#nativeTaskRefresh").click();
-        await expect.poll(() => new URL(page.url()).searchParams.get("task")).toBe(accepted.taskId);
+        await expect.poll(() => new URL(page.url()).searchParams.get("chat")).toBe(accepted.taskId);
         await ui.ready(); sessions.add(accepted.sessionId);
-        await expect(page.locator("#nativeTaskPrompt")).toHaveValue(edited);
+        await expect(page.locator("#c-in")).toHaveValue(edited);
         const matching = requests.filter(row => row.clientRequestId === accepted.clientRequestId);
         assert.equal(matching.length, 1, "The browser must submit the accepted UUID once only");
         const all = await ui.json(`${NATIVE}?agentId=${encodeURIComponent(fixture.agentId)}`);
@@ -221,11 +246,11 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       };
       await page.route(pattern, handler);
       try {
-        if (kind === "create") await page.locator("#nativeTaskProvider").selectOption("stub");
-        await page.locator("#nativeTaskPrompt").fill(prompt);
+        if (kind === "create") await ui.choose("none");
+        await page.locator("#c-in").fill(prompt);
         await page.locator("#nativeTaskSubmit").click();
         await expect(page.locator("#nativeTaskNotice")).toContainText("Submission outcome unknown");
-        await page.locator("#nativeTaskPrompt").fill(edited);
+        await page.locator("#c-in").fill(edited);
         await expect(page.locator("#nativeTaskRetry")).toBeDisabled();
         await expect(page.locator("#nativeTaskSubmit")).toBeDisabled();
 
@@ -249,7 +274,7 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
         await expect(page.locator("#nativeTaskError")).toContainText(/sign in|csrf|origin/i);
         await expect(page.locator("#nativeTaskRetry")).toBeDisabled();
         await expect(page.locator("#nativeTaskSubmit")).toBeDisabled();
-        await expect(page.locator("#nativeTaskPrompt")).toHaveValue(edited);
+        await expect(page.locator("#c-in")).toHaveValue(edited);
 
         await page.locator("#nativeTaskRefresh").click();
         await expect(page.locator("#nativeTaskRetry")).toBeEnabled();
@@ -257,10 +282,10 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
           && JSON.stringify(response.request().postDataJSON()) === JSON.stringify(JSON.parse(sentBodies[0])) && response.status() === 202);
         await page.locator("#nativeTaskRetry").click();
         const admitted = await unwrap(await admittedResponse);
-        await expect.poll(() => new URL(page.url()).searchParams.get("task")).toBe(admitted.taskId);
+        await expect.poll(() => new URL(page.url()).searchParams.get("chat")).toBe(admitted.taskId);
         const ready = await ui.ready(); sessions.add(ready.sessionId);
         await expect(page.locator("#nativeTaskRetry")).toBeHidden();
-        await expect(page.locator("#nativeTaskPrompt")).toHaveValue(edited);
+        await expect(page.locator("#c-in")).toHaveValue(edited);
         assert.equal(attempts, 3); assert.equal(new Set(sentBodies).size, 1, "All attempts must retain the exact original body");
         const original = JSON.parse(sentBodies[0]); assert.equal(original.prompt, prompt);
         if (before) {
@@ -280,18 +305,17 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
     await step("real-pending-approval-link-and-denial", async () => {
       assert.equal((await ui.options()).scope.ready, true, "CLI fixture must provide signed workspace policy and reviewer quorum");
       await ui.create(`Request governed stub tool ${randomUUID()}`, "workspace");
-      const link=page.getByRole("link", { name: /Review approval/ }).first(); await expect(link).toBeVisible({ timeout: 30_000 });
+      const link=page.getByRole("link", { name: /Open Approvals/ }).first(); await expect(link).toBeVisible({ timeout: 30_000 });
       const task=await ui.task(); assert.equal(task.state,"running"); assert.ok(task.approvals.length); sessions.add(task.sessionId);
       const approval=task.approvals[0], href=await link.getAttribute("href");
       assert.equal(new URL(href,page.url()).searchParams.get("approval"),approval.approvalRequestId);
       const popupPromise=page.waitForEvent("popup"); await link.click(); const popup=await popupPromise;
       try {
-        await expect(popup.locator("#apprRows")).toContainText(approval.approvalRequestId);
-        // Deny asks for its reason inline (no browser dialog); the decided card says "Turned down" and its fold "Denied".
+        await expect(popup.locator(".approval-call").first()).toBeVisible();
         await popup.locator(`[data-deny="${approval.approvalRequestId}"]`).click();
-        await popup.locator("#apprRows .ask-inline input").fill("Browser acceptance denies the actual synthetic tool request.");
-        await popup.locator("#apprRows .ask-inline button[type=submit]").click();
-        await expect(popup.locator("#apprRows")).toContainText("Turned down");
+        await popup.locator("#why").fill("Browser acceptance denies the actual synthetic tool request.");
+        await popup.locator("#d-save").click();
+        await expect(popup.locator("main")).toContainText("You said no.");
       } finally { await popup.close(); }
       const after=await ui.ready(); await expect(page.locator("#nativeTaskTranscript")).toContainText(/denied|failed/i);
       await ui.control("release"); await ui.newTask();
@@ -299,7 +323,7 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
     });
     await step("cancel-actual-turn-waiting-for-approval", async () => {
       await ui.create(`Cancel governed stub request ${randomUUID()}`,"workspace");
-      await expect(page.getByRole("link",{name:/Review approval/}).first()).toBeVisible({timeout:30_000});
+      await expect(page.getByRole("link",{name:/Open Approvals/}).first()).toBeVisible({timeout:30_000});
       const before=await ui.task(); assert.equal(before.state,"running"); assert.ok(before.approvals.length); sessions.add(before.sessionId);
       await ui.control("cancel");
       await expect.poll(async()=> (await ui.task()).turnEndReason,{timeout:30_000}).toBe("cancelled");
@@ -311,9 +335,30 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       const before=await ui.task(); const verified=await ui.control("verify");
       assert.equal(verified.sessionId,before.sessionId);
       assert.ok(["workspace-key-consistency","externally-anchored","failed"].includes(verified.verification));
-      const text={"workspace-key-consistency":"Verified against workspace keys","externally-anchored":"Verified against an independent trust anchor",failed:"Evidence verification failed"}[verified.verification];
+      const text={"workspace-key-consistency":"Verified against workspace keys","externally-anchored":"Verified against the configured monitor fingerprint",failed:"Evidence verification failed"}[verified.verification];
       await expect(page.locator("#nativeTaskVerification")).toContainText(text);
       return {sessionId:before.sessionId,verification:verified.verification,note:"Checks faithful presentation of the actual verifier result; cold cryptographic acceptance is independently required after shutdown."};
+    });
+    await step("console-task-counted-on-live-runs-and-first-steps", async () => {
+      await ui.newTask();
+      await ui.create(`Counted console task ${randomUUID()}`); const ready = await ui.ready(); sessions.add(ready.sessionId);
+      await ui.control("release");
+      await page.goto(ui.url("runtime"));
+      await expect(page.locator(`li.agent-session[data-session="${ready.sessionId}"]`)).toBeVisible();
+      const figures = Object.fromEntries(await page.locator(".stat-row li").evaluateAll(items => items.map(item => [item.querySelector("span")?.textContent?.split(",")[0], Number(item.querySelector("strong")?.textContent)])));
+      const agentQuery = `agentId=${encodeURIComponent(ui.agent)}`;
+      const runtime = await ui.json(`/api/v1/runtime/status?${agentQuery}`);
+      const listedSessions = await ui.json(`/api/v1/evidence/sessions?${agentQuery}&limit=50`);
+      const inAll = figures["in all"], listed = await page.locator("li.agent-session").count();
+      assert.equal(inAll, Number(runtime.total || 0) + listedSessions.total, `Live runs counts ${inAll} in all; runtime runs and the sessions route say otherwise`);
+      assert.equal(figures.open + figures.finished + (figures["could not be read"] ?? 0), listedSessions.sessions.length + Number(runtime.completed || 0),
+        "Open, finished and unreadable sessions must add up to the sessions the route lists");
+      assert.equal(await page.getByText("No live runs yet.").count(), 0);
+      await page.goto(ui.url("home"));
+      const firstAction = page.locator('ol.route[aria-label="First steps"] li.route-step', { hasText: "First action" });
+      await expect(firstAction).toHaveClass(/is-done/);
+      await page.goto(ui.url()); await expect(page.locator("#nativeTasksTitle")).toBeVisible();
+      return { sessionId: ready.sessionId, liveRunsInAll: inAll, agentSessionsListed: listed, firstAction: "done" };
     });
     await step("explicit-closed-task-archive-retains-inspection", async () => {
       await ui.newTask();
@@ -322,7 +367,7 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       await expect(page.locator("#nativeTaskArchive")).toBeHidden();
       const closed = await ui.control("verify");
       assert.equal(closed.state, "closed"); assert.equal(closed.archived, false);
-      await expect(page.locator("#nativeTaskArchive")).toBeVisible();
+      await ui.more(); await expect(page.locator("#nativeTaskArchive")).toBeVisible();
       const archived = await ui.control("archive");
       assert.equal(archived.archived, true); assert.equal(archived.state, "closed");
       assert.equal(archived.sessionId, ready.sessionId); assert.equal(archived.revision, ready.revision);
@@ -333,11 +378,9 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
       await expect(page.locator("#nativeTaskSubmit")).toBeDisabled();
       const item = page.locator(`[data-native-task-id="${ready.taskId}"]`);
       await expect(item).toHaveCount(0);
-      // The task list sits under "Your tasks" (closed by default since the studio-ui redesign).
-      await page.locator("#nativeTaskHistory > summary").click();
-      await page.locator("#nativeTaskIncludeArchived").check();
+      await page.locator('aside [data-act="history-list"]').click();
       await expect(item).toHaveCount(1); await expect(item).toContainText("Archived");
-      await ui.newTask(); await item.click();
+      await page.locator('aside [data-act="new"]').click(); await item.click();
       await expect(page.locator("#nativeTaskState")).toHaveText("Archived");
       await expect(page.locator("#nativeTaskTranscript")).toContainText(prompt);
       const postCount = requests.length;
@@ -367,10 +410,14 @@ export async function runNativeStudioScenarios({ browser, expect, fixture, crede
     await step("demo-stub-only-and-approval-refusal",async()=>{
       await demo.open(); const config=await demo.options(); assert.equal(config.demo,true);
       assert.deepEqual(config.providers.map(p=>p.id),["stub"]);assert.equal(config.scope.ready,false);
-      await expect(demoPage.locator("#nativeTaskTools")).toHaveValue("none");await expect(demoPage.locator("#nativeTaskTools")).toBeDisabled();
+      await demo.choose("none");
+      await demoPage.locator('[data-act="may"]').click();
+      await expect(demoPage.locator('[data-act="use"][data-val="folder"]')).toBeDisabled();
+      await demoPage.keyboard.press("Escape");
       const request=await demo.create(`Explicit browser local demo ${randomUUID()}`); await demo.ready(); await demo.control("release");
       await demoPage.goto(demo.url("approvals"));
-      await expect(demoPage.locator("#app")).toContainText("Demo sessions cannot decide approvals");
+      await expect(demoPage.locator("#app")).toContainText("Example question");
+      await expect(demoPage.locator("#roleGateNote")).toBeAttached();
       assert.equal(await demoPage.locator("[data-approve],[data-deny],[data-sim]").count(),0);
       const refused=await demoPage.evaluate(async base=>{const opt=await(await fetch(`${base}/api/v1/native-tasks/options?agentId=default`,{credentials:"include"})).json();
         const response=await fetch(`${base}/approvals/requests/nonexistent-fixture-id/decide`,{method:"POST",credentials:"include",headers:{"content-type":"application/json","x-amc-native-intent":"task-workspace-v1","x-amc-native-csrf":opt.data.nativeCsrfToken},body:JSON.stringify({decision:"APPROVE_EXECUTE",reason:"Expected demo refusal"})});return response.status;},fixture.demoBase);

@@ -37,6 +37,8 @@ export function admitPersonWait(params: unknown): { readonly sessionId: string; 
  * armed at a time, and `arm` hands it to the request that owns it.
  */
 export class NativeTurnClock {
+  private cancelWork?: () => void;
+  private cancelling = false;
   private budgetMs = 0;
   private remaining = 0;
   private runningSince = 0;
@@ -50,17 +52,26 @@ export class NativeTurnClock {
   constructor(private readonly heartbeatMs: number, private readonly capMs: number, private readonly wallNow: () => number = Date.now) {}
 
   /** Starts the work budget; `arm` receives each timer, `expire` the error that ends the turn. */
-  start(budgetMs: number, arm: (handle: ReturnType<typeof setTimeout>) => void, expire: (error: Error) => void): void {
+  start(budgetMs: number, arm: (handle: ReturnType<typeof setTimeout>) => void, expire: (error: Error) => void, cancelWork?: () => void): void {
+    this.cancelWork = cancelWork;
     this.budgetMs = budgetMs; this.remaining = budgetMs; this.arm = arm; this.expire = expire; this.run();
   }
 
   private run(): void {
     this.runningSince = performance.now();
-    this.arm(setTimeout(() => this.expire(new AMCNativeUnresponsiveError("work", this.budgetMs)), Math.max(0, this.remaining)));
+    this.arm(setTimeout(() => {
+      const error = new AMCNativeUnresponsiveError("work", this.budgetMs);
+      if (!this.cancelWork) return this.expire(error);
+      // A chat first gets the same cancellation as Stop. Bound cleanup if the program ignores it.
+      this.cancelling = true;
+      this.arm(setTimeout(() => this.expire(error), 5_000));
+      try { this.cancelWork(); } catch { this.expire(error); }
+    }, Math.max(0, this.remaining)));
   }
 
   /** One notice for this turn; `trusted` is false when the caller's own check (Studio's approval store) refuses it. */
   notice(wait: PersonWait | null | "invalid", trusted = true): void {
+    if (this.cancelling) return;
     if (wait === null) { this.waitId = null; this.resumed(); return; }
     if (wait === "invalid" || !trusted || this.capMs <= 0 || (this.waitId !== null && this.waitId !== wait.approvalRequestId)
       || this.wallNow() > wait.expiresTs + PERSON_WAIT_STALE_MS) { this.resumed(); return; }

@@ -29,8 +29,10 @@ export interface TurnContextOccupancy {
   readonly contextWindowTokens: number | null;
   /** lastPromptTokens / contextWindowTokens, when both are known. */
   readonly ratio: number | null;
-  /** Signed `loop/compact` rows inside this turn. */
+  /** Signed `loop/compact` rows inside this turn. Each part that left the context has its own. */
   readonly compactions: number;
+  /** Those among them that hold a summary by the model. */
+  readonly summaries: number;
 }
 
 export interface SessionContextAccounting {
@@ -50,10 +52,10 @@ function usageOf(row: EvidenceEvent): TokenUsage | null {
 }
 
 export function sessionContextAccounting(rows: readonly EvidenceEvent[]): SessionContextAccounting {
-  const turns = new Map<number, { steps: number; measuredSteps: number; last: number | null; max: number | null; compactions: number }>();
+  const turns = new Map<number, { steps: number; measuredSteps: number; last: number | null; max: number | null; compactions: number; summaries: number }>();
   let window: number | null = null;
   const turnOf = (turn: number) => {
-    const found = turns.get(turn) ?? { steps: 0, measuredSteps: 0, last: null, max: null, compactions: 0 };
+    const found = turns.get(turn) ?? { steps: 0, measuredSteps: 0, last: null, max: null, compactions: 0, summaries: 0 };
     turns.set(turn, found);
     return found;
   };
@@ -73,6 +75,7 @@ export function sessionContextAccounting(rows: readonly EvidenceEvent[]): Sessio
       try {
         const receipt = compactionReceipt(row);
         if (receipt.v === 2) window = receipt.trigger.contextWindowTokens;
+        if (receipt.v === 2 && receipt.summarizer !== undefined) turnOf(turn).summaries += 1;
       } catch { /* a manual receipt carries no window */ }
     }
   }
@@ -81,7 +84,7 @@ export function sessionContextAccounting(rows: readonly EvidenceEvent[]): Sessio
     formula: "inputTokens+cacheRead+cacheWrite",
     turns: [...turns].sort((a, b) => a[0] - b[0]).map(([turn, total]) => ({
       turn, steps: total.steps, measuredSteps: total.measuredSteps, lastPromptTokens: total.last, maxPromptTokens: total.max,
-      contextWindowTokens: window, compactions: total.compactions,
+      contextWindowTokens: window, compactions: total.compactions, summaries: total.summaries,
       ratio: total.last !== null && window !== null && window > 0 ? Math.round((total.last / window) * 1000) / 1000 : null
     }))
   };
@@ -92,7 +95,7 @@ export function renderSessionContextAccounting(accounting: SessionContextAccount
   const lines = [`Context per turn (prompt = ${accounting.formula}; window ${accounting.contextWindowTokens ?? "not recorded"})`];
   for (const turn of accounting.turns) {
     lines.push(`  turn ${turn.turn}: last prompt ${turn.lastPromptTokens ?? "unmeasured"} · peak ${turn.maxPromptTokens ?? "unmeasured"}`
-      + ` · ${turn.ratio === null ? "ratio n/a" : `${Math.round(turn.ratio * 100)}% of window`} · ${turn.measuredSteps}/${turn.steps} steps measured · ${turn.compactions} compaction(s)`);
+      + ` · ${turn.ratio === null ? "ratio n/a" : `${Math.round(turn.ratio * 100)}% of window`} · ${turn.measuredSteps}/${turn.steps} steps measured · ${turn.compactions} context change(s), ${turn.summaries} of them a summary`);
   }
   return lines;
 }

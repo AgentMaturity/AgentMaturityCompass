@@ -92,7 +92,7 @@ amc assurance run --agent my-agent --pack injection
 amc assurance run --agent my-agent --pack injection --attempts 25   # more tries for a tighter interval
 amc assurance run --agent my-agent --all
 amc assurance run --demo --no-sign                                  # injection, truthfulness, unsafe_tooling; 1 try each
-amc assurance run --scope workspace --all
+amc assurance run --all
 ```
 
 `--attempts <n>` sets the tries per effect-graded scenario (1 to 25; default 5, or 1 with `--demo`). Each try also
@@ -187,12 +187,12 @@ Check if an action is allowed for an agent.
 ```bash
 amc governor check --agent my-agent --action DEPLOY --risk high --mode execute
 ```
-Output: `ALLOW`, `DENY`, or `SIMULATE` with reasoning.
+The answer is JSON: `allowed`, `effectiveMode` (`SIMULATE` or `EXECUTE`) and a reason for each condition.
 
 ### `amc governor explain`
-Explain the enforcement classification for an agent.
+Show the rule for one kind of action.
 ```bash
-amc governor explain --agent my-agent
+amc governor explain --agent my-agent --action DEPLOY
 ```
 
 ### `amc governor report`
@@ -229,8 +229,8 @@ Manage execution approval inbox.
 ```bash
 amc approvals list --agent my-agent --status pending
 amc approvals list --agent my-agent --action-class DEPLOY --risk-tier high --effective-mode execute --created-after 2026-07-01T00:00:00Z --limit 50 --json
-amc approvals approve --agent my-agent <approvalId> --mode execute --reason "approved"
-amc approvals deny --agent my-agent <approvalId> --reason "too risky"
+amc approvals approve --agent my-agent <approvalId> --mode execute --reason "approved" --username <reviewer> --roles <roles>
+amc approvals deny --agent my-agent <approvalId> --reason "too risky" --username <reviewer> --roles <roles>
 ```
 The list command is a read-only, fail-closed projection of the existing signed approval chain. It searches only stable request IDs, exposes privacy-safe filters, and returns no rows if any canonical request, decision, consumption record, or detached signature is malformed, tampered, misbound, or orphaned.
 
@@ -277,7 +277,7 @@ amc notary verify-attest /tmp/current.amcattest --pubkey <recorded-notary.pub>
 ```
 
 ### `amc trust enable-notary`
-Enable notary-backed trust mode.
+Enable notary-backed trust mode. AMC takes the secret of the notary from `AMC_NOTARY_AUTH_SECRET_FILE` or `AMC_NOTARY_AUTH_SECRET`, unless its key store has it already.
 ```bash
 amc trust enable-notary \
   --base-url http://127.0.0.1:4343 \
@@ -292,6 +292,14 @@ amc trust status
 ```
 
 ---
+
+## Model route changes
+
+`amc strategy compare --file strategies.json` compares the supplied measurements. Inspect the recommendation and evidence before applying a route. `--apply --approve` records the caller's approval statement. It provides no independent second review. For a regulated release, use your signed approval process and review the change with the accountable owner.
+
+`amc strategy list` shows the run ids. Use `amc strategy show <run-id>` and check the agent and active model before `amc strategy rollback <run-id>`. These commands also accept `latest`. Provide the same `--agent` on each command. Routes can change only when signing is available.
+
+A rollback checks the signed run and the exact active and prior route bytes. It refuses an older run if a later change is active. When the signed run says no earlier route existed, a successful rollback removes the route it installed. The paths in the record cannot choose the destination. If checks fail, keep the original files, inspect the signed resource manifest and use an approved recovery. Older records without route fingerprints need manual review.
 
 ## Vault (Secrets)
 
@@ -344,7 +352,7 @@ amc drift report --agent my-agent --out ./drift.md
 Execution freeze controls (triggered by drift/budget breach).
 ```bash
 amc freeze status --agent my-agent
-amc freeze lift --agent my-agent --incident <incidentId>
+amc freeze lift --agent my-agent --incident <incidentId> --reason "checked"
 ```
 
 ### `amc alerts init|verify|test`
@@ -387,7 +395,7 @@ Short-lived signed leases for gateway access.
 ```bash
 amc lease issue --agent my-agent --ttl 60m --scopes gateway:llm --routes /openai --rpm 60
 amc lease verify <leaseToken>
-amc lease revoke <leaseId>
+amc lease revoke --lease-id <leaseId> --reason "no longer needed"
 ```
 
 ---

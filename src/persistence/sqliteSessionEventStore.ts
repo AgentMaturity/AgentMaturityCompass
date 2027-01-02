@@ -16,6 +16,9 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { openLedger, type AppendEvidenceInput, type Ledger } from "../ledger/ledger.js";
 import { ledgerFullFsync } from "../ledger/ledgerDurability.js";
+import { runImmediateTransaction } from "../ledger/ledgerSessionTransactions.js";
+import { recordLedgerHead, sqliteStoreHistory } from "../session/ledgerHeadAnchor.js";
+import { completeSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
 import { nativeStartTarget } from "../session/sessionNativeStart.js";
 import {
   SESSION_STORE_READ_ONLY,
@@ -112,6 +115,22 @@ export class SqliteSessionEventStore implements SessionEventStore {
     return this.ledger.getAllEvents();
   }
 
+  /** Read events and their lifecycle rows at the same SQLite commit. Release
+   * the read transaction before doing signature work or opening payloads. */
+  readHistorySnapshot(): { rows: readonly EvidenceEvent[]; records: SessionRecord[] } {
+    this.assertOpen();
+    return this.ledger.db.transaction(() => ({
+      rows: this.readAllEvents(), records: this.ledger.getAllSessions()
+    }))();
+  }
+
+  /** The newest commit still begins with these rows. Every row names the one before it, so the place of the last one is enough. */
+  beginsWith(rows: readonly Pick<EvidenceEvent, "event_hash">[]): boolean {
+    this.assertOpen();
+    const last = rows.at(-1);
+    return last === undefined || sqliteStoreHistory(this.ledger.db).eventHashAt(rows.length) === last.event_hash;
+  }
+
   readSessionRecord(sessionId: string): SessionRecord | null {
     this.assertOpen();
     const row = this.ledger.db.prepare(SELECT_SESSION_ROW).get(sessionId) as SessionRecord | undefined;
@@ -141,6 +160,15 @@ export class SqliteSessionEventStore implements SessionEventStore {
       finalEventHash: after.session_final_event_hash,
       sealSig: after.session_seal_sig
     };
+  }
+
+  together<T>(work: () => T): T {
+    this.assertWritable();
+    const result = runImmediateTransaction(this.ledger.db, work);
+    // A seal inside a transaction leaves these two to whoever commits it (Ledger.sealSession).
+    completeSqliteSessionSealBoundary(this.workspace);
+    recordLedgerHead(this.workspace, "sqlite");
+    return result;
   }
 
   close(): void {

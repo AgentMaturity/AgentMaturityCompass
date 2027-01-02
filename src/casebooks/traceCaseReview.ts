@@ -31,27 +31,9 @@ import {
 import { hasProjectTraceGrant } from "../watch/projectTraceGrants.js";
 import { resolveProjectedSpan } from "../watch/traceProjection.js";
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const text = z
-  .string()
-  .min(1)
-  .max(8192)
-  .refine((value) => value.trim().length > 0, "text is blank");
-const key = z.string().min(1).max(256);
-const sourceKey = z.strictObject({
-  agentId: key,
-  projectId: key,
-  leaseId: key,
-  eventId: key,
-});
-export const traceCaseDraftInput = z.strictObject({
-  source: sourceKey,
-  dataset: key,
-  expectedHead: digest,
-  prompt: text,
-  reviewers: z.tuple([key, key]),
-  rubricDefinition: typedRubric.optional(),
-});
+import { traceCaseDraftInput } from "./traceCaseInputs.js";
+export { traceCaseDraftInput };
+const { expectedHead: digest, dataset: key, prompt: text, source: sourceKey } = traceCaseDraftInput.shape;
 const sourceRecord = sourceKey.extend({
   workspaceId: key,
   traceId: key,

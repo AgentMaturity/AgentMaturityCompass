@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import { verifyBenchmarkArtifact } from "../src/benchmarks/benchVerify.js";
 import { ingestBenchmarks } from "../src/benchmarks/benchImport.js";
 import { benchmarkStats } from "../src/benchmarks/benchStats.js";
 import { scaffoldAgent } from "../src/fleet/registry.js";
-import { initUsersConfig } from "../src/auth/authApi.js";
+import { createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { enableLanMode } from "../src/pairing/lanMode.js";
 import { createPairingCode } from "../src/pairing/pairingCodes.js";
 import { exportEvidenceBundle } from "../src/bundles/bundle.js";
@@ -38,7 +39,7 @@ import { verifyToolsConfigSignature } from "../src/toolhub/toolhubValidators.js"
 import { verifyBudgetsConfigSignature } from "../src/budgets/budgets.js";
 import { verifyAlertsConfigSignature } from "../src/drift/alerts.js";
 import { verifyApprovalPolicySignature } from "../src/approvals/approvalPolicyEngine.js";
-import { NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
+import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
 import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { pinnedTrust, workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.js";
 
@@ -319,11 +320,22 @@ describe("console + approvals + what-if + benchmarks", () => {
       expect(poll.body).not.toContain("x-amc-admin-token");
       expect(poll.body).not.toContain(lease);
 
-      const approve = await httpRequestJson({
+      // The admin token cannot approve: a signed-in OWNER records the decision that counts.
+      const adminApprove = await httpRequestJson({
         url: `http://127.0.0.1:${port}/approvals/${encodeURIComponent(intent.approvalId!)}/approve`,
         method: "POST",
         adminToken: token,
         headers: { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE },
+        body: { mode: "EXECUTE", reason: "Approved for test" }
+      });
+      expect(adminApprove.status).toBe(403);
+      const ownerSession = createSession({ workspace, user: initUsersConfig({ workspace, username: "approval-owner", password: "approval-owner-password" }).owner });
+      const approve = await httpRequestJson({
+        url: `http://127.0.0.1:${port}/approvals/${encodeURIComponent(intent.approvalId!)}/approve`,
+        method: "POST",
+        cookie: `amc_session=${ownerSession.token}`,
+        headers: { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE, [NATIVE_CSRF_HEADER]: nativeCsrfTokenForSession(ownerSession.payload),
+          origin: `http://127.0.0.1:${port}` },
         body: {
           mode: "EXECUTE",
           reason: "Approved for test"
@@ -503,12 +515,12 @@ describe("console + approvals + what-if + benchmarks", () => {
       const login = await httpRequestRaw({
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(login.status).toBe(200);
       const setCookie = login.headers["set-cookie"];
       const cookieText = Array.isArray(setCookie) ? setCookie.join(";") : String(setCookie ?? "");
-      expect(cookieText).toContain("amc_session=");
+      expect(cookieText).toMatch(/^amc_session(?:_[0-9a-f]{10})?=/);
 
       const me = await httpRequestJson({
         url: `http://127.0.0.1:${port}/auth/me`,
@@ -567,7 +579,7 @@ describe("console + approvals + what-if + benchmarks", () => {
       const blocked = await httpRequestJson({
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(blocked.status).toBe(403);
 
@@ -590,7 +602,7 @@ describe("console + approvals + what-if + benchmarks", () => {
         url: `http://127.0.0.1:${port}/auth/login`,
         method: "POST",
         cookie: pairCookie,
-        body: { username: "owner", password: "owner-pass-1234" }
+        body: { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       });
       expect(login.status).toBe(200);
 
@@ -606,7 +618,7 @@ describe("console + approvals + what-if + benchmarks", () => {
         method: "GET"
       });
       expect(loginPage.body).not.toContain(created.code);
-      expect(loginPage.body).not.toMatch(/amc_session=|amc_pairing=|x-amc-admin-token=[A-Za-z0-9]/);
+      expect(loginPage.body).not.toMatch(/amc_session(?:_[0-9a-f]{10})?=|amc_pairing=|x-amc-admin-token=[A-Za-z0-9]/);
     } finally {
       await server.close();
     }
@@ -743,7 +755,7 @@ describe("console + approvals + what-if + benchmarks", () => {
       expect(page.status).toBe(200);
       expect(app.status).toBe(200);
       expect(evidence.status).toBe(200);
-      expect(page.body).toContain("Compass Console");
+      expect(page.body).toContain(" · AMC</title>");
       expect(app.body).toContain("renderAuthScreen");
       expect(app.body).toContain("renderEvidence");
       expect(evidence.body).toContain('data-page="evidence"');

@@ -6,8 +6,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { KeyProviderError } from '../keys/provider.js';
-import { bodyJson, apiSuccess, apiError, isRequestBodyError, queryParam, pathParam } from './apiHelpers.js';
+import { bodyJson, apiSuccess, apiError, isRequestBodyError, queryParam, pathParam, startingErrorStatus } from './apiHelpers.js';
+import { requestFile, requestRegistryKey } from './requestFile.js';
 import { withWorkspaceScope } from '../enforce/evidenceEmitter.js';
+import { RegistryRefused } from '../registry/staticRegistry.js';
 
 const guardrailMutationBodySchema = z.object({
   name: z.string().trim().min(1)
@@ -66,7 +68,7 @@ export async function handleToolsRoute(
         const out = initToolhubConfig(workspace);
         apiSuccess(res, { initialized: true, ...out }, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Tools init failed');
+        apiError(res, startingErrorStatus(err), err instanceof Error ? err.message : 'Tools init failed');
       }
       return true;
     }
@@ -105,7 +107,9 @@ export async function handleToolsRoute(
       try {
         const { listGuardrailsWithRuntimeStatus } = await import('../enforce/guardrailRuntimeBindings.js');
         const list = listGuardrailsWithRuntimeStatus(workspace);
-        apiSuccess(res, { guardrails: list, total: list.length });
+        const { inputGuardMode } = await import('../enforce/untrustedInputGuard.js');
+        const guard = inputGuardMode(workspace);
+        apiSuccess(res, { guardrails: list, total: list.length, untrustedInputGuard: guard.unreadable ? null : guard.mode });
       } catch (err) {
         apiError(res, guardrailErrorStatus(err), guardrailErrorMessage(err, 'Guardrails list failed'));
       }
@@ -266,10 +270,10 @@ export async function handleToolsRoute(
         const body = await bodyJson<{ outDir: string }>(req);
         if (!body.outDir) { apiError(res, 400, 'Required: outDir'); return true; }
         const { pluginKeygenCli } = await import('../plugins/pluginCli.js');
-        const out = pluginKeygenCli({ outDir: body.outDir });
+        const out = pluginKeygenCli({ outDir: requestFile(workspace, body.outDir, 'write') });
         apiSuccess(res, out, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Plugin keygen failed');
+        apiError(res, err instanceof RegistryRefused ? 409 : 500, err instanceof Error ? err.message : 'Plugin keygen failed');
       }
       return true;
     }
@@ -282,7 +286,7 @@ export async function handleToolsRoute(
           apiError(res, 400, 'Required: inputDir, keyPath, outFile'); return true;
         }
         const { pluginPackCli } = await import('../plugins/pluginCli.js');
-        const out = pluginPackCli(body);
+        const out = pluginPackCli({ inputDir: requestFile(workspace, body.inputDir, 'content'), keyPath: requestFile(workspace, body.keyPath, 'check'), outFile: requestFile(workspace, body.outFile, 'write') });
         apiSuccess(res, out, 201);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin pack failed');
@@ -300,7 +304,7 @@ export async function handleToolsRoute(
         const refused = requestTrustOverride(body);
         if (refused) { apiError(res, 400, refused); return true; }
         const { pluginVerifyCli } = await import('../plugins/pluginCli.js');
-        const out = pluginVerifyCli({ file: body.file, trust: loadTrustContext() });
+        const out = pluginVerifyCli({ file: requestFile(workspace, body.file, 'check'), trust: loadTrustContext() });
         apiSuccess(res, out);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin verify failed');
@@ -318,7 +322,7 @@ export async function handleToolsRoute(
         const refused = requestTrustOverride(body);
         if (refused) { apiError(res, 400, refused); return true; }
         const { pluginPrintCli } = await import('../plugins/pluginCli.js');
-        const out = pluginPrintCli(body.file, loadTrustContext());
+        const out = pluginPrintCli(requestFile(workspace, body.file, 'check'), loadTrustContext());
         apiSuccess(res, out);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin print failed');
@@ -394,10 +398,10 @@ export async function handleToolsRoute(
         const body = await bodyJson<{ dir: string; registryId?: string; registryName?: string }>(req);
         if (!body.dir) { apiError(res, 400, 'Required: dir'); return true; }
         const { pluginRegistryInitCli } = await import('../plugins/pluginCli.js');
-        const out = pluginRegistryInitCli(body);
+        const out = pluginRegistryInitCli({ dir: requestFile(workspace, body.dir, 'write'), registryId: body.registryId, registryName: body.registryName });
         apiSuccess(res, out, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Plugin registry init failed');
+        apiError(res, err instanceof RegistryRefused ? 409 : 500, err instanceof Error ? err.message : 'Plugin registry init failed');
       }
       return true;
     }
@@ -410,10 +414,10 @@ export async function handleToolsRoute(
           apiError(res, 400, 'Required: dir, pluginFile, registryKeyPath'); return true;
         }
         const { pluginRegistryPublishCli } = await import('../plugins/pluginCli.js');
-        const out = pluginRegistryPublishCli(body);
+        const out = pluginRegistryPublishCli({ dir: requestFile(workspace, body.dir, 'write'), pluginFile: requestFile(workspace, body.pluginFile, 'check'), registryKeyPath: requestRegistryKey(workspace, body.registryKeyPath) });
         apiSuccess(res, out, 201);
       } catch (err) {
-        apiError(res, 500, err instanceof Error ? err.message : 'Plugin registry publish failed');
+        apiError(res, err instanceof RegistryRefused ? 409 : 500, err instanceof Error ? err.message : 'Plugin registry publish failed');
       }
       return true;
     }
@@ -427,7 +431,7 @@ export async function handleToolsRoute(
         const refused = requestTrustOverride(body);
         if (refused) { apiError(res, 400, refused); return true; }
         const { pluginRegistryVerifyCli } = await import('../plugins/pluginCli.js');
-        const out = pluginRegistryVerifyCli(body.dir, loadTrustContext());
+        const out = pluginRegistryVerifyCli(requestFile(workspace, body.dir, 'check'), loadTrustContext());
         apiSuccess(res, out);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin registry verify failed');
@@ -441,7 +445,8 @@ export async function handleToolsRoute(
         const body = await bodyJson<{ registry: string; query?: string }>(req);
         if (!body.registry) { apiError(res, 400, 'Required: registry'); return true; }
         const { pluginSearchCli } = await import('../plugins/pluginCli.js');
-        const out = await withWorkspaceScope(workspace, () => pluginSearchCli(body));
+        const { resolvePluginRegistryBase } = await import('../plugins/pluginStore.js');
+        const out = await withWorkspaceScope(workspace, () => pluginSearchCli({ ...body, registry: /^https?:/.test(body.registry) ? resolvePluginRegistryBase(body.registry, workspace) : requestFile(workspace, body.registry, 'check') }));
         apiSuccess(res, out);
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin search failed');
@@ -535,7 +540,7 @@ export async function handleToolsRoute(
         const body = await bodyJson<{ pubkeyPath: string }>(req);
         if (!body.pubkeyPath) { apiError(res, 400, 'Required: pubkeyPath'); return true; }
         const { pluginRegistryFingerprintFromFile } = await import('../plugins/pluginCli.js');
-        const fingerprint = pluginRegistryFingerprintFromFile(body.pubkeyPath);
+        const fingerprint = pluginRegistryFingerprintFromFile(requestFile(workspace, body.pubkeyPath, 'check'));
         apiSuccess(res, { fingerprint });
       } catch (err) {
         apiError(res, 500, err instanceof Error ? err.message : 'Plugin registry-fingerprint failed');

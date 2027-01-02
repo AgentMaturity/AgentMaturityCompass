@@ -26,7 +26,8 @@ amc harness verify <session>    # does this workspace still match what that sess
 ```
 
 `amc harness show` lists the workspace part and its digest. Give it the same `--agent` and `--credentials-home` as the
-session you compare with: a credentials home brings its own skills, sub-agent definitions and MCP servers. The model,
+session you compare with: a credentials home brings its own skills, sub-agent definitions and MCP servers. Without the
+flag, the skills accepted in AMC's own home count, as they do in a session. The model,
 the prompt, the tools offered and the run settings are fixed only when a session starts (they depend on how it is
 started), so the full harness digest is in the session's own record. The workspace part digest that `show` prints
 equals the workspace part of a session started with the same flags and without changes in between. It also prints
@@ -83,7 +84,7 @@ Workspace part (read from the workspace and this machine):
 | Folder trust | whether this machine trusts the folder (why is kept beside the record, not in its digest) |
 | Instruction files | each loaded file (`AGENTS.md` and the like) and its imports: path in the folder and fingerprint |
 | Hooks | whether the folder's hooks run (folder trust and the organisation floor decide), their status, and the trust mark of the hooks file and its scripts |
-| Skills | each skill the session is offered (from its own skill folders and credentials home; a sub-agent's only its own): name, tier (signed, reviewed, unreviewed), where it comes from, fingerprints. Reviewing a skill changes its tier, so a review alone changes the harness |
+| Skills | each skill the session is offered (from the folder's own skill folders and AMC's home, or the credentials home it names; a sub-agent's only its own): name, tier (signed, reviewed, unreviewed), where it comes from, fingerprints. Reviewing a skill changes its tier, so a review alone changes the harness |
 | Tools policy | fingerprint of the signed `.amc/tools.yaml` (this also covers the checks run when the agent stops) |
 | Action policy, approval policy, budgets | fingerprints of the parsed files, so line endings, comments and key order do not count; a missing approval policy counts as the default one AMC writes |
 | Compiled policy | the active compiled policy and plan fingerprints, or none |

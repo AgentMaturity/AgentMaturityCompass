@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, test } from "vitest";
 import YAML from "yaml";
+import { verifyAmcConfigSignature } from "../src/workspace.js";
 
 const roots: string[] = [];
 
@@ -47,6 +48,9 @@ describe("minimal startup setup", () => {
     expect(config.supervise.extraEnv.AMC_ENV).toBe("dev");
     // The same local vault-backed workspace `amc up` and bare `amc` create, so the same trust boundary: the first score is not INVALID.
     expect(config.security.trustBoundaryMode).toBe("isolated");
+    // T-107: anchoring is offered as a printed pointer only; nothing is sent anywhere.
+    expect(result.stdout).toContain("no public log anchor");
+    expect(result.stdout).toContain("docs/PUBLIC_ANCHORING.md");
   });
 
   test("init writes the isolated trust boundary; --trust-boundary shared is honoured", () => {
@@ -54,6 +58,8 @@ describe("minimal startup setup", () => {
     const plain = runCli(isolated, ["init"], "synthetic-init-trust-boundary");
     expect(plain.status, plain.stderr || plain.stdout).toBe(0);
     expect(YAML.parse(readFileSync(join(isolated, ".amc", "amc.config.yaml"), "utf8")).security.trustBoundaryMode).toBe("isolated");
+    // The declaration counts only when the configuration is signed (detectTrustBoundaryViolation), so pin that too.
+    expect(verifyAmcConfigSignature(isolated).valid).toBe(true);
     const shared = tempRoot();
     const asked = runCli(shared, ["init", "--minimal", "--trust-boundary", "shared"]);
     expect(asked.status, asked.stderr || asked.stdout).toBe(0);
@@ -84,7 +90,7 @@ describe("minimal startup setup", () => {
   test("docs and generated command references expose the minimal startup path", () => {
     const read = (path: string): string => readFileSync(join(process.cwd(), path), "utf8");
 
-    expect(read("README.md")).toContain("amc init --minimal");
+    expect(read("docs/COMMANDS_BY_JOB.md")).toContain("amc init --minimal");
     expect(read("docs/GETTING_STARTED.md")).toContain("amc quickstart --minimal");
     expect(read("docs/QUICKSTART.md")).toContain("amc init --minimal");
     expect(read("docs/CLI_COMMAND_INVENTORY.md")).toContain("`--minimal`");

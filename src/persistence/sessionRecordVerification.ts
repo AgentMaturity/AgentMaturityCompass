@@ -2,7 +2,7 @@
 import type { EvidenceEvent, SessionRecord } from "../types.js";
 import { verifyHexDigest } from "../crypto/keys.js";
 import { GATEWAY_SESSION_STALE_AFTER_MS, LEGACY_START_GRACE_MS } from "../ledger/sessionLiveness.js";
-import { extractEnvelope } from "../session/sessionTypes.js";
+import { rowEnvelope } from "../session/sessionTypes.js";
 import type { SessionSealVerification } from "../session/sessionSealVerification.js";
 import { decodeSessionSeal, sessionSealDigest } from "../trust/sessionSealFormat.js";
 import { isSha256HexDigest, normalizeSha256 } from "../utils/hash.js";
@@ -49,8 +49,8 @@ function orphanReason(events: readonly EvidenceEvent[], record: SessionRecord | 
   if (events.length === 0) {
     return unsealed && now - record.started_ts > Math.min(LEGACY_START_GRACE_MS, legacyStaleAfterMs) ? "empty-start" : null;
   }
-  const firstNative = events.find(row => extractEnvelope(row.meta_json) !== null);
-  if (!firstNative || extractEnvelope(firstNative.meta_json)?.seq !== 0) return null;
+  const firstNative = events.find(row => rowEnvelope(row) !== null);
+  if (!firstNative || rowEnvelope(firstNative)?.seq !== 0) return null;
   if (openingDisagrees(firstNative, record)) return null;
   if (firstNative.event_type !== "session/open") return "missing-open";
   return unsealed && events.some(row => row.event_type === "session/close") ? "missing-seal" : null;
@@ -80,7 +80,7 @@ export function sessionLifecycleIdentityErrors(events: readonly EvidenceEvent[],
   const seen = new Set<string>();
   const errors: string[] = [];
   for (const row of events) {
-    if (seen.has(row.session_id) || extractEnvelope(row.meta_json) === null) continue;
+    if (seen.has(row.session_id) || rowEnvelope(row) === null) continue;
     seen.add(row.session_id);
     const record = byId.get(row.session_id);
     if (record && openingDisagrees(row, record)) {

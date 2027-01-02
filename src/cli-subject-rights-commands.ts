@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { closeSync, constants, openSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import chalk from "chalk";
 import inquirer from "inquirer";
@@ -8,7 +8,7 @@ import { getMode } from "./mode/mode.js";
 import { MAX_SUBJECT_SEARCH_MILLISECONDS } from "./session/subjectSearchHistory.js";
 import { MANUAL_CONTENT_MESSAGE, NARROW_SUBJECT_SEARCH, subjectOmissionName } from "./session/subjectSearchOmissions.js";
 import { readContained } from "./utils/containedFs.js";
-import { toErrorMessage } from "./utils/errors.js";
+import { promptAborted, toErrorMessage } from "./utils/errors.js";
 import { escapeTerminalControls, oneLineText } from "./utils/terminalEscape.js";
 import { agentMarker, interactiveOperator } from "./vault/operatorContext.js";
 import type { DsarCliType } from "./vault/dsarCli.js";
@@ -47,7 +47,7 @@ async function operatorAction<T>(
     const out = await action(workspace);
     console.log(opts.json ? json(out) : render(out));
   } catch (error) {
-    const message = error instanceof CommandRefusal ? error.message : ACTION_FAILED;
+    const message = error instanceof CommandRefusal || promptAborted(error) ? toErrorMessage(error) : ACTION_FAILED;
     if (opts.json) console.log(json({ ok: false, error: message }));
     else console.error(message);
     process.exitCode = 1;
@@ -147,7 +147,8 @@ export function registerSessionSearchCommand(session: Command): void {
           ...(quarantined && ids.length < quarantined.count ? ["Some quarantined session IDs were withheld."] : []),
           ...result.contentOmissions.filter(entry => entry.code !== "quarantined-sessions")
             .map(entry => `${subjectOmissionName(entry.code)} (${entry.count}) ${MANUAL_CONTENT_MESSAGE}.`),
-          ...(result.searchHint === undefined ? [] : [result.searchHint])
+          ...(result.searchHint === undefined ? [] : [result.searchHint]),
+          "To read the lines and the names of your chats, type: amc session find <words>"
         ].join("\n"));
       });
     });
@@ -276,8 +277,15 @@ function registerLegacyRequestCommands(dsar: Command): void {
 function registerLegacyListCommands(dsar: Command, vault: Command): void {
   dsar.command("list").description("List persistent DSAR requests")
     .option("--json", "Output as JSON")
-    .action((opts: { json?: boolean }) => legacyAction(opts, async () =>
-      (await import("./vault/dsarCli.js")).listDsarForCli({ workspace: process.cwd() }), ({ requests, storePath, auditPath }) => {
+    .action((opts: { json?: boolean }) => legacyAction(opts, async () => {
+      const recorded = existsSync(join(process.cwd(), ".amc", "evidence.sqlite"));
+      if (!recorded) process.stderr.write("[amc] This folder has no record, so AMC lists only the requests in its own store, not the signed ones.\n");
+      const signed = recorded ? (await import("./vault/dsarRequestList.js")).listSubjectRequests(process.cwd()) : [];
+      return { ...(await import("./vault/dsarCli.js")).listDsarForCli({ workspace: process.cwd() }), ...(signed.length > 0 && { signed }) };
+    }, ({ requests, storePath, auditPath, signed = [] }) => {
+      if (signed.length > 0) console.log(chalk.bold.green("\nSigned requests"));
+      for (const { id, kind, openedTs, next } of signed)
+        console.log(`  ${new Date(openedTs).toLocaleDateString("en-GB")}  ${(kind ?? "unreadable").padEnd(18)}  ${next === null ? `answered: ${id}` : `next: ${next}`}`);
       console.log(chalk.bold.green("\nDSAR requests"));
       if (requests.length === 0) {
         console.log(chalk.gray("  No DSAR requests found."));

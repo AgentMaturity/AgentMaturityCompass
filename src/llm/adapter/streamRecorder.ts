@@ -48,7 +48,8 @@ import type { StreamChunk, StreamTokenUsage } from "../streamChunk.js";
 import type { LlmFailure } from "../llmFailure.js";
 import { isRetryableFailure } from "../retryPolicy.js";
 import type { PinnedRoute } from "./adapterRegistry.js";
-import { scrubCredential } from "./credentialGuard.js";
+import { containsCredential, scrubCredential } from "./credentialGuard.js";
+import { ReportedModel } from "../../session/reportedModel.js";
 
 /** Thrown when a stream produced a block this seam cannot honestly record. */
 export class LlmRecordingError extends Error {
@@ -81,11 +82,14 @@ export interface StreamRecorderInit {
 
 /** A settled dispatch: the full assembly, and the row that closed it. */
 export interface SettledStream {
+  readonly webContinuation?: import("../web/webLimits.js").Continuation;
   readonly assembly: StreamAssembly;
   /** The `request/response` or `request/failure` row. */
   readonly outcomeEventId: string;
   /** Null on the success path. */
   readonly failure: LlmFailure | null;
+  /** The connection never opened (the code, for example ECONNREFUSED), as in the row. */
+  readonly connectFailed?: string;
 }
 
 /** What the settlement observer is told: the assembly, the rows written for it, and whether the request failed. */
@@ -106,7 +110,8 @@ function recordUsage(usage: StreamTokenUsage | null, complete = true): RecordedU
     outputTokens: usage?.outputTokens ?? 0,
     cacheReadTokens: usage?.cacheReadTokens ?? null,
     cacheWriteTokens: usage?.cacheWriteTokens ?? null,
-    reasoningTokens: usage?.reasoningTokens ?? null
+    reasoningTokens: usage?.reasoningTokens ?? null,
+    ...(usage?.speed === undefined ? {} : { speed: usage.speed })
   };
 }
 
@@ -131,12 +136,18 @@ export class StreamRecorder {
 
   private settled = false;
 
+  private readonly reported: ReportedModel;
+
   private settlementObserver: ((settlement: RecordedSettlement) => void) | null = null;
 
   constructor(init: StreamRecorderInit) {
     this.init = init;
     this.startedAtMs = init.now();
+    this.reported = new ReportedModel((name) => containsCredential(name, init.secret));
   }
+
+  /** Each name of a model that the provider gives with this answer. */
+  readonly hearModel = (name: unknown): void => { this.reported.hear(name); };
 
   /** Called once, after the settlement rows are written (HP-27: the live preview closes its commitments here). */
   observeSettlement(observer: (settlement: RecordedSettlement) => void): void {
@@ -202,6 +213,7 @@ export class StreamRecorder {
     this.settled = true;
     const finishLabel = failed?.kind ?? assembly.finishReason?.kind ?? "unknown";
     const blocks = this.recordBlocks(assembly, finishLabel);
+    const reportedModel = this.reported.value;
     const base = {
       headerEventId: this.init.headerEventId,
       requestDigest: this.init.requestDigest,
@@ -210,7 +222,9 @@ export class StreamRecorder {
       adapterVersion: this.init.pinned.adapterVersion,
       durationMs: this.init.now() - this.startedAtMs,
       blocks,
-      ...(this.init.dispatchAttempted === undefined ? {} : { dispatchAttempted: this.init.dispatchAttempted() })
+      ...(this.init.dispatchAttempted === undefined ? {} : { dispatchAttempted: this.init.dispatchAttempted() }),
+      // "It gave no name" is only known about an answer that came to its end.
+      ...(reportedModel === undefined || (reportedModel === null && failed !== null) ? {} : { reportedModel })
     };
 
     const params: RequestOutcomeParams =
@@ -248,7 +262,7 @@ export class StreamRecorder {
 
     const ref: SessionEventRef = this.init.session.recordRequestOutcome(params);
     this.settlementObserver?.({ assembly, outcomeEventId: ref.eventId, failed: failed !== null, blocks });
-    return { assembly, outcomeEventId: ref.eventId, failure: failed?.failure ?? null };
+    return { assembly, outcomeEventId: ref.eventId, failure: failed?.failure ?? null, ...(failed?.connectFailed === undefined ? {} : { connectFailed: failed.connectFailed }) };
   }
 
   /** Provider facts, with any resolved credential value removed first. */
@@ -364,6 +378,7 @@ export class StreamRecorder {
           stopReason,
           content: block.text,
           ...(block.gemini === undefined ? {} : { gemini: { ...block.gemini, headerEventId: this.init.headerEventId } }),
+          ...(block.openai === undefined ? {} : { openai: { ...block.openai, headerEventId: this.init.headerEventId } }),
           ...(block.kind !== "thinking" || block.anthropic === undefined ? {} : { anthropic: { ...block.anthropic, headerEventId: this.init.headerEventId } })
         }).eventId;
       case "tool_use":

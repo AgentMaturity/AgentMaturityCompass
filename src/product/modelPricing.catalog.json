@@ -1,0 +1,676 @@
+{
+  "schema": "amc-model-pricing/1",
+  "reviewDate": "2026-12-14",
+  "models": {
+    "gpt-4o": {
+      "model": "gpt-4o",
+      "inputPer1kTokens": 0.0025,
+      "outputPer1kTokens": 0.01,
+      "contextWindow": 128000,
+      "typicalLatencyMs": 800,
+      "qualityScore": 0.95,
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "cacheReadPer1kTokens": 0.00125,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-4o",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "maxOutputTokens": 16384,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": null,
+      "through": "2027-01-13",
+      "inputAccounting": "uncached-and-read"
+    },
+    "gpt-4o-mini": {
+      "model": "gpt-4o-mini",
+      "inputPer1kTokens": 0.00015,
+      "outputPer1kTokens": 0.0006,
+      "contextWindow": 128000,
+      "typicalLatencyMs": 400,
+      "qualityScore": 0.85,
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "cacheReadPer1kTokens": 7.5e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "maxOutputTokens": 16384,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": null,
+      "through": "2027-01-13",
+      "inputAccounting": "uncached-and-read"
+    },
+    "gpt-5.4-mini": {
+      "model": "gpt-5.4-mini",
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 400000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.00075,
+      "outputPer1kTokens": 0.0045,
+      "cacheReadPer1kTokens": 7.5e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true,
+      "inputAccounting": "uncached-and-read"
+    },
+    "gpt-6.3-astra": {
+      "model": "gpt-6.3-astra",
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.008,
+      "outputPer1kTokens": 0.04,
+      "cacheReadPer1kTokens": 0.0004,
+      "cacheWritePer1kTokens": 0.01,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": [
+        {
+          "upToInputTokens": 272000,
+          "inputPer1kTokens": 0.008,
+          "outputPer1kTokens": 0.04,
+          "cacheReadPer1kTokens": 0.0004,
+          "cacheWritePer1kTokens": 0.01
+        },
+        {
+          "upToInputTokens": null,
+          "inputPer1kTokens": 0.016,
+          "outputPer1kTokens": 0.06,
+          "cacheReadPer1kTokens": 0.0008,
+          "cacheWritePer1kTokens": 0.02
+        }
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true
+    },
+    "gpt-6.2-sol": {
+      "model": "gpt-6.2-sol",
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.002,
+      "outputPer1kTokens": 0.01,
+      "cacheReadPer1kTokens": 0.0001,
+      "cacheWritePer1kTokens": 0.0025,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": [
+        {
+          "upToInputTokens": 272000,
+          "inputPer1kTokens": 0.002,
+          "outputPer1kTokens": 0.01,
+          "cacheReadPer1kTokens": 0.0001,
+          "cacheWritePer1kTokens": 0.0025
+        },
+        {
+          "upToInputTokens": null,
+          "inputPer1kTokens": 0.004,
+          "outputPer1kTokens": 0.015,
+          "cacheReadPer1kTokens": 0.0002,
+          "cacheWritePer1kTokens": 0.005
+        }
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true
+    },
+    "gpt-6.1-terra": {
+      "model": "gpt-6.1-terra",
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.001,
+      "outputPer1kTokens": 0.005,
+      "cacheReadPer1kTokens": 5e-05,
+      "cacheWritePer1kTokens": 0.00125,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": [
+        {
+          "upToInputTokens": 272000,
+          "inputPer1kTokens": 0.001,
+          "outputPer1kTokens": 0.005,
+          "cacheReadPer1kTokens": 5e-05,
+          "cacheWritePer1kTokens": 0.00125
+        },
+        {
+          "upToInputTokens": null,
+          "inputPer1kTokens": 0.002,
+          "outputPer1kTokens": 0.0075,
+          "cacheReadPer1kTokens": 0.0001,
+          "cacheWritePer1kTokens": 0.0025
+        }
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true
+    },
+    "gpt-6-luna": {
+      "model": "gpt-6-luna",
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.0001,
+      "outputPer1kTokens": 0.0005,
+      "cacheReadPer1kTokens": 1e-05,
+      "cacheWritePer1kTokens": 0.000125,
+      "pricingSource": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": [
+        {
+          "upToInputTokens": 272000,
+          "inputPer1kTokens": 0.0001,
+          "outputPer1kTokens": 0.0005,
+          "cacheReadPer1kTokens": 1e-05,
+          "cacheWritePer1kTokens": 0.000125
+        },
+        {
+          "upToInputTokens": null,
+          "inputPer1kTokens": 0.0002,
+          "outputPer1kTokens": 0.00075,
+          "cacheReadPer1kTokens": 2e-05,
+          "cacheWritePer1kTokens": 0.00025
+        }
+      ],
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true
+    },
+    "claude-haiku-5-5": {
+      "model": "claude-haiku-5-5",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.0001,
+      "outputPer1kTokens": 0.0005,
+      "cacheReadPer1kTokens": 1e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": [
+        {
+          "upToInputTokens": 100000,
+          "inputPer1kTokens": 0.0001,
+          "outputPer1kTokens": 0.0005,
+          "cacheReadPer1kTokens": 1e-05,
+          "cacheWritePer1kTokens": null
+        },
+        {
+          "upToInputTokens": null,
+          "inputPer1kTokens": 0.0005,
+          "outputPer1kTokens": 0.0025,
+          "cacheReadPer1kTokens": 5e-05,
+          "cacheWritePer1kTokens": null
+        }
+      ],
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-sonnet-4-6": {
+      "model": "claude-sonnet-4-6",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.003,
+      "outputPer1kTokens": 0.015,
+      "cacheReadPer1kTokens": 0.0003,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-sonnet-5-5": {
+      "model": "claude-sonnet-5-5",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.002,
+      "outputPer1kTokens": 0.01,
+      "cacheReadPer1kTokens": 0.0001,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-opus-5-5": {
+      "model": "claude-opus-5-5",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.004,
+      "outputPer1kTokens": 0.02,
+      "cacheReadPer1kTokens": 0.0002,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-sonnet-5-6": {
+      "model": "claude-sonnet-5-6",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.002,
+      "outputPer1kTokens": 0.01,
+      "cacheReadPer1kTokens": 0.0001,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-24",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-opus-5-6": {
+      "model": "claude-opus-5-6",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.004,
+      "outputPer1kTokens": 0.02,
+      "cacheReadPer1kTokens": 0.0002,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-24",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "claude-fable-5-2": {
+      "model": "claude-fable-5-2",
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.008,
+      "outputPer1kTokens": 0.04,
+      "cacheReadPer1kTokens": 0.0002,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingAsOf": "2026-12-24",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": true
+    },
+    "gemini-3.8-flash": {
+      "model": "gemini-3.8-flash",
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.00075,
+      "outputPer1kTokens": 0.00375,
+      "cacheReadPer1kTokens": 7.5e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-3.8-flash",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": null,
+      "through": "2026-12-31",
+      "successor": {
+        "effective": "2027-01-01",
+        "inputPer1kTokens": 0.0015,
+        "outputPer1kTokens": 0.0075,
+        "cacheReadPer1kTokens": 0.00015,
+        "cacheWritePer1kTokens": null
+      },
+      "inputAccounting": "uncached-and-read"
+    },
+    "gemini-4-carbon": {
+      "model": "gemini-4-carbon",
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.004,
+      "outputPer1kTokens": 0.02,
+      "cacheReadPer1kTokens": 0.0002,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-4-carbon",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true,
+      "through": "2027-01-11",
+      "successor": {
+        "effective": "2027-01-12",
+        "inputPer1kTokens": 0.004,
+        "outputPer1kTokens": 0.02,
+        "cacheReadPer1kTokens": 0.0002,
+        "cacheWritePer1kTokens": 0.005
+      },
+      "inputAccounting": "uncached-and-read"
+    },
+    "gemini-4-neon": {
+      "model": "gemini-4-neon",
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.003,
+      "outputPer1kTokens": 0.015,
+      "cacheReadPer1kTokens": 0.00015,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-4-neon",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true,
+      "through": "2027-01-11",
+      "successor": {
+        "effective": "2027-01-12",
+        "inputPer1kTokens": 0.003,
+        "outputPer1kTokens": 0.015,
+        "cacheReadPer1kTokens": 0.00015,
+        "cacheWritePer1kTokens": 0.00375
+      },
+      "inputAccounting": "uncached-and-read"
+    },
+    "gemini-helium": {
+      "model": "gemini-helium",
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.0015,
+      "outputPer1kTokens": 0.0075,
+      "cacheReadPer1kTokens": 7.5e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-helium",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true,
+      "through": "2027-01-11",
+      "successor": {
+        "effective": "2027-01-12",
+        "inputPer1kTokens": 0.0015,
+        "outputPer1kTokens": 0.0075,
+        "cacheReadPer1kTokens": 7.5e-05,
+        "cacheWritePer1kTokens": 0.001875
+      },
+      "inputAccounting": "uncached-and-read"
+    },
+    "gemini-3.5-flash-lite": {
+      "model": "gemini-3.5-flash-lite",
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1048576,
+      "maxOutputTokens": 65536,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.0003,
+      "outputPer1kTokens": 0.0025,
+      "cacheReadPer1kTokens": 3e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite",
+      "pricingAsOf": "2026-12-25",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "video",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "reasoning": true,
+      "inputAccounting": "uncached-and-read"
+    },
+    "deepseek-flash": {
+      "model": "deepseek-flash",
+      "providerId": "deepseek",
+      "protocol": "deepseek-chat-completions",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 384000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.00015,
+      "outputPer1kTokens": 0.0006,
+      "cacheReadPer1kTokens": 3e-06,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://api-docs.deepseek.com/quick_start/pricing/",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": null,
+      "peak": {
+        "inputPer1kTokens": 0.0003,
+        "outputPer1kTokens": 0.0012,
+        "cacheReadPer1kTokens": 6e-06,
+        "cacheWritePer1kTokens": null
+      },
+      "inputAccounting": "uncached-and-read"
+    },
+    "deepseek-v4-pro": {
+      "model": "deepseek-v4-pro",
+      "providerId": "deepseek",
+      "protocol": "deepseek-chat-completions",
+      "contextWindow": 1000000,
+      "maxOutputTokens": 384000,
+      "typicalLatencyMs": null,
+      "qualityScore": null,
+      "inputPer1kTokens": 0.00066,
+      "outputPer1kTokens": 0.00198,
+      "cacheReadPer1kTokens": 2.2e-05,
+      "cacheWritePer1kTokens": null,
+      "pricingSource": "https://api-docs.deepseek.com/quick_start/pricing/",
+      "pricingAsOf": "2026-12-14",
+      "pricingFreshness": "verified",
+      "tiers": null,
+      "modalities": null,
+      "reasoning": null,
+      "peak": {
+        "inputPer1kTokens": 0.00132,
+        "outputPer1kTokens": 0.00396,
+        "cacheReadPer1kTokens": 4.4e-05,
+        "cacheWritePer1kTokens": null
+      },
+      "inputAccounting": "uncached-and-read"
+    }
+  },
+  "legacyReviewDate": "2026-08-21",
+  "legacyContexts": {
+    "claude-sonnet-4-20250514": {
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 200000
+    },
+    "gemini-flash": {
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1000000
+    },
+    "gpt-4-turbo": {
+      "providerId": "openai",
+      "protocol": "openai-chat-completions",
+      "contextWindow": 128000
+    },
+    "claude-3.5-sonnet": {
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 200000
+    },
+    "claude-3-opus": {
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 200000
+    },
+    "claude-3-haiku": {
+      "providerId": "anthropic",
+      "protocol": "anthropic-messages",
+      "contextWindow": 200000
+    },
+    "gemini-1.5-pro": {
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 2000000
+    },
+    "gemini-1.5-flash": {
+      "providerId": "google",
+      "protocol": "gemini-generate-content",
+      "contextWindow": 1000000
+    }
+  }
+}

@@ -1,0 +1,176 @@
+/* "Research a question" in a chat (chat/study.js): the box, the plan, how far it is, and the report. */
+.c-study-ask fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.c-study-ask legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.c-study-ask fieldset label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+}
+
+.c-study-ask fieldset input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+  accent-color: var(--ink);
+}
+
+.c-study-ask small {
+  display: block;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.c-study-plan {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0;
+  padding: 22px;
+}
+
+.c-study-plan header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.c-study-plan h2 {
+  font-size: 19px;
+}
+
+.c-study-plan ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 0 24px;
+}
+
+.c-study-plan li {
+  padding-left: 6px;
+}
+
+.c-study-plan li input {
+  width: calc(100% - 104px);
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--r-ctl);
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+.c-study-plan > .c-act {
+  justify-self: start;
+}
+
+.c-study {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  margin-bottom: 10px;
+}
+
+.c-study p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.c-study .tiny {
+  flex-basis: 100%;
+}
+
+.c-src {
+  padding: 0 .12em;
+  font-weight: 600;
+}
+
+.c-sources ol {
+  margin: 4px 0 12px;
+  padding-left: 28px;
+}
+
+.c-sources ol a {
+  min-height: 0;
+  padding: 4px 0;
+}
+
+.c-sources ul {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+/* The page to print has buttons of its own. */
+.c-page .c-sources .btn {
+  display: none;
+}
+
+/* Formulas (look/formula.js). A long one moves under the hand, and the page does not. */
+math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math; /* a font that can draw a tall bracket */
+}
+
+.w-formula {
+  overflow-x: auto;
+  margin: 0 0 14px;
+  padding: 4px 0;
+}
+
+.w-formula math {
+  font-size: 1.12em;
+}
+
+.w-lines mtd {
+  padding-inline: 0;
+  text-align: left;
+}
+
+.w-lines mtd:nth-child(odd) {
+  text-align: right;
+}
+
+.w-cases mtd {
+  text-align: left;
+}
+
+.w-boxed {
+  padding: 4px 8px;
+  border: 1px solid currentcolor;
+}
+
+/* Make a picture (chat/newPicture.js). */
+.c-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
+.c-study-ask .c-row label {
+  align-items: center;
+}
+
+.c-study-ask .c-row input {
+  margin-top: 0;
+}
+
+.c-made-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  margin: 12px auto;
+  border-radius: 12px;
+}

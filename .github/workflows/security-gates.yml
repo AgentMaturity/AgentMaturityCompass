@@ -1,0 +1,98 @@
+name: Security gates
+
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    name: CodeQL for JavaScript and TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+
+  dependency-review:
+    name: Review dependency changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never
+
+  secret-scan:
+    name: Scan tracked files and Git history
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify and run Gitleaks 8.30.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          scanner="$(mktemp -d "$RUNNER_TEMP/amc-scan.XXXXXX")"
+          (
+            cd "$scanner"
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 3 \
+              https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scanner.tar.gz
+            echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scanner.tar.gz" | sha256sum --check
+            tar -xzf scanner.tar.gz gitleaks
+          )
+          bash scripts/scan-repository.sh "$scanner/gitleaks"
+
+  security-controls:
+    name: Security controls S1 to S20
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check fresh install decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/amc-security-install.log"
+          pnpm install --frozen-lockfile 2>&1 | tee "$log"
+          if grep -Fiq 'Ignored build scripts' "$log"; then
+            echo 'Review the new install hooks before merging.'
+            exit 1
+          fi
+      - run: pnpm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - run: node scripts/security-control-tests.mjs

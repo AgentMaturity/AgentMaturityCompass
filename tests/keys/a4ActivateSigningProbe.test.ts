@@ -45,6 +45,7 @@ import { getPurposeKeyHistory, getSigningKey, getSigningPublicKeyPem, rotatePurp
 import { encodeSignedRevocationList, nextRevocationList, readAnchoredRevocationList, revocationListSha256, signRevocationList } from "../../src/keys/revocationList.js";
 import { ed25519KeyId } from "../../src/trust/trustList.js";
 import { lockVault } from "../../src/vault/vault.js";
+import { recordDeploymentChecks } from "../helpers/deploymentAssurance.js";
 import { initWorkspace } from "../../src/workspace.js";
 
 const PASS = "amc-test-passphrase";
@@ -69,6 +70,7 @@ function workspaceWithRevokedKey(revoked: "revocation-list" | "artifact-seal" = 
   roots.push(root);
   initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
   initApprovalPolicy(root);
+  recordDeploymentChecks(root, "default");
   rotatePurposeKeys({ workspace: root, purposes: [revoked], passphrase: PASS });
   const location = { workspace: root, rel: ".amc/keys/revocations.signed.json", listId: "keys:default", trustedPublicKeyPems: getPurposeKeyHistory(root, "revocation-list") };
   const current = readAnchoredRevocationList(location)!;
@@ -127,7 +129,8 @@ describe("Activate's key probes name the purpose their later signer uses (P1-08 
   it.each(["revocation-list", "artifact-seal", "no-sign"] as const)("a rollback refuses before its EFFECT_STARTED, grant, freeze, restore or revocation: %s", (refusal) => {
     const root = refusal === "no-sign" ? mkdtempSync(join(tmpdir(), "amc-a4-activate-probe-")) : workspaceWithRevokedKey(refusal);
     if (refusal === "no-sign") { // every key usable and the vault unlocked: only AMC_NO_SIGN=1 refuses
-      roots.push(root); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); initApprovalPolicy(root); vi.stubEnv("AMC_NO_SIGN", "1");
+      roots.push(root); initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" }); initApprovalPolicy(root);
+      recordDeploymentChecks(root, "default"); vi.stubEnv("AMC_NO_SIGN", "1");
     }
     const gate = { gate_id: "gate_direction", stage: "activate", gate: "direction", revision_no: 1 };
     const intent = { releaseId: RELEASE, toReleaseId: null, confirmManifestId: null, environment: "staging" };

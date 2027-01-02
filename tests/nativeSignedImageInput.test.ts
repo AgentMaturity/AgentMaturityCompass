@@ -14,7 +14,7 @@ import { LocalCredentialsService } from "../src/credentials/localCredentialsServ
 import { AdapterRegistry } from "../src/llm/adapter/adapterRegistry.js";
 import { LlmRuntime, type LlmCallSpec } from "../src/llm/adapter/llmRuntime.js";
 import { anthropicAdapter } from "../src/llm/providers/anthropicAdapter.js";
-import { deepseekAdapter } from "../src/llm/providers/deepseekAdapter.js";
+import { stubProviderAdapter } from "../src/agent/stubProvider.js";
 import { openaiAdapter } from "../src/llm/providers/openaiAdapter.js";
 import type { LlmAdapter } from "../src/llm/adapter/adapterTypes.js";
 import type { HttpRequest, HttpResponse } from "../src/llm/adapter/transport.js";
@@ -66,7 +66,7 @@ function harness(adapter: LlmAdapter = anthropicAdapter, responses: HttpResponse
   const input = Buffer.from(PNG);
   expect(ingestAttachment({ session, filename: "pixel.png", content: input })).toMatchObject({ ok: true, sha256: sha256Hex(PNG), mimeType: "image/png" });
   input.fill(0); // The caller's live Buffer is no longer a possible reconstruction source.
-  const store = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, includeDotenv: false, watch: false });
+  const store = new LocalCredentialsService({ env: {}, homeDir: join(workspace, "empty-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false });
   credentials.push(store);
   const registry = new AdapterRegistry();
   registry.register({ providerId: "image-fixture", adapter, baseUrl: "https://image.invalid", credentialRef: null, models: ["fixture-model"] });
@@ -153,9 +153,9 @@ describe("native signed original image bytes (authored, not executed)", () => {
     expect(cold(h)[0]).toMatchObject({ status: expected, bytes: null });
     if (mode === "mime") expect(verifyLedgerIntegrity(h.workspace).chain.ok).toBe(false);
   });
-  test.each([deepseekAdapter, { ...openaiAdapter, encoderVersion: 3 }])("unsupported or historical native provider refuses signed images before a header or HTTP", adapter => {
+  test.each([stubProviderAdapter, { ...openaiAdapter, encoderVersion: 3 }])("unsupported or historical native provider refuses signed images before a header or HTTP", adapter => {
     const h = harness(adapter);
-    const params = adapter === deepseekAdapter ? { max_tokens: 64, thinking: { type: "disabled" } } : { max_tokens: 64 };
+    const params = { max_tokens: 64 };
     expect(() => h.runtime.prepare({ ...h.spec, params })).toThrow(/image-input/);
     expect(h.sent).toEqual([]); expect(h.session.readEvents().some(row => row.event_type === "request/header")).toBe(false); h.close("error");
   });

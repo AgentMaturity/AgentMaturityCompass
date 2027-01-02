@@ -14,7 +14,6 @@ import { buildCgxContextPack } from "../cgx/cgxContextPack.js";
 import { canonPath } from "../canon/canonLoader.js";
 import { diagnosticBankPath } from "../diagnostic/bank/bankLoader.js";
 import { mechanicTargetsPath } from "../mechanic/targetsStore.js";
-import { listAdvisories } from "../forecast/forecastStore.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
 import { hashId } from "../bench/benchRedaction.js";
 import { pathExists } from "../utils/fs.js";
@@ -28,8 +27,8 @@ import { buildOpenRouterProviderTemplate } from "./providerTemplates/openrouter.
 import { buildXaiProviderTemplate } from "./providerTemplates/xai.js";
 import { runPromptLint } from "./promptLint.js";
 import { loadPromptPolicy, promptPolicyPath } from "./promptPolicyStore.js";
-import { promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
-import { selectPromptTemplateId, renderNorthstarSystemPrompt } from "./promptTemplates.js";
+import { promptPackProviderSchema, promptPackSchema, type PromptPack, type PromptProviderFiles } from "./promptPackSchema.js";
+import { northstarRules, selectPromptTemplateId, renderNorthstarSystemPrompt } from "./promptTemplates.js";
 import type { PromptPolicy, PromptTemplateAgentType } from "./promptPolicySchema.js";
 
 function riskTier(value: string): "LOW" | "MEDIUM" | "HIGH" {
@@ -74,12 +73,6 @@ function redactPolicyText(input: string, policy: PromptPolicy): string {
       .replace(/(?:^|[\s"'`])[A-Za-z]:\\[^\s"'`]+/g, " [REDACTED_PATH]");
   }
   return text.replace(/\s+/g, " ").trim();
-}
-
-function advisorySortWeight(severity: "INFO" | "WARN" | "CRITICAL"): number {
-  if (severity === "CRITICAL") return 0;
-  if (severity === "WARN") return 1;
-  return 2;
 }
 
 function fileSha(path: string): string {
@@ -142,10 +135,8 @@ export function compilePromptPack(params: {
 
 /** Internal fact capture shared with the actual async compiler; no signing or initialization is performed here. */
 export function capturePromptCompilerFacts(workspace: string, agentId: string, lessons?: LessonTransferRequest) {
-  const advisories = listAdvisories(workspace).filter(row => row.scope.type === "WORKSPACE" || (row.scope.type === "AGENT" && row.scope.id === agentId))
-    .sort((x, y) => advisorySortWeight(x.severity) - advisorySortWeight(y.severity) || x.advisoryId.localeCompare(y.advisoryId)).slice(0, 5);
   return structuredClone({ bridge: loadBridgeConfig(workspace), trust: loadTrustConfig(workspace), agent: loadAgentConfig(workspace, agentId),
-    tools: listToolhubTools(workspace), advisories, lessonTransfer: capturePromptLessons(workspace, agentId, lessons), canonSha: fileSha(canonPath(workspace)), bankSha: fileSha(diagnosticBankPath(workspace)),
+    tools: listToolhubTools(workspace), lessonTransfer: capturePromptLessons(workspace, agentId, lessons), canonSha: fileSha(canonPath(workspace)), bankSha: fileSha(diagnosticBankPath(workspace)),
     mechanicSha: pathExists(mechanicTargetsPath(workspace)) ? fileSha(mechanicTargetsPath(workspace)) : null });
 }
 /** Pure template construction; callers retain their own authenticated input/publication boundaries. */
@@ -180,9 +171,6 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
         .slice(0, 8)
     }));
 
-  const advisories = facts.advisories.map(row => ({ advisoryId: row.advisoryId, severity: row.severity, category: row.category,
-    summary: redactPolicyText(row.summary, policy) }));
-
   const cgxSha = sha256Hex(Buffer.from(canonicalize(cgxPack), "utf8"));
   const { canonSha, bankSha, mechanicSha } = facts;
 
@@ -211,13 +199,8 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
         summary: redactPolicyText(cgxPack.mission.summary, policy).slice(0, 400),
         sources: ["cgx:mission", "cgx:truthConstraints", "cgx:topTransformTasks"]
       },
-      constraints: [
-        "You must not claim actions without evidenceRefs.",
-        "If unknown, say UNKNOWN and explain missing evidence.",
-        "Never request or reveal secrets.",
-        "Never use disallowed tools/models.",
-        "Follow approval requirements for risky actions."
-      ],
+      // An owner may keep an older version for one company. The pack then lists the rules of each version that some AI of this agent reads.
+      constraints: [...new Set(promptPackProviderSchema.options.flatMap((provider) => northstarRules(selectPromptTemplateId({ policy, agentType, provider }))))],
       recurrence: {
         cadenceHours: policy.promptPolicy.recurrence.refreshCadenceHours,
         selfReflectionChecklist: [
@@ -246,17 +229,21 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
     },
     checkpoints: {
       topTransformTasks: transformTasks,
-      currentAdvisories: advisories,
+      // AMC's forecast notices stay out. No prompt text reads them, and every forecast refresh writes them again under new
+      // ids, which cancelled each approval bound to this pack (M-05). Packs of version 1.1.1 and older list up to five.
+      currentAdvisories: [],
       ...(facts.lessonTransfer ? { lessonTransfer: facts.lessonTransfer } : {})
     }
   });
 
+  const evidenceAlways = policy.promptPolicy.truth.enforcementMode === "ENFORCE";
   const providerFiles: PromptProviderFiles = {
     openai: buildOpenAiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "openai",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openai" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openai" }),
+        evidenceAlways
       }),
       policy.promptPolicy.truth.structuredOutput.prefer
     ),
@@ -264,35 +251,40 @@ export function compilePromptPackWithInputs(workspace: string, agentId: string, 
       renderNorthstarSystemPrompt({
         pack,
         provider: "anthropic",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "anthropic" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "anthropic" }),
+        evidenceAlways
       })
     ),
     gemini: buildGeminiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "gemini",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "gemini" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "gemini" }),
+        evidenceAlways
       })
     ),
     xai: buildXaiProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "xai",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "xai" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "xai" }),
+        evidenceAlways
       })
     ),
     openrouter: buildOpenRouterProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "openrouter",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openrouter" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "openrouter" }),
+        evidenceAlways
       })
     ),
     generic: buildGenericProviderTemplate(
       renderNorthstarSystemPrompt({
         pack,
         provider: "generic",
-        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "generic" })
+        providerTemplateId: selectPromptTemplateId({ policy, agentType, provider: "generic" }),
+        evidenceAlways
       })
     )
   };

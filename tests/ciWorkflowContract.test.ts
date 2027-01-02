@@ -18,9 +18,12 @@ const scripts = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scr
 const parse = () => YAML.parse(workflowText) as Workflow;
 const runShard = "github.event_name != 'pull_request' || matrix.node-version == '22'";
 const retainShardReport = `always() && (${runShard})`;
+/** The guard of a check that must still run, and report, after an earlier step such as the shard-report merge failed. */
+const afterFailure = (condition?: string) => condition ? `\${{ !cancelled() && (${condition}) }}` : "${{ !cancelled() }}";
 const required = (step: Step | undefined, condition?: string) => Boolean(step
   && (step["continue-on-error"] === undefined || step["continue-on-error"] === false)
-  && (condition ? step.if === condition : !step.if || step.if === "always()" || step.if === "${{ always() }}"));
+  && (condition ? step.if === condition || step.if === afterFailure(condition)
+    : !step.if || step.if === "always()" || step.if === "${{ always() }}" || step.if === afterFailure()));
 const commandStep = (job: Job | undefined, command: string) => job?.steps.find(step => {
   const literal = command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?:^|\\n)\\s*${literal}(?:\\s|$)`).test(step.run ?? "");
@@ -47,19 +50,34 @@ function ciWorkflowFailures(workflow: Workflow): string[] {
       "npm run check:duplicates", "npm run check:dead-code"]) {
       if (!required(commandStep(build, command))) failures.push(`build-test does not require ${command}`);
     }
-    // The instrumented suite runs the same Vitest tests as npm test, either in build-test or in test-shard's eight
+    // The instrumented suite runs the same Vitest tests as npm test, either in build-test or in test-shard's twelve
     // shards that build-test merges with coverage; performance files run separately without coverage.
     const coverage = commandStep(build, "npm run test:coverage");
     const shards = workflow.jobs["test-shard"];
     const shardRun = commandStep(shards, "npm run test:coverage");
     const merge = build.steps.find(step => /(?:^|\n)\s*npx vitest run --merge-reports \S+ --coverage\b/.test(step.run ?? ""));
-    const sharded = required(shardRun, runShard) && /--shard=\$\{\{ matrix\.shard \}\}\/8\b/.test(shardRun?.run ?? "")
-      && JSON.stringify(shards?.strategy?.matrix?.shard) === "[1,2,3,4,5,6,7,8]"
-      && required(merge, runShard) && /blob-\*\.json \| wc -l\)" -eq 8/.test(merge?.run ?? "");
+    const sharded = required(shardRun, runShard) && /--shard=\$\{\{ matrix\.shard \}\}\/12\b/.test(shardRun?.run ?? "")
+      && JSON.stringify(shards?.strategy?.matrix?.shard) === "[1,2,3,4,5,6,7,8,9,10,11,12]"
+      && required(merge, runShard) && /blob-\*\.json \| wc -l\)" -eq 12/.test(merge?.run ?? "");
     if (!required(commandStep(build, "npm test")) && !((required(coverage) || sharded)
       && scripts.test === "vitest run" && scripts["test:coverage"] === "vitest run --coverage"
       && required(commandStep(build, "npx vitest run tests/performance --no-file-parallelism")))) {
       failures.push("build-test does not require the full test suite");
+    }
+    // Thresholds are checked in their own step, so one failed test cannot hide the checks after the merge.
+    if (merge?.env?.AMC_COVERAGE_THRESHOLDS !== "off") failures.push("the shard-report merge still enforces coverage thresholds");
+    else if (!commandStep(build, "npm run check:coverage-totals")
+      || scripts["check:coverage-totals"] !== "node scripts/per-file-coverage.mjs --totals") failures.push("coverage thresholds are off in the merge and no step checks them");
+    if (!/ --coverage\.reportOnFailure\b/.test(merge?.run ?? "")) failures.push("the shard-report merge does not pass --coverage.reportOnFailure");
+    if (!(merge?.run ?? "").includes("--reporter=./scripts/lib/near-timeout-reporter.ts")) failures.push("the shard-report merge does not list tests near their time limit");
+    for (const [command, condition] of [["npm run check:coverage-totals", runShard], ["npm run report:near-timeout", runShard],
+      ["npx vitest run tests/performance --no-file-parallelism"], ["git status --porcelain=v1 --untracked-files=all"],
+      ["npm run check:coverage", runShard]]) {
+      const step = commandStep(build, command);
+      if (!required(step, condition) || step?.if !== afterFailure(condition)) failures.push(`build-test skips ${command} when a test fails`);
+    }
+    if (shards && commandStep(shards, "git status --porcelain=v1 --untracked-files=all")?.if !== afterFailure(runShard)) {
+      failures.push("test-shard skips its clean-tree check when a test fails");
     }
     if (shards && (!required(commandStep(shards, "npx playwright install --with-deps --only-shell chromium"), runShard)
       || shardRun?.env?.AMC_REQUIRE_BROWSER_CHECKER !== "1")) failures.push("test-shard does not require the L1-EDU-04 browser checker");
@@ -160,13 +178,17 @@ describe("CI workflow contract (P0-33)", () => {
     const { "test-shard": shards, "build-test": build } = parse().jobs;
     expect(shards?.name).toBeUndefined();
     expect(shards?.if).toBeUndefined();
-    expect(shards?.strategy?.matrix).toEqual({ "node-version": ["22", "24"], shard: [1, 2, 3, 4, 5, 6, 7, 8] });
+    expect(shards?.strategy?.matrix).toEqual({ "node-version": ["22", "24"], shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] });
     expect(build?.strategy?.matrix).toEqual({ "node-version": ["22", "24"] });
     for (const step of shards!.steps) {
-      expect(step.if).toBe(step.name === "Upload shard report" ? retainShardReport : runShard);
+      expect(step.if).toBe(step.name === "Upload shard report" ? retainShardReport
+        : step.name === "Tests left the checkout clean" ? afterFailure(runShard) : runShard);
     }
     expect(build!.steps.filter(step => step.if === runShard).map(step => step.name)).toEqual([
-      "Download shard reports", "Full suite and coverage thresholds", "Per-file coverage floors",
+      "Download shard reports", "Merge shard reports (all tests must pass)",
+    ]);
+    expect(build!.steps.filter(step => step.if === afterFailure(runShard)).map(step => step.name)).toEqual([
+      "Coverage thresholds", "Tests near their time limit", "Per-file coverage floors",
     ]);
     expect(build!.steps.find(step => step.name === "Upload coverage diagnostics")?.if).toBe(retainShardReport);
     expect(required(commandStep(build, "npx vitest run tests/performance --no-file-parallelism"))).toBe(true);
@@ -179,6 +201,34 @@ describe("CI workflow contract (P0-33)", () => {
     const unmerged = parse();
     unmerged.jobs["build-test"]!.steps = unmerged.jobs["build-test"]!.steps.filter(step => !/--merge-reports/.test(step.run ?? ""));
     expect(ciWorkflowFailures(unmerged)).toContain("build-test does not require the full test suite");
+  });
+
+  test("a later check that loses its guard against an earlier failure fails the contract", () => {
+    const workflow = parse();
+    commandStep(workflow.jobs["build-test"], "npm run check:coverage")!.if = runShard;
+    delete commandStep(workflow.jobs["build-test"], "npx vitest run tests/performance --no-file-parallelism")!.if;
+    commandStep(workflow.jobs["test-shard"], "git status --porcelain=v1 --untracked-files=all")!.if = runShard;
+    expect(ciWorkflowFailures(workflow)).toEqual([
+      "build-test skips npx vitest run tests/performance --no-file-parallelism when a test fails",
+      "build-test skips npm run check:coverage when a test fails",
+      "test-shard skips its clean-tree check when a test fails",
+    ]);
+  });
+
+  test("a merge that still enforces coverage thresholds, or a missing or changed thresholds step, fails the contract", () => {
+    const enforcing = parse();
+    const merge = enforcing.jobs["build-test"]!.steps.find(step => /--merge-reports/.test(step.run ?? ""))!;
+    delete merge.env!.AMC_COVERAGE_THRESHOLDS;
+    expect(ciWorkflowFailures(enforcing)).toEqual(["the shard-report merge still enforces coverage thresholds"]);
+    const unchecked = parse();
+    unchecked.jobs["build-test"]!.steps = unchecked.jobs["build-test"]!.steps.filter(step => step.name !== "Coverage thresholds");
+    expect(ciWorkflowFailures(unchecked)).toEqual(["coverage thresholds are off in the merge and no step checks them",
+      "build-test skips npm run check:coverage-totals when a test fails"]);
+    const script = scripts["check:coverage-totals"];
+    scripts["check:coverage-totals"] = "node scripts/per-file-coverage.mjs";
+    try {
+      expect(ciWorkflowFailures(parse())).toEqual(["coverage thresholds are off in the merge and no step checks them"]);
+    } finally { scripts["check:coverage-totals"] = script; }
   });
 
   test("distributes historically slow files and includes new files exactly once", () => {
@@ -232,5 +282,48 @@ describe("CI workflow contract (P0-33)", () => {
     const workflow = parse();
     for (const id of ["test-shard", "release-gate"]) workflow.jobs[id]!.steps = workflow.jobs[id]!.steps.filter(step => !/requirements-ci\.txt/.test(step.run ?? ""));
     expect(ciWorkflowFailures(workflow)).toEqual(["test-shard does not install pytest", "release-gate does not install pytest"]);
+  });
+});
+
+describe("nightly platform coverage", () => {
+  const nightly = YAML.parse(readFileSync(join(root, ".github/workflows/nightly-compatibility-matrix.yml"), "utf8")) as {
+    jobs: Record<string, Job & { strategy: { "fail-fast": boolean; matrix: { os: string[]; "node-version"?: string[] } };
+      concurrency?: { group: string; queue: string }; "continue-on-error"?: boolean }>;
+  };
+  test("both native Windows previews must check the protected profile and a real Studio restart", () => {
+    const preview = nightly.jobs["windows-preview"]!;
+    expect(preview).toBeDefined();
+    expect(preview["runs-on"]).toBe("${{ matrix.os }}");
+    expect(preview.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { include: [{ os: "windows-latest", arch: "x64" }, { os: "windows-11-arm", arch: "arm64" }] }
+    });
+    expect(preview["continue-on-error"]).not.toBe(true);
+    const go = preview.steps.find(step => step.uses?.startsWith("actions/setup-go@"));
+    expect(go?.with).toMatchObject({ "go-version-file": "scripts/desktop/windows/go.mod", architecture: "${{ matrix.arch }}" });
+    for (const command of ["pnpm install --frozen-lockfile", "npm run qualify:windows-preview -- ${{ matrix.arch }}"]) {
+      expect(required(commandStep(preview, command)), command).toBe(true);
+    }
+    expect(scripts["qualify:windows-preview"]).toBe("node scripts/qualify-windows-preview.mjs");
+    const uploads = preview.steps.filter(step => step.uses?.startsWith("actions/upload-artifact@"));
+    expect(uploads.map(step => step.with?.path)).toEqual(["tmp/windows-preview/report.json"]);
+    expect(uploads[0]?.with?.["if-no-files-found"]).toBe("error");
+    expect(JSON.stringify(preview)).not.toContain("AMC_TEST_WINDOWS_UI");
+  });
+
+  test("all three Mac jobs queue in this run while Windows and Linux keep independent groups", () => {
+    const platforms = nightly.jobs["compatibility-matrix"]!;
+    const installers = nightly.jobs["desktop-installers"]!;
+    expect(platforms.strategy.matrix.os).toEqual(["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]);
+    expect(platforms.strategy.matrix["node-version"]).toEqual(["22", "24"]);
+    expect(installers.strategy.matrix.os).toEqual(["macos-latest", "windows-latest"]);
+    for (const job of [platforms, installers]) {
+      expect(job.strategy["fail-fast"]).toBe(false);
+      expect(job["continue-on-error"]).not.toBe(true);
+    }
+    expect(platforms.concurrency).toEqual({
+      group: "amc-nightly-${{ github.run_id }}-${{ matrix.os == 'macos-latest' && matrix.os || format('{0}-{1}', matrix.os, matrix.node-version) }}", queue: "max"
+    });
+    expect(installers.concurrency).toEqual({ group: "amc-nightly-${{ github.run_id }}-${{ matrix.os }}", queue: "max" });
   });
 });

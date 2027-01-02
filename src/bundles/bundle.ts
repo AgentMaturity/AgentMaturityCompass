@@ -8,16 +8,20 @@ import type { BundleManifest, DiagnosticReport, EvidenceEvent } from "../types.j
 import { exportSessionSpills } from "../session/spill/spillLifecycle.js";
 import { restoreBundleSpills, trustTierByEventIdFromBundle } from "./bundleEvidence.js";
 import { copyA4Slice } from "./bundleA4.js";
+import { newestExperimentRunFile } from "../experiments/experimentHistory.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { pathExists, ensureDir, writeFileAtomic, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { loadRunReport, generateReport } from "../diagnostic/runner.js";
+import { loadRunReport } from "../diagnostic/runner.js";
 import { getAuthenticatedKeyHistory, getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { authenticatedHistoryFromBundle, bundleKeyHistory, collectAuditorKeysFromBundle } from "./bundleKeys.js";
 import { verifyLedgerIntegrity } from "../ledger/ledger.js"; import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { openSessionsAt, unsealedLegacySessionIds, verifyInstantFor } from "../ledger/verifyAsOf.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
+import { reportMarkdownForSignedCopy } from "./bundleRunMarkdown.js";
+import { renderExperimentReportMarkdown } from "../experiments/experimentRunner.js";
+import { renderOutcomeReportMarkdown } from "../outcomes/outcomeReport.js";
 import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../security/safeTarArchive.js";
 import { admitKey, buildVerifierReport, checkDigestSignature, type IssuerAdmission, type TrustContext, type VerifierReportV1 } from "../trust/index.js";
 import { carriedLedgerAnchoring } from "../trust/signatureCheck.js";
@@ -268,25 +272,10 @@ function findLatestOutcomeReport(agentRootDir: string): { json: string; md: stri
 }
 
 function findLatestExperimentReport(agentRootDir: string): { json: string; md: string | null } | null {
-  const experimentsDir = join(agentRootDir, "experiments");
-  if (!pathExists(experimentsDir)) {
+  const json = newestExperimentRunFile(join(agentRootDir, "experiments"));
+  if (!json) {
     return null;
   }
-  const candidates: string[] = [];
-  for (const dir of readdirSync(experimentsDir, { withFileTypes: true })) {
-    if (!dir.isDirectory()) {
-      continue;
-    }
-    const runsDir = join(experimentsDir, dir.name, "runs");
-    const latest = latestFileByExt(runsDir, ".json");
-    if (latest) {
-      candidates.push(latest);
-    }
-  }
-  if (candidates.length === 0) {
-    return null;
-  }
-  const json = candidates.sort((a, b) => a.localeCompare(b))[candidates.length - 1]!;
   const mdCandidate = json.slice(0, -5) + ".md";
   return {
     json,
@@ -571,6 +560,7 @@ function materializeBundleWorkspace(root: string): { workspace: string; spillGap
     ensureDir(blobsDir);
     ensureDir(targetsDir);
 
+    restorePayloadsFromBundle(root, workspace); // first, so that no payload stands in for the ledger, blobs or keys below
     writeFileAtomic(join(amc, "evidence.sqlite"), readFileSync(join(root, "evidence", "evidence.sqlite")));
 
     const bundleBlobDir = join(root, "evidence", "blobs");
@@ -581,7 +571,6 @@ function materializeBundleWorkspace(root: string): { workspace: string; spillGap
         writeFileAtomic(target, readFileSync(source));
       }
     }
-    restorePayloadsFromBundle(root, workspace);
 
     writeFileAtomic(join(keysDir, "monitor_ed25519.pub"), readUtf8(join(root, "public-keys", "monitor.pub")), 0o644);
     writeFileAtomic(join(keysDir, "auditor_ed25519.pub"), readUtf8(join(root, "public-keys", "auditor.pub")), 0o644);
@@ -634,27 +623,20 @@ export function exportEvidenceBundle(params: {
     if (!pathExists(reportJsonPath)) throw new Error(`Run JSON not found: ${reportJsonPath}`);
     writeFileAtomic(join(root, "run.json"), readFileSync(reportJsonPath));
 
-    const reportMdPath = join(agentPaths.reportsDir, `${params.runId}.md`);
-    const markdown = pathExists(reportMdPath) ? readUtf8(reportMdPath) : (generateReport(report, "md") as string);
-    writeFileAtomic(join(root, "run.md"), markdown, 0o644);
+    writeFileAtomic(join(root, "run.md"), reportMarkdownForSignedCopy(params.workspace, report), 0o644);
 
     writeFileAtomic(join(root, "context-graph.json"), readFileSync(agentPaths.contextGraph));
 
-    const latestOutcome = findLatestOutcomeReport(agentPaths.rootDir);
-    if (latestOutcome) {
-      ensureDir(join(root, "outcomes"));
-      writeFileAtomic(join(root, "outcomes", "report.json"), readFileSync(latestOutcome.json));
-      if (latestOutcome.md) writeFileAtomic(join(root, "outcomes", "report.md"), readFileSync(latestOutcome.md), 0o644);
-    }
-
-    const latestExperiment = findLatestExperimentReport(agentPaths.rootDir);
-    if (latestExperiment) {
-      ensureDir(join(root, "experiments"));
-      writeFileAtomic(join(root, "experiments", "report.json"), readFileSync(latestExperiment.json));
-      if (latestExperiment.md) {
-        writeFileAtomic(join(root, "experiments", "report.md"), readFileSync(latestExperiment.md), 0o644);
-      }
-    }
+    /** A stored report goes in as its sealed JSON; its Markdown is written from the same bytes. */
+    const addReport = <T>(folder: string, found: { json: string; md: string | null } | null, render: (stored: T) => string): void => {
+      if (!found) return;
+      const bytes = readFileSync(found.json);
+      ensureDir(join(root, folder));
+      writeFileAtomic(join(root, folder, "report.json"), bytes);
+      if (found.md) writeFileAtomic(join(root, folder, "report.md"), render(JSON.parse(bytes.toString("utf8")) as T), 0o644);
+    };
+    addReport("outcomes", findLatestOutcomeReport(agentPaths.rootDir), renderOutcomeReportMarkdown);
+    addReport("experiments", findLatestExperimentReport(agentPaths.rootDir), renderExperimentReportMarkdown);
 
     const targetFile = findTargetFileForRun(agentPaths.targetsDir, report.targetProfileId);
     if (targetFile) {
@@ -875,7 +857,7 @@ export async function verifyEvidenceBundle(bundleFile: string, trust: TrustConte
 
       for (const entry of manifest.files) {
         const full = join(extracted.rootDir, entry.path);
-        if (!pathExists(full)) {
+        if (!actualFiles.includes(entry.path)) {
           continue;
         }
         const bytes = readFileSync(full);
@@ -960,8 +942,9 @@ export async function verifyEvidenceBundle(bundleFile: string, trust: TrustConte
           signature: "public-keys/monitor.pub", context: trust, keyHistory: bundleKeyHistory(extracted.rootDir, "monitor") });
         // D-INT-7: the copy is verified as of its signed export time, iff the manifest and its files verified and its signer is admitted.
         const now = verifyInstantFor({ signedTs: readExportTs(extracted.rootDir), admitted: manifestSignatureVerified && manifestFilesVerified && manifestAdmitted });
+        // An exported copy carries no checkpoint files, so the ledger is not compared with them here.
         const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, {
-          externallyAuthenticatedPayloads, now,
+          externallyAuthenticatedPayloads, now, checkpointComparison: false,
           ...(monitor.status === "admitted" && monitor.keyId ? { expectedMonitorFingerprint: monitor.keyId } : {})
         });
         for (const error of ledgerResult.errors) {

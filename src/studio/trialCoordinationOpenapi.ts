@@ -13,6 +13,7 @@ export function experimentRunEndpoints(): Record<
     "/experiments/{experimentId}/run": {
       post: {
         summary: "Run an experiment on its workspace's Studio server.",
+        "x-amc-roles": ["OWNER", "OPERATOR"],
         description:
           "With executeTrials.resumeKey, named local owners and operators submit the same signed trial plan to one coordinator. Send Origin, x-amc-native-intent and the session's x-amc-native-csrf. Legacy window runs and unkeyed native runs retain their existing role checks.",
         tags: ["Experiments"],

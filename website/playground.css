@@ -14,8 +14,8 @@
   --field: var(--amc-terminal);
   --t1: var(--amc-text);
   --t2: var(--amc-muted);
-  --g: var(--amc-accent);
-  --g2: var(--amc-accent-muted);
+  --green: var(--amc-accent);
+  --green-2: var(--amc-accent-muted);
   --bdr: var(--amc-border);
   --bdr-accent: var(--amc-border-accent);
   --mono: var(--amc-font-mono);
@@ -57,8 +57,8 @@ body.clean-theme {
   --field: #eef1ef;
   --t1: #111111;
   --t2: #4b5563;
-  --g: #166534;
-  --g2: #14532d;
+  --green: #166534;
+  --green-2: #14532d;
   --bdr: rgba(17, 24, 39, 0.16);
   --bdr-accent: rgba(22, 101, 52, 0.32);
   --danger: #a61b1b;
@@ -91,7 +91,7 @@ button {
 }
 
 :where(a, button, input, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid var(--g);
+  outline: 2px solid var(--green);
   outline-offset: 3px;
 }
 
@@ -101,7 +101,7 @@ button {
   left: -9999px;
   z-index: 11000;
   padding: 8px 14px;
-  background: var(--g);
+  background: var(--green);
   color: var(--bg);
   font: 700 14px var(--sans);
   text-decoration: none;
@@ -162,7 +162,7 @@ button {
 }
 
 .brand-cursor {
-  color: var(--g);
+  color: var(--green);
 }
 
 .surface-name {
@@ -218,7 +218,7 @@ button {
 }
 
 .theme-glyph {
-  color: var(--g);
+  color: var(--green);
   font-size: 15px;
   line-height: 1;
 }
@@ -259,7 +259,7 @@ button {
 }
 
 .lang-btn.active {
-  background: var(--g);
+  background: var(--green);
   color: var(--bg);
 }
 
@@ -277,7 +277,7 @@ button {
 
 .eyebrow {
   margin-bottom: 10px;
-  color: var(--g);
+  color: var(--green);
   font: 700 11px var(--mono);
   text-transform: uppercase;
 }
@@ -330,7 +330,7 @@ h1 {
   border: 1px solid var(--bdr);
   border-radius: 4px;
   background: var(--field);
-  color: var(--g);
+  color: var(--green);
   font: 12px/1.55 var(--mono);
 }
 
@@ -340,7 +340,7 @@ h1 {
   border: 0;
   border-radius: 2px;
   background: var(--field);
-  color: var(--g);
+  color: var(--green);
   font: 11px var(--mono);
 }
 
@@ -369,8 +369,8 @@ h1 {
 }
 
 .tab-btn.active {
-  border-bottom-color: var(--g);
-  color: var(--g);
+  border-bottom-color: var(--green);
+  color: var(--green);
 }
 
 .tab-panel {
@@ -399,7 +399,7 @@ h1 {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: var(--g);
+  background: var(--green);
   transition: width 180ms ease;
 }
 
@@ -430,7 +430,7 @@ h1 {
 }
 
 .score-big {
-  color: var(--g);
+  color: var(--green);
   font: 700 48px/1 var(--mono);
   text-align: center;
 }
@@ -468,7 +468,7 @@ h1 {
 
 .dim-score-val {
   flex: 0 0 auto;
-  color: var(--g);
+  color: var(--green);
   font: 700 11px var(--mono);
 }
 
@@ -484,17 +484,17 @@ h1 {
   display: inline-flex;
   min-height: 40px;
   padding: 9px 14px;
-  border: 1px solid var(--g);
+  border: 1px solid var(--green);
   border-radius: 4px;
   align-items: center;
   justify-content: center;
-  background: var(--g);
+  background: var(--green);
   color: var(--bg);
   font: 700 12px var(--mono);
   letter-spacing: 0;
 }
 
-body.clean-theme .btn:not(.btn-outline),
+body.clean-theme main .btn:not(.btn-outline),
 body.clean-theme .level-btn.active,
 body.clean-theme .filter-chip.active,
 body.clean-theme .lang-btn.active,
@@ -503,18 +503,18 @@ body.clean-theme .tour-next {
 }
 
 .btn:hover {
-  background: var(--g2);
-  border-color: var(--g2);
+  background: var(--green-2);
+  border-color: var(--green-2);
 }
 
 .btn-outline {
   background: transparent;
-  color: var(--g);
+  color: var(--green);
 }
 
 .btn-outline:hover {
   background: var(--accent-bg);
-  border-color: var(--g);
+  border-color: var(--green);
 }
 
 .btn-sm {
@@ -568,7 +568,7 @@ body.clean-theme .tour-next {
 }
 
 .badge-output code {
-  color: var(--g);
+  color: var(--green);
   font: 11px/1.5 var(--mono);
   overflow-wrap: anywhere;
 }
@@ -605,7 +605,7 @@ body.clean-theme .tour-next {
 }
 
 .question:hover {
-  border-left-color: var(--g);
+  border-left-color: var(--green);
   background: var(--accent-bg);
 }
 
@@ -617,7 +617,7 @@ body.clean-theme .tour-next {
 
 .q-id {
   margin-right: 7px;
-  color: var(--g);
+  color: var(--green);
   font: 700 11px var(--mono);
 }
 
@@ -651,8 +651,8 @@ body.clean-theme .tour-next {
 }
 
 .level-btn.active {
-  border-color: var(--g);
-  background: var(--g);
+  border-color: var(--green);
+  background: var(--green);
   color: var(--bg);
 }
 
@@ -679,7 +679,7 @@ body.clean-theme .tour-next {
 
 .stat-val {
   display: block;
-  color: var(--g);
+  color: var(--green);
   font: 700 20px var(--mono);
 }
 
@@ -759,12 +759,12 @@ body.clean-theme .tour-next {
 
 .scenario-item.active {
   background: var(--accent-bg-strong);
-  color: var(--g);
+  color: var(--green);
   font-weight: 700;
 }
 
 .scenario-status {
-  color: var(--g);
+  color: var(--green);
   font-family: var(--mono);
   text-align: center;
 }
@@ -873,7 +873,7 @@ body.clean-theme .tour-next {
 
 .ideal-response-title {
   margin-bottom: 7px;
-  color: var(--g);
+  color: var(--green);
   font-weight: 700;
 }
 
@@ -913,8 +913,8 @@ body.clean-theme .tour-next {
 }
 
 .filter-chip.active {
-  border-color: var(--g);
-  background: var(--g);
+  border-color: var(--green);
+  background: var(--green);
   color: var(--bg);
 }
 
@@ -1045,7 +1045,7 @@ body.clean-theme .cat-adversarial { color: #9d174d; }
 }
 
 .playground-footer a:hover {
-  color: var(--g);
+  color: var(--green);
 }
 
 .footer-links {
@@ -1071,7 +1071,7 @@ body.clean-theme .cat-adversarial { color: #9d174d; }
   position: relative;
   z-index: 9999;
   border-radius: 6px;
-  box-shadow: 0 0 0 3px var(--g), 0 0 24px rgba(74, 239, 121, 0.24);
+  box-shadow: 0 0 0 3px var(--green), 0 0 24px rgba(74, 239, 121, 0.24);
 }
 
 .tour-tooltip {
@@ -1100,7 +1100,7 @@ body.clean-theme .cat-adversarial { color: #9d174d; }
 
 .tour-step-indicator {
   margin-bottom: 6px;
-  color: var(--g);
+  color: var(--green);
   font: 700 10px var(--mono);
   text-transform: uppercase;
 }
@@ -1128,8 +1128,8 @@ body.clean-theme .cat-adversarial { color: #9d174d; }
 }
 
 .tour-controls .tour-next {
-  border-color: var(--g);
-  background: var(--g);
+  border-color: var(--green);
+  background: var(--green);
   color: var(--bg);
 }
 

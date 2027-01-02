@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runAssurance } from "../src/assurance/assuranceRunner.js";
 import { loadAssuranceRun } from "../src/assurance/assurancePolicyStore.js";
 import { initWorkspace } from "../src/workspace.js";
@@ -26,6 +27,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   restoreEnv?.();
   await agent?.close();
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -98,16 +100,17 @@ describe("assurance v1 artifact chain", () => {
 });
 
 describe("certificate issuance over the restored chain", () => {
-  it("can issue a certificate from a scan's artifacts", async () => {
+  it("checks the evidence threshold for a signed scan with all required artifacts", async () => {
     const ws = workspace();
+    pinWorkspaceMonitor(ws);
     const report = await runAssurance({
       workspace: ws,
       agentId: "default",
       mode: "supervise",
       window: "14d",
-      packId: "injection",
-      noSign: true
+      packId: "injection"
     });
+    expect(report).toMatchObject({ status: "VALID", verificationPassed: true });
 
     // Previously impossible: the store had nothing to read, so issuance threw
     // on every workspace regardless of how many scans had run.
@@ -122,12 +125,12 @@ describe("certificate issuance over the restored chain", () => {
     // direct endpoint has no gateway-captured evidence, so the gate correctly
     // refuses — the point is that it is now the gate talking, not a missing file.
     await expect(
-      issueAssuranceCertificate({ workspace: ws, runId: report.assuranceRunId, noSign: true } as never)
+      issueAssuranceCertificate({ workspace: ws, runId: report.assuranceRunId })
     ).rejects.toThrow(/evidence gates failed/i);
 
     // Specifically: not a "run not found" / "no such file" failure any more.
     await expect(
-      issueAssuranceCertificate({ workspace: ws, runId: report.assuranceRunId, noSign: true } as never)
+      issueAssuranceCertificate({ workspace: ws, runId: report.assuranceRunId })
     ).rejects.not.toThrow(/not found|ENOENT/i);
   });
 });

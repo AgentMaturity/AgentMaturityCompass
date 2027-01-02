@@ -1,7 +1,9 @@
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../../ledger/runHashSignature.js";
 import { runReportFailure } from "../../ledger/runReportOutputs.js";
 import { runDiagnostic } from "../runner.js";
+import { chosenAgentId } from "../../fleet/chosenAgent.js";
 import { resolveAgentId } from "../../fleet/paths.js";
+import { getMode } from "../../mode/mode.js";
 import { createAgentTransformPlanForApi, createAgentTransformPlanForApiAsync } from "../../transformation/transformApi.js";
 import { deriveAutoAnswerResults } from "./autoAnswerEvidenceQueries.js";
 import { latestDisplayRun } from "../runReportResolution.js";
@@ -38,7 +40,7 @@ export async function runAutoAnswer(params: {
 }, options: RunHashPublicationOptions = {}): Promise<AutoAnswerOutput> {
   params = { ...params }; options = { ...options }; const actor = options.beforePublish; actor?.();
   const compatibility = Boolean(options.synchronousSeal || process.env.AMC_NO_SIGN === "1"), fixed = captureRunHashAuthority(params.workspace, compatibility), beforePublish = () => { actor?.(); fixed(); };
-  const agentId = resolveAgentId(params.workspace, params.agentId);
+  const agentId = chosenAgentId(params.workspace, params.agentId);
   const report = await runDiagnostic({
     workspace: params.workspace,
     agentId,
@@ -49,7 +51,8 @@ export async function runAutoAnswer(params: {
   let planId: string | null = null;
   let next3Tasks: string[] = [];
   let created = false;
-  if (params.createPlan) {
+  // A plan is the owner's to make. A run is not, so in agent mode the answer is the run alone.
+  if (params.createPlan && getMode(params.workspace) === "owner") {
     let completedPlan: string | null = null;
     try {
       const input = { workspace: params.workspace, agentId, to: "targets" as const };

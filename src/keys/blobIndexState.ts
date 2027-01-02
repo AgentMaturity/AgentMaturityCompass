@@ -3,12 +3,12 @@ import { readFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { readContainedOrNull } from "../utils/containedFs.js";
-import { canonicalize, assertNoDuplicateJsonKeys } from "../utils/json.js";
+import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { admitKey } from "../trust/admission.js";
 import { loadTrustContext, type TrustContext } from "../trust/trustContext.js";
-import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow } from "../storage/blobs/blobSchema.js";
+import { parseBlobIndex, blobIndexSignatureSchema, type BlobIndexRow } from "../storage/blobs/blobSchema.js";
 import { boundProviderKey } from "./keyset.js";
 import { assertKeyNotRevoked } from "./keyRevocations.js";
 import { getPurposeKeyHistory } from "./signingKeys.js";
@@ -20,7 +20,7 @@ export const withBlobIndexLock = <T>(workspace: string, operation: () => T): T =
 const readOptional = (path: string): Buffer | null => existsSync(path) ? readFileSync(path) : null;
 export function snapshotBlobIndex(workspace: string) {
   const paths = blobIndexPaths(workspace), indexBytes = readOptional(paths.index), sidecarBytes = readOptional(paths.signature);
-  const rows = (indexBytes?.toString("utf8") ?? "").split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => { const row = blobIndexRowSchema.parse(JSON.parse(line)); if (row.v === 2) assertNoDuplicateJsonKeys(line); return row; });
+  const rows = parseBlobIndex(indexBytes?.toString("utf8") ?? null);
   return { indexBytes, sidecarBytes, rows, signature: sidecarBytes === null ? null : blobIndexSignatureSchema.parse(JSON.parse(sidecarBytes.toString("utf8"))) };
 }
 export type BlobIndexSnapshot = ReturnType<typeof snapshotBlobIndex>;

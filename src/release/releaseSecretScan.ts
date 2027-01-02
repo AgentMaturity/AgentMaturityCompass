@@ -6,6 +6,7 @@ import { basename, join, relative as nodeRelative, resolve } from "node:path";
 import { z } from "zod";
 import { canonicalize } from "../utils/json.js";
 import { pathExists, writeFileAtomic } from "../utils/fs.js";
+import { redactSnippet } from "../utils/piiScan.js";
 import { mkTmp, runTarExtract, cleanupDir } from "./releaseUtils.js";
 
 export const secretScanSchema = z.object({
@@ -26,9 +27,9 @@ export type SecretScanReport = z.infer<typeof secretScanSchema>;
 
 /** One bounded scan includes the outer archive and its extracted npm members. */
 export const SECRET_SCAN_LIMITS = Object.freeze({
-  maxFileBytes: 16 * 1024 * 1024,
+  maxFileBytes: 64 * 1024 * 1024,
   maxTotalBytes: 512 * 1024 * 1024,
-  maxEntries: 10_000,
+  maxEntries: 20_000,
   maxFindings: 500
 });
 
@@ -101,13 +102,6 @@ const SECRET_FILENAMES = [/\.env/i, /\.pem$/i, /\.key$/i, /\.p12$/i];
 /** The release scan's HIGH-severity content rules that match in-memory `text` (A4 blob and request-row scans, P1-56). */
 export function highSeveritySecretTypes(text: string): string[] {
   return RULES.filter((rule) => rule.severity === "HIGH" && text.search(rule.pattern) >= 0).map((rule) => rule.type);
-}
-
-function redactSnippet(value: string): string {
-  if (value.length <= 8) {
-    return "<REDACTED>";
-  }
-  return `${value.slice(0, 3)}***${value.slice(-3)}`;
 }
 
 function collectFiles(rootDir: string, budget: ScanBudget): PlannedFile[] {

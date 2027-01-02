@@ -1,5 +1,5 @@
 id: "overlay.governance"
-version: "0.1.0"
+version: "0.1.1"
 layer: 1
 title: "Governance station overlay — experimental and unreviewed"
 stations:
@@ -9,7 +9,7 @@ jurisdictions:
   - "US-CA"
   - "US-NY"
   - "EU"
-compilerCompat: "^0.1.0"
+compilerCompat: "1.2.0 || 2.0.0"
 publisher: "AgentMaturity (agent-maturity-compass)"
 maintainers:
   - name: "Sid"

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { assertYesHolds } from "../trust/yesEnded.js";
 import { pathExists } from "../utils/fs.js";
 import { createLocalVaultPassphrase, loadLocalVaultPassphrase, localPassphraseRefusal, localVaultPassphrasePath } from "../vault/localPassphrase.js";
 import { adoptVaultPassphraseFile } from "../vault/passphraseFile.js";
@@ -51,10 +52,13 @@ export function ensureInstantVaultMode(workspace: string): InstantVaultMode {
     };
   }
 
-  return {
-    noSign: false,
-    createdLocalPassphrase: true,
-    localPassphrasePath: createLocalVaultPassphrase(workspace, "amc-local-"),
-    reason: null
-  };
+  assertYesHolds(workspace);
+  try {
+    const localPassphrasePath = createLocalVaultPassphrase(workspace, "amc-local-");
+    return { noSign: false, createdLocalPassphrase: true, localPassphrasePath, reason: null };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw error;
+    throw new Error("AMC cannot write in this folder. Try again in a folder where you can save files.");
+  }
 }

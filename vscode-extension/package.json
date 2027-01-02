@@ -1,7 +1,7 @@
 {
   "name": "amc-vscode",
   "displayName": "Agent Maturity Compass",
-  "description": "Inspect AMC harnesses, sessions, suites and approvals from Visual Studio Code",
+  "description": "Ask an AI about marked lines, and look at AMC sessions, suites and approvals in Visual Studio Code",
   "version": "0.1.0",
   "publisher": "AgentMaturity",
   "engines": {
@@ -15,6 +15,14 @@
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
+      {
+        "command": "amc.askAboutThis",
+        "title": "AMC: Ask about This"
+      },
+      {
+        "command": "amc.ask",
+        "title": "AMC: Ask a Question"
+      },
       {
         "command": "amc.quickscore",
         "title": "AMC: Quick Score"
@@ -52,6 +60,28 @@
         "title": "AMC: Show Pending Approvals"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "amc.askAboutThis",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "navigation@90"
+        }
+      ]
+    },
+    "languages": [
+      {
+        "id": "amc-answer",
+        "aliases": ["AMC answer"],
+        "extensions": [".amc-answer"]
+      }
+    ],
+    "configurationDefaults": {
+      "[amc-answer]": {
+        "editor.wordWrap": "on",
+        "editor.lineNumbers": "off"
+      }
+    },
     "configuration": {
       "title": "AMC",
       "properties": {
@@ -60,6 +90,18 @@
           "default": "",
           "scope": "machine",
           "description": "Absolute path to an executable AMC CLI. If empty, use the selected workspace\u2019s node_modules/.bin/amc."
+        },
+        "amc.ai": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The AI that answers your questions, as company/model, for example ollama/llama3.2. If empty, AMC takes the AI that you put in first place."
+        },
+        "amc.passphraseFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Only for a folder with a passphrase that you chose: the full path of a private file that holds it, outside the folder. Never write the passphrase itself here."
         }
       }
     }

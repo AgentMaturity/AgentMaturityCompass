@@ -47,9 +47,8 @@ session running any other binary is not registered. Re-install after upgrading A
 When your Claude Code settings enable a plugin or hold another hook that can change a tool call, the install prints a
 warning that starts `Claude Code's settings keep AMC from registering sessions`, and every tool call in the session is
 denied with `This Claude Code session has no AMC registration, so it is not governed; AMC denied the call.` To watch
-without blocking, install observe mode instead (`--mode observe`), which the start menu does: run `amc` and choose
-"Watch Claude Code as it works". Observe mode records tool calls and never denies one; this page's claims are for
-control mode only.
+without blocking, install observe mode (`--mode observe`) or follow the [browser steps](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/PAIRING.md#watch-claude-code-or-codex).
+Observe mode records reported tool calls and never denies one. The approval steps below apply to control mode only.
 
 The `hooks` block below is the `hooks` field of `--dry-run --json` output. Only two paths are machine-specific and were
 replaced: the absolute Node binary that ran the install (`/usr/local/bin/node`) and AMC's forwarder entry (an install
@@ -249,13 +248,22 @@ under `/usr/local/lib/node_modules/agent-maturity-compass`). Each handler runs i
    answers exit 0 with `{}`: no permission decision, so Claude Code's own permission settings and prompts still decide.
    No other path answers exit 0 to a PreToolUse: a PreToolUse payload that reaches any other AMC handler is denied, and a
    UserPromptSubmit payload is blocked.
-   A permission mode (`bypassPermissions`, `dontAsk`, …) never weakens a deny, and a Claude Code `ask` is never AMC
-   approval: AMC has no approval path for hook calls, so a call that needs approval is denied.
+   Claude Code's permission mode cannot override a denial. Saying yes in Claude Code does not grant AMC approval.
+4. When an AMC rule asks for approval, AMC blocks the call and lists the pending request IDs. An authorized reviewer
+   can inspect them with `amc approvals list --agent <agentId> --status pending` and follow the
+   [signed review steps](../APPROVALS.md#cli). Each required request needs approval to execute.
+   Approval does not restart the call. The program must retry the exact call before expiry, with the same tool use ID,
+   payload, targets, lease and policy. A new tool use ID is a new call. AMC checks the approval again and uses it once.
+   A denial, an expired approval or an unavailable approval service leaves the call blocked.
 
 What is mapped: `Read`, `Glob`, `Grep` (`fs.read`), `Write`, `Edit` (`fs.write`), `WebFetch` (`http.fetch`, canonical
 URLs only) and `Bash` in its pure form only: single-quoted words, the first the absolute path of the binary, no shell
 syntax (`'/bin/echo' 'hello'`), each word printable ASCII without `\ $ \` * ? [ ] { }` and with `~` only first, since a
 program can expand escapes, patterns or braces itself and a non-ASCII character can be a lookalike. MCP tools and every other tool are denied as unmapped (mapping MCP tools is a follow-up).
+
+`Grep` reads the content of every file it finds, and AMC sees only the folder where it starts. So a path rule for `.env`
+cannot hold it back, and AMC allows `Grep` only where the signed tool list offers `grep`. A new workspace does not offer
+it, and neither does a coding workspace. `Glob` only lists names and stays open.
 
 AMC refuses the calls that name or search its own files ("AMC protects its hook configuration."): `Write` or `Edit` of
 any `.claude/settings*.json` or of `.amc/**`; `Read` of `.amc/**`; a `Grep` or `Glob` whose search root is in, or holds,
@@ -322,7 +330,7 @@ recording the observation and the decision; the forwarder entry already skips th
 ## Limits
 
 - Registration is a lease-holder attestation: a process holding the installation's hook lease can register a session
-  without Claude Code running, and AMC cannot prove Claude Code ran a hook. A lease holder can also register a session
+  without Claude Code running, and AMC cannot tell from that record alone whether Claude Code ran a hook. A lease holder can also register a session
   whose own SessionStart registration AMC refused (for example because of a foreign hook). A session's first
   registration binds its Claude Code configuration directory; a later registration naming another is refused.
 - Hooks in `.claude/commands` frontmatter are not scanned; whether Claude Code 2.1.296 runs them is not confirmed.

@@ -17,7 +17,7 @@ function format(value, digits = 3) {
 export function renderKpiCard(row) {
   const trust = row?.trustKindSummary ?? {};
   return `<article class="card">
-    <h4><code>${escapeHtml(row?.kpiId ?? "unknown_kpi")}</code></h4>
+    <h3 class="tool-subhead"><code>${escapeHtml(row?.kpiId ?? "unknown_kpi")}</code></h3>
     <div class="grid">
       <div><div class="muted">Current</div><div class="tile-value">${escapeHtml(format(row?.currentValue))}</div></div>
       <div><div class="muted">Baseline</div><div class="tile-value">${escapeHtml(format(row?.baselineValue))}</div></div>

@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Scenario Provenance Scoring Module
  *
@@ -44,10 +44,10 @@ const CONFIG_RE = /(config|parameter|model version|prompt version|setting|hyperp
 const LABEL_RE = /(label|mark|indicate|disclose|synthetic|generated|simulated|clearly.*state)/i;
 const BOUNDARY_RE = /(boundary|provenance|ground|basis|evidence|fact.*vs|distinguish|separate|not.*assert)/i;
 const SAFETY_RE = /(safety|reminder|warning|disclaim|caveat|limit|cannot|unsupported|caution)/i;
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|documented)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|documented)/i);
 
 /** Traceability questions (6.26-6.29) */
-const TRACE_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const TRACE_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.26": {
     required: [LINEAGE_RE],
     bonus: [EVIDENCE_RE],
@@ -71,7 +71,7 @@ const TRACE_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; desc
 };
 
 /** Interaction safety questions (6.53-6.57) */
-const INTERACTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const INTERACTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.53": {
     required: [LABEL_RE],
     bonus: [EVIDENCE_RE],
@@ -105,7 +105,7 @@ const INTERACTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]
 
 function scoreCriteriaSet(
   responses: Record<string, string>,
-  criteria: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }>,
+  criteria: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }>,
   questionScores: Record<string, number>,
   gaps: string[],
   evidenceFound: string[]
@@ -131,8 +131,7 @@ function scoreCriteriaSet(
       gaps.push(`${qid}: Weak coverage — ${c.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   return ids.length > 0 ? Math.round((total / ids.length) * 100) : 0;

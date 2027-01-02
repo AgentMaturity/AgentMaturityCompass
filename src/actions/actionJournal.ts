@@ -15,7 +15,7 @@ import { hostname } from "node:os";
 import type Database from "better-sqlite3";
 import type { ReceiptV2 } from "../contracts/v1/receipt.js";
 import { verifyHexDigestAny } from "../crypto/keys.js";
-import { canonicalMetadataForHash } from "../ledger/eventHash.js";
+import { evidenceWithOpenedMetadata, inlinePlaintextOrNull, isEncryptedField, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
 import { getPurposeKeyHistory } from "../keys/signingKeys.js";
 import { receiptLedgerProblems } from "../keys/receiptSqlAuthority.js";
 import { openLedger, type Ledger } from "../ledger/ledger.js";
@@ -180,8 +180,8 @@ function verifyChainSnapshotIn(ledger: { readonly workspace: string; readonly db
   const { db, workspace } = ledger;
   const rows = db.prepare("SELECT seq, receipt_json, receipt_digest, evidence_event_id FROM action_transitions WHERE execution_id = ? ORDER BY seq")
     .all(executionId) as TransitionRow[];
-  const index = db.prepare("SELECT last_receipt_digest FROM action_executions WHERE execution_id = ?").get(executionId) as
-    { last_receipt_digest: string } | undefined;
+  const index = db.prepare("SELECT last_receipt_digest, session_id, call_id FROM action_executions WHERE execution_id = ?").get(executionId) as
+    { last_receipt_digest: string; session_id: string | null; call_id: string | null } | undefined;
   const errors = receiptLedgerProblems(ledger, options.trust).map(problem => `receipt authority invalid: ${problem}`);
   const receipts: ActionReceiptV1[] = [];
   const receiptIds = new Map<number, string>();
@@ -212,6 +212,8 @@ function verifyChainSnapshotIn(ledger: { readonly workspace: string; readonly db
     const evidence = checkEvidence(ledger, row, receipt, rowKeys, receiptKeys, options);
     if ("problem" in evidence) fail(evidence.problem);
     else {
+      if (position === 0 && index && (index.session_id !== (evidence.meta.agentSessionId ?? null) || index.call_id !== (evidence.meta.callId ?? null)))
+        fail("the index row does not name the signed session and call");
       receiptIds.set(row.seq, evidence.payload.receipt_id);
       const from = "reconciliation" in evidence.payload ? evidence.payload.reconciliation?.fromReceiptId : undefined;
       if (from !== undefined && from !== receiptIds.get(row.seq - 1)) fail("reconciliation names another receipt than the one it follows");
@@ -223,7 +225,7 @@ function verifyChainSnapshotIn(ledger: { readonly workspace: string; readonly db
   return { ok: errors.length === 0, errors, receipts, receiptIds };
 }
 
-type EvidenceCheck = { readonly problem: string } | { readonly payload: ReceiptV2 };
+type EvidenceCheck = { readonly problem: string } | { readonly payload: ReceiptV2; readonly meta: Record<string, unknown> };
 
 function checkEvidence(ledger: { readonly workspace: string; readonly db: Database.Database }, row: TransitionRow, receipt: ActionReceiptV1, rowKeys: string[], receiptKeys: string[], options: OperationalEvidenceOptions): EvidenceCheck {
   const { db, workspace } = ledger;
@@ -232,29 +234,37 @@ function checkEvidence(ledger: { readonly workspace: string; readonly db: Databa
   if (event === undefined) return problem("evidence row missing");
   const delegated = operationalEvidenceProblems(workspace, [event], { ...options, ledger });
   if (delegated.length) return problem(`evidence delegation invalid: ${delegated.slice(0, 3).join("; ")}`);
-  // A pruned payload leaves its digest, which the signed event hash and receipt still bind.
-  if (event.event_type !== "audit" || event.payload_sha256 !== row.receipt_digest
-    || (event.payload_inline !== null && event.payload_inline !== row.receipt_json)) return problem("evidence row does not carry this receipt");
-  const meta = (parseJson(event.meta_json) ?? {}) as Record<string, unknown>;
+  // Verify the bytes the writer signed. Protected rows can hash ciphertext, migrated rows can hash plaintext.
+  // Authenticate both live and canonical fields against the same receipt, including after payload retention.
+  const canonical = event.canonical_payload_inline ?? event.payload_inline ?? row.receipt_json;
+  const errors: string[] = [];
+  let meta: Record<string, unknown>;
+  try {
+    const plain = (value: string) => isEncryptedField(value) ? inlinePlaintextOrNull(workspace, event.id, value) : value;
+    if (event.event_type !== "audit" || event.payload_sha256 !== row.receipt_digest || event.payload_path !== null ||
+        event.canonical_payload_path != null || (event.payload_inline !== null && plain(event.payload_inline) !== row.receipt_json))
+      return problem("evidence row does not carry this receipt");
+    if (plain(canonical) !== row.receipt_json) return problem("evidence canonical payload does not carry this receipt");
+    const original = { ...event, canonical_payload_inline: canonical };
+    if (recomputeEventHash(workspace, original, errors) !== event.event_hash || errors.length) return problem("evidence row hash does not verify");
+    meta = (parseJson(evidenceWithOpenedMetadata(workspace, event).meta_json) ?? {}) as Record<string, unknown>;
+  } catch {
+    return problem("protected evidence could not be authenticated");
+  }
   if (meta.auditType !== "ACTION_STATE" || meta.executionId !== receipt.executionId || meta.seq !== receipt.seq) return problem("evidence row is for another receipt");
-  // ACTION_STATE is inline canonical receipt_json; retention clears only its live payload columns.
-  // A legacy missing canonical inline can use these known checked bytes only if the original signed hash agrees.
-  const payloadPath = event.canonical_payload_path ?? event.payload_path ?? null;
-  const payloadInline = event.canonical_payload_inline ?? event.payload_inline ?? row.receipt_json;
-  if (payloadPath !== null || payloadInline !== row.receipt_json) return problem("evidence canonical payload does not carry this receipt");
-  const metadata = canonicalMetadataForHash({ id: event.id, ts: event.ts, sessionId: event.session_id, runtime: event.runtime,
-    eventType: event.event_type, payloadPath, payloadInline, metaJson: event.meta_json });
-  if (sha256Hex(`${event.prev_event_hash}${metadata}${event.payload_sha256}`) !== event.event_hash) return problem("evidence row hash does not verify");
   if (!verifyHexDigestAny(event.event_hash, event.writer_sig, rowKeys)) return problem("evidence row signature does not verify");
-  const signed = typeof meta.receipt === "string" ? verifyReceipt(meta.receipt, receiptKeys) : null;
+  // A new proof is minted after sealing the metadata. Its token and digest are on the signed row's outer projection.
+  const stored = parseJson(event.meta_json) as Record<string, unknown>;
+  if (typeof stored.receipt !== "string" || sha256Hex(stored.receipt) !== stored.receipt_sha256) return problem("signed receipt digest does not verify");
+  const signed = verifyReceipt(stored.receipt, receiptKeys);
   const payload = signed?.ok ? signed.payload : null;
   if (payload?.v !== 2) return problem(`signed receipt does not verify${signed?.error ? `: ${signed.error}` : ""}`);
   const reconciled = "reconciliation" in payload && payload.reconciliation !== undefined;
-  if (payload.kind !== "action_state" || payload.executionId !== receipt.executionId || payload.state !== receipt.state
+  if (payload.kind !== "action_state" || payload.receipt_id !== meta.receipt_id || payload.executionId !== receipt.executionId || payload.state !== receipt.state
     || payload.body_sha256 !== row.receipt_digest || payload.event_hash !== event.event_hash || payload.session_id !== event.session_id
     || payload.authorizationRecordDigest !== receipt.authorizationDigest || payload.idempotencyKey !== receipt.idempotencyKey
     || reconciled !== (receipt.resolution !== null)) return problem("signed receipt does not bind this receipt");
-  return { payload };
+  return { payload, meta };
 }
 
 /** Same host: is that process alive? Another host, or no owner recorded: null (unknown here). */

@@ -27,7 +27,7 @@ import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { quarantineJournalIdentity, quarantineJournalSessionId, readSessionQuarantineJournal, SESSION_QUARANTINE_AUDIT } from "../src/session/sessionQuarantineJournal.js";
 import { publishSessionQuarantine } from "../src/session/sessionOrphanRepair.js";
 import { readBoundedSubjectEvidence, SubjectHistoryRefused } from "../src/session/subjectSearchHistory.js";
-import { cli, inject, nativeEnvelope, openInput, orphan, orphanListCommand, orphanNotice, output, run, stages, stored, type Backend, type Stage } from "./helpers/sessionOrphanCliFixtures.js";
+import { cli, inject, inTwoCommits, nativeEnvelope, openInput, orphan, orphanListCommand, orphanNotice, output, run, stages, stored, type Backend, type Stage } from "./helpers/sessionOrphanCliFixtures.js";
 
 const TYPED = { ask: async () => "synthetic-orphan-repair-fixture" };
 // HP-56 review F2: the hidden passphrase prompt of quarantine/unquarantine, answered as typed (see typedPassphrase).
@@ -233,7 +233,7 @@ describe.each(["sqlite", "jsonl"] as const)("%s orphan isolation", backend => {
     inject(backend, stage);
     const originalOrphan = stored(backend, orphan);
 
-    const listing = await cli("sessions", "list");
+    const listing = await cli("sessions", "list", "--full");
     expect(listing.status, output(listing)).toBe(0);
     expect(listing.out).toContain(intact);
     expect(listing.out.split("\n").find(line => line.includes(orphan))).toMatch(directions[stage]);
@@ -617,6 +617,7 @@ describe("seal-format upgrade", () => {
     const store = openSessionEventStore(workspace, backend);
     const service = new SessionService(workspace, store);
     try {
+      inTwoCommits(store);
       vi.spyOn(store, "sealSession").mockImplementationOnce(sessionId => {
         const tail = store.readSessionEvents(sessionId).at(-1)!.event_hash;
         writeLegacySealFixture(backend, sessionId, tail);

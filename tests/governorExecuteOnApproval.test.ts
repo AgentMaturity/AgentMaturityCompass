@@ -1,14 +1,19 @@
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { approvalPolicyPath, defaultApprovalPolicy, initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { initBudgets } from "../src/budgets/budgets.js";
+import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { actionPolicyPath, defaultActionPolicy, evaluateActionPermission, initActionPolicy } from "../src/governor/actionPolicyEngine.js";
 import { runGovernorCheck } from "../src/governor/governorCli.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
 import { codingActionPolicy } from "../src/setup/starterProfiles.js";
+import { simulateTargetWhatIf } from "../src/simulator/targetWhatIf.js";
 import type { ActionClass } from "../src/types.js";
 import { initWorkspace } from "../src/workspace.js";
-import { observedRunReport } from "./helpers/actionPolicyFixtures.js";
+import { observedRunReport, signOwnerWaiverPolicy, writeSealedRun } from "./helpers/actionPolicyFixtures.js";
+import { agentCall, OWNER_ONE } from "./helpers/agentCall.js";
 
 /** `executeOnApproval`: a person's approval stands in for missing evidence, and for nothing else. */
 const dirs: string[] = [];
@@ -38,6 +43,58 @@ describe("executeOnApproval in the signed Action Policy", () => {
     expect(approved.reasons.join("\n")).toMatch(/EXECUTE ON A PERSON'S APPROVAL: WRITE_LOW runs because a person approved this call, not on evidence/);
     expect(check(dir, true, "WRITE_HIGH").effectiveMode).toBe("EXECUTE");
     expect(check(dir, true, "DEPLOY").effectiveMode, "a class without the flag").toBe("SIMULATE");
+  });
+
+  it("runs the very first yes: asking writes the approval rules, and that is not a change of them", async () => {
+    const dir = workspace(), write = (name: string, beforeVotes?: () => void) => agentCall({ workspace: dir, tool: "fs.write",
+      args: { path: `workspace/output/${name}`, content: "yes\n" }, voters: [OWNER_ONE], ...(beforeVotes ? { beforeVotes } : {}) });
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    expect(existsSync(approvalPolicyPath(dir)), "nobody was ever asked here").toBe(false);
+    expect((await write("first.txt")).outcome).toBe("OK");
+    expect(readFileSync(join(dir, "workspace", "output", "first.txt"), "utf8")).toBe("yes\n");
+    expect(existsSync(approvalPolicyPath(dir))).toBe(true);
+    // Other approval rules signed while the question is open are a change: the yes was given under the earlier ones.
+    const stricter = defaultApprovalPolicy();
+    stricter.approvalPolicy.actionClasses.WRITE_LOW!.ttlMinutes = 59;
+    await write("changed.txt", () => { initApprovalPolicy(dir, stricter); });
+    expect(existsSync(join(dir, "workspace", "output", "changed.txt"))).toBe(false);
+  }, 60_000);
+
+  it("still runs after the first score run, whose only fault is that nobody has pinned the recorder's key", async () => {
+    const dir = workspace();
+    writeRuntimeFirewallPolicy({ workspace: dir, mode: "warn" });
+    const run = await runDiagnostic({ workspace: dir, agentId: "default", window: "14d", targetName: "default", claimMode: "auto" });
+    expect(run).toMatchObject({ status: "INVALID", verificationPassed: false, ledgerUnpinnedOnly: true });
+
+    const approved = check(dir, true);
+    expect(approved.effectiveMode).toBe("EXECUTE");
+    // It counts as no run at all: it earns nothing and says so.
+    expect(approved.conditionResults.find((row) => row.conditionId === "run-integrity")).toMatchObject({ passed: false, actual: null });
+    expect(check(dir, false).effectiveMode).toBe("SIMULATE");
+    const write = await agentCall({ workspace: dir, tool: "fs.write", args: { path: "workspace/output/after-score.txt", content: "yes\n" }, voters: [OWNER_ONE] });
+    expect(write.asked).toEqual(["fs.write"]);
+    expect(readFileSync(join(dir, "workspace", "output", "after-score.txt"), "utf8")).toBe("yes\n");
+    // Without a yes nothing is written.
+    await agentCall({ workspace: dir, tool: "fs.write", args: { path: "workspace/output/nobody.txt", content: "no\n" } });
+    expect(existsSync(join(dir, "workspace", "output", "nobody.txt"))).toBe(false);
+
+    // An owner's waiver asks for a run that verifies: this one does not satisfy it, not even at threshold 0.
+    signOwnerWaiverPolicy(dir);
+    expect(check(dir, false).effectiveMode).toBe("SIMULATE");
+    const cell = simulateTargetWhatIf({ workspace: dir, agentId: "default", proposedTarget: {} }).governor.matrix
+      .find((row) => row.actionClass === "WRITE_LOW" && row.riskTier === "med");
+    expect(cell).toMatchObject({ executeAllowed: false });
+    expect(cell?.executeReasons.join("\n")).toContain("agent default has no trusted diagnostic run");
+  }, 120_000);
+
+  it("stays closed for every other run that does not verify", () => {
+    for (const fields of [{ verificationPassed: false }, { status: "INVALID" as const },
+      { status: "INVALID" as const, verificationPassed: false, trustBoundaryViolated: true, trustBoundaryMessage: "x" },
+      { status: "INVALID" as const, verificationPassed: false, trustBoundaryViolated: true, trustBoundaryMessage: "x", ledgerUnpinnedOnly: true as const }]) {
+      const dir = workspace();
+      writeSealedRun(dir, { ...observedRunReport("default"), ...fields });
+      expect(check(dir, true).effectiveMode, JSON.stringify(fields)).toBe("SIMULATE");
+    }
   });
 
   it("does nothing under the default policy, a simulate-only rule or a policy that no longer verifies", () => {

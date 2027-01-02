@@ -9,10 +9,22 @@ export interface CompactSamlAssertion {
   email: string;
   name?: string;
   groups?: string[];
-  notBefore?: number;
-  notOnOrAfter?: number;
+  notBefore: number;
+  notOnOrAfter: number;
   signature: string;
 }
+
+/**
+ * Longest validity window a compact assertion may declare. It equals the pending sign-in request window: a login may
+ * take that long, so no assertion needs a longer one.
+ */
+export const MAX_COMPACT_ASSERTION_LIFETIME_MS = 10 * 60_000;
+
+/**
+ * Largest clock skew honoured whatever identity.yaml sets, so the skew can stretch an assertion by at most 5 minutes
+ * on each side of its declared window.
+ */
+const MAX_COMPACT_ASSERTION_CLOCK_SKEW_MS = 5 * 60_000;
 
 function fromBase64Url(value: string): Buffer {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -44,11 +56,22 @@ export function verifyCompactSamlAssertion(params: {
       return { ok: false, error: "inResponseTo mismatch" };
     }
     const now = Date.now();
-    const skew = Math.max(0, params.acceptedClockSkewMs);
-    if (typeof params.assertion.notBefore === "number" && now + skew < params.assertion.notBefore) {
+    const requestedSkew = Number.isFinite(params.acceptedClockSkewMs) ? params.acceptedClockSkewMs : 0;
+    const skew = Math.min(MAX_COMPACT_ASSERTION_CLOCK_SKEW_MS, Math.max(0, requestedSkew));
+    const { notBefore, notOnOrAfter } = params.assertion;
+    if (!Number.isFinite(notBefore) || !Number.isFinite(notOnOrAfter)) {
+      return { ok: false, error: "assertion validity times missing or not finite" };
+    }
+    if (notOnOrAfter <= notBefore) {
+      return { ok: false, error: "assertion validity window is empty" };
+    }
+    if (notOnOrAfter - notBefore > MAX_COMPACT_ASSERTION_LIFETIME_MS) {
+      return { ok: false, error: `assertion lifetime exceeds ${MAX_COMPACT_ASSERTION_LIFETIME_MS / 60_000} minutes` };
+    }
+    if (now + skew < notBefore) {
       return { ok: false, error: "assertion not yet valid" };
     }
-    if (typeof params.assertion.notOnOrAfter === "number" && now - skew >= params.assertion.notOnOrAfter) {
+    if (now - skew >= notOnOrAfter) {
       return { ok: false, error: "assertion expired" };
     }
     const signature = params.assertion.signature;

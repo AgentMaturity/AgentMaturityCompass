@@ -1,3 +1,4 @@
+import { evidenceWithOpenedMetadata } from "../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../types.js";
 import { loadSessionEventHistory, type SessionEventHistory, type SessionEventHistoryOptions } from "./sessionEventHistory.js";
 import { exactHistoryId, historyRefuse } from "./sessionHistoryReader.js";
@@ -88,9 +89,10 @@ export function readSessionEventPage(options: SessionEventPageOptions): { readon
   }
   const history = loadSessionEventHistory(options);
   const rows = history.events;
-  const opening = rows[0];
+  const opened = rows.map(row => evidenceWithOpenedMetadata(options.workspace, row));
+  const opening = opened[0];
   const agentId: unknown = opening?.event_type === "session/open" ? (JSON.parse(opening.meta_json) as Record<string, unknown>).agentId : null;
-  if (typeof agentId !== "string" || !agentId || rows.some((row, index) => extractEnvelope(row.meta_json)?.seq !== index)) {
+  if (typeof agentId !== "string" || !agentId || opened.some((row, index) => extractEnvelope(row.meta_json)?.seq !== index)) {
     historyRefuse("TAMPERED", "Paged native history requires a complete signed session/open and contiguous native sequence.");
   }
   if (cursor && cursor.agentId !== agentId) historyRefuse("IDENTITY_MISMATCH", "Page cursor differs from the signed native identity.");

@@ -3,8 +3,10 @@ import { join, resolve } from "node:path";
 import { getAgentPaths } from "../fleet/paths.js";
 import type { DiagnosticReport } from "../types.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import type { ObservabilityLaneRef } from "./observabilityLane.js";
 import { writeTraceFailureIndex, type TraceFailureIndexRef } from "../watch/traceFailureIndex.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
 
 export interface EpisodeRecord {
   schemaVersion: "2026-05-22";
@@ -167,7 +169,7 @@ function episodeRecordsDir(workspace: string, agentId?: string): string {
 }
 
 export function episodeRecordPath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(episodeRecordsDir(workspace, agentId), `${runId}.json`);
+  return containedPath(episodeRecordsDir(workspace, agentId), "the episode records folder", `${runId}.json`);
 }
 
 export function listEpisodeRecords(input: { workspace: string; agentId?: string; limit?: number }): EpisodeRecord[] {
@@ -183,9 +185,8 @@ export function listEpisodeRecords(input: { workspace: string; agentId?: string;
 }
 
 export function loadEpisodeRecord(input: { workspace: string; selector: string; agentId?: string }): EpisodeRecord {
-  const dir = episodeRecordsDir(input.workspace, input.agentId);
   const directRunId = input.selector.startsWith("episode-") ? input.selector.slice("episode-".length) : input.selector;
-  const directPath = join(dir, `${directRunId}.json`);
+  const directPath = episodeRecordPath(input.workspace, input.agentId, directRunId);
   if (existsSync(directPath)) {
     return JSON.parse(readUtf8(directPath)) as EpisodeRecord;
   }
@@ -212,7 +213,7 @@ function episodeRecordMarkdown(episode: EpisodeRecord): string {
     ...(episode.source === "import"
       ? ["- Evaluation: Not performed. Imported content is SELF_REPORTED and unverified."]
       : [
-          `- Integrity index: ${episode.evaluations.integrityIndex}`,
+          `- Integrity index: ${measuredEvidence(episode.evaluations).integrityIndex ?? "not measured"}`,
           `- Evidence coverage: ${episode.evaluations.evidenceCoverage}`,
           `- Questions: ${episode.evaluations.questionCount}`
         ]),

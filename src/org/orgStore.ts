@@ -10,8 +10,11 @@ import { assertPolicySignerCurrent, describePolicySigner } from "../crypto/signi
 import { capturePurposePublication } from "../keys/purposePublication.js";
 import { assertKeysetComplete } from "../keys/keyset.js";
 import { loadTrustConfig } from "../trust/trustConfig.js";
+import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { assertDistinctName } from "../utils/pathSafety.js";
 import { orgSchema, type OrgConfig, type OrgNodeType } from "./orgSchema.js";
+import { assertOrgPairsCurrent, captureOrgFiles, orgPairBytes } from "./preparedOrgPairs.js";
 import { assertValidOrgGraph } from "./orgValidator.js";
 
 export function orgConfigPath(workspace: string): string {
@@ -83,7 +86,7 @@ const equalOrgFile = (a: FileState | null, b: FileState | null): boolean =>
 function normalizeOrgConfig(input: unknown): OrgConfig {
   const config = orgSchema.parse(input); assertValidOrgGraph(config); return config;
 }
-function configFromPair(workspace: string, pair: OrgPair): OrgConfig {
+function configFromPair(workspace: string, pair: { body: { bytes: Buffer } | null; sidecar: { bytes: Buffer } | null }): OrgConfig {
   if (pair.body === null && pair.sidecar === null) return defaultOrgConfig();
   if (pair.body === null || pair.sidecar === null
     || !verifyAuditorSignatureBytes(workspace, "BUNDLE", pair.body.bytes, pair.sidecar.bytes).valid) {
@@ -205,6 +208,7 @@ type AssignAgentInput = { workspace: string; agentId: string; nodeId: string; we
 type UnassignAgentInput = { workspace: string; agentId: string; nodeId: string };
 function withOrgNode(config: OrgConfig, params: AddOrgNodeInput): OrgConfig {
   if (config.nodes.some(node => node.id === params.id)) throw new Error(`Node already exists: ${params.id}`);
+  assertDistinctName(params.id, config.nodes.map(node => node.id)); // a node's id names its folders
   return { ...config, nodes: [...config.nodes, { id: params.id, type: params.type, name: params.name, parentId: params.parentId }] };
 }
 function withAgentAssigned(config: OrgConfig, params: AssignAgentInput): OrgConfig {
@@ -254,6 +258,22 @@ export function memberWeightForNode(config: OrgConfig, agentId: string, nodeId: 
     }
   }
   return 0;
+}
+
+/** Verify and interpret exactly the same pair before admitting a group's activity. */
+export function verifiedOrgMembership(workspace: string): OrgConfig | null {
+  const path = orgConfigPath(workspace), signature = path + ".sig";
+  const captured = captureOrgFiles([path, signature], workspace);
+  const bytes = orgPairBytes(captured, path), signed = orgPairBytes(captured, signature);
+  if (!bytes || !signed) return null;
+  const config = configFromPair(workspace, { body: { bytes }, sidecar: { bytes: signed } });
+  assertOrgPairsCurrent(captured);
+  return config;
+}
+
+export function nodeMembershipDigest(config: OrgConfig, nodeId: string): string {
+  const members = nodeAgentIds(config, nodeId).map(agentId => ({ agentId, weight: memberWeightForNode(config, agentId, nodeId) }));
+  return sha256Hex(canonicalize({ enterpriseId: config.enterpriseId, nodeId, members }));
 }
 
 export function nodeAgentIds(config: OrgConfig, nodeId: string): string[] {

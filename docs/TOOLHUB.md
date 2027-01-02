@@ -120,12 +120,35 @@ POST /toolhub/execute
 
 Both action/result events include receipts.
 
+### Review a pending command
+
+Open **Approvals**, then choose a request. For a Git or process command, a signed-in local reviewer can check the program, working folder and each argument. Read the arguments in order. A repeated item or an empty string can change the result. The display describes the request. Never paste it into a terminal.
+
+AMC checks the live request against the signed record and current rules. The preview needs the original Studio process. It cannot survive a restart. A long command, hidden characters, private fields, a supplied environment or a detected secret can prevent the preview. Refuse a request you cannot check and ask for a new one. Keep credentials out of command arguments and paths. Detection cannot identify every secret.
+
+For Studio to offer approval of a live command, attach a signed work order that allows the action. Use its description to say why you need the command. The reviewer sees that reason, potential impact, risk, recovery advice and the earliest expiry. The person still needs to check what the program will actually do and whether recovery is possible.
+
+Studio stops offering a vote after dispatch starts or the reviewer has already voted under a two-person rule. If AMC observes an invalid signature or conflicting settings during review or execution, create a new request after the repair. Studio briefly waits for a signature if the recorder is still saving a decision. If the signature fails, Studio can limit the hold to one request only when it previously verified the same record in the same place. If the record changed or Studio cannot identify its request, the activity check puts the agent’s pending commands on hold. Repair the record and request the affected commands again. A separate execution ticket may authorize an action where the rules permit it. A pending approval alone does not tell you whether a command ran. Check the execution record before trying again.
+
+If the request urges you to hurry, check the deadline with the person responsible. Studio flags common pressure phrases. You still decide whether there is enough evidence to act.
+
+When AMC detects private arguments or a rule hides a command input, it also hides the command output in receipts, simulation previews, execution responses and history. The response marks the result with `redacted: true` and keeps the numeric exit code when available. A hidden result needs a separate check. Keep personal information and credentials out of examples, work orders and command arguments.
+
+An approval gives permission for the specific request. AMC checks it again at execution. A signed receipt can show which words AMC recorded. Review the actual result before relying on it.
+
 ## Default Safety Controls
 
 - deny by default
 - no access to `.amc/**` or vault paths
+- A `deny.paths` pattern holds at the top of the workspace and in every folder: `**/.env` covers `.env` and `api/.env`.
 - argv denylist for dangerous patterns (`rm`, `sudo`, `chmod`, `chown`)
 - host allowlist for external HTTP fetches
+- Set `cwd` to a string or omit it. ToolHub uses the workspace when `cwd` is missing, null or empty. A relative folder starts at the workspace.
+- Use a string or a list of strings for arguments checked by path, host, binary or command rules. The native shell requires a text command when command rules apply. Other tools can still define their own fields.
+- For `git.commit` and `git.push`, send `args` as a list of strings. For `process.spawn`, supply one binary name, text arguments in `argv` and only text values in `env`. These built-in checks apply even if the tool has no command deny list. Invalid requests receive a refusal without an approval request. Valid arrays keep their order, repeated items and empty strings.
+- Studio checks Git and process requests against the signed tool rules when the request arrives and again before execution. A command that fails either signed tool check stays refused if the rule changes. The checks use a copy of the submitted command, including the default Git status or commit arguments. AMC uses the exact tool settings it verifies. A signature failure, a new action policy or a change to the tool’s action class retires the request. Restoring the old settings does not reopen it. Make a new request after correcting the command or reviewing the policy.
+- Use only the documented input fields. For `git.commit`, you may supply one text `message` in place of `args`. The command rules check the Git arguments `-m` and your message together. Omit an unused message. Remove nulls, numbers and extra fields. For the fixed ToolHub `git.status` check, omit `args` to request `--porcelain`. Native Git status accepts its own text argument list.
+- Existing `process.spawn` clients can attach text fields named `secret` and `credential` for the approval record. AMC excludes them from the command, arguments and process environment. Keep real credentials in the credential store.
 - optional per-tool execution ticket requirement
 
 ### Filesystem calls
@@ -155,7 +178,7 @@ tools:
     secrets: refuse
 ```
 
-A file with `contentGuard` must say `version: 3`. AMC builds from before this block would drop it and run without the guard, so they refuse a version 3 file instead. `secrets: refuse` is the only setting. A fresh workspace's default file does not have the block, so the guard is off until a person adds it.
+A file with `contentGuard` must say `version: 3`. AMC builds from before this block would drop it and run without the guard, so they refuse a version 3 file instead. `secrets: refuse` is the only setting. A workspace made since 25 December 2026 has the block from the start. In an older one the guard is off until an owner adds the block and signs the file. Where nobody ever changed the list of tools, **House rules** also offers the new list.
 
 With the block in place, the `write-content` guard checks three tools by name: `fs.write` (its `content`), `fs.edit` (its replacement text, `replace` or each `edits[].replace`) and `apply_patch` (the lines a patch adds). A refused write is not written. The refusal names up to three secret types, each with its line within the new content, and counts the rest; it never shows the matched text. It runs on a real write and in the check before a person is asked, so nobody is asked to approve a write that will be refused. A plain simulated call is not refused, because it writes nothing. The guard runs on native runs and on ToolHub's own `fs.write`, where it checks the text ToolHub writes (`content` as text, whatever its JSON type). Content the detector cannot read in its folded form (for example text that grows past the fold limit when look-alike characters are normalised) is refused whole, as content that could not be checked, even when it holds no key. That is the price of failing closed.
 
@@ -267,7 +290,7 @@ Merge this into the reviewed `allowedTools` list, preserve existing command rest
 
 Existing `allow.paths` and `deny.paths` retain their ordinary per-call meaning and still require path arguments. They are never converted into shell mount grants or bypassed by `nativeSandbox`. Filesystem tool grants remain independent. See [Ubuntu prerequisites and qualification limits](NATIVE_SANDBOX_UBUNTU.md).
 
-The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password.
+The shell runs every command with `PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true` and `GIT_TERMINAL_PROMPT=0`, on the host, confined and remote paths alike. Git and pagers print instead of waiting for a key, `git commit` without `-m` stops at once with "Aborting commit due to empty commit message" (pass `-m`), and git fails instead of asking for a username or password. The shell, `git.*` and `process.spawn` also set `AMC_STARTED_BY_AI=1`, so an `amc` command that an AI runs there does not count as typed by a person ([VAULT.md](VAULT.md)).
 
 ### How shell commands are checked
 

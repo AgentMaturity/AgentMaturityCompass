@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import * as tls from "node:tls";
+import { namedCertificates } from "../src/net/certificates.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { loadActiveCompiledPolicy } from "../src/catalog/compiler/activate.js";
 import { resolveConnectorDestination, sendConnectorRequest } from "../src/integrations/connectorTransport.js";
@@ -252,7 +253,9 @@ describe("connector credentials", () => {
   });
 });
 
-test("native HTTPS uses a dedicated verified TLS socket with only the checked addresses", async () => {
+test("native HTTPS uses a dedicated verified TLS socket with only the checked addresses", async ({ onTestFinished }) => {
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  for (const key of ["NO_PROXY", "no_proxy"]) vi.stubEnv(key, new URL(destination).hostname);
   const response = Object.assign(Readable.from([Buffer.from("{}")]), { statusCode: 200 });
   const end = vi.fn((_body: string) => undefined);
   httpsRequest.mockImplementation((_url, _options, receive) => {
@@ -266,7 +269,7 @@ test("native HTTPS uses a dedicated verified TLS socket with only the checked ad
   expect(url).toEqual(new URL(destination));
   expect(options).toMatchObject({ method: "PATCH", agent: false, rejectUnauthorized: true });
   const system = tls.getCACertificates?.("system") ?? [];
-  expect(options.ca).toEqual(system.length > 0 ? system : [...tls.rootCertificates]);
+  expect(options.ca).toEqual([...tls.rootCertificates, ...system, ...namedCertificates()]);
   const callback = vi.fn();
   options.lookup("irrelevant.example.com", { all: true }, callback);
   expect(callback).toHaveBeenCalledWith(null, [{ address: publicAddress, family: 4 }]);

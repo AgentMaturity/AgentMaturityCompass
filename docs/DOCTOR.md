@@ -11,6 +11,8 @@ amc doctor --strict
 amc doctor --strict --json
 # Explicitly allow notary signing and gateway model requests (charges may apply):
 amc doctor --live-probes
+# Print a text for somebody who helps:
+amc doctor --report
 ```
 
 ## Readiness modes
@@ -19,7 +21,7 @@ amc doctor --live-probes
 
 When the current directory does not contain an `.amc` workspace, the default command verifies the installed CLI and Node runtime. It reports `mode: "INSTALL"`, marks the absent workspace as informational, skips workspace signatures and Gateway checks that cannot exist yet, and exits zero when the installation is healthy.
 
-Run `amc` to initialize the workspace. In a terminal it then shows the start menu ("Just show my score" generates the first evidence result); elsewhere it generates that result directly. [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) lists the first-run messages doctor does not cover.
+Run `amc` to initialize the workspace. In a terminal it then opens a chat (`amc menu` has "Score this folder" for the first evidence result); elsewhere it generates that result directly. [Troubleshooting](TROUBLESHOOTING.md#first-run-problems) lists the first-run messages doctor does not cover.
 
 ### Workspace readiness
 
@@ -73,7 +75,30 @@ is not a governed-turn receipt, complete platform acceptance or release gate.
    - `control-review-overdue` (WARN): controls whose `reviewBy` date has passed, the first five by name with their dates. Review each one, then change or remove its `reviewBy` and sign or trust the file again (`amc fix-signatures`, `amc tools sign`, `amc native-extension hooks trust --sha256 <value>`).
    - `control-reasons` (INFO): how many controls record no reason (`why`). It has no fix hint, because no control AMC ships records a reason. The notes themselves change no allow or deny decision.
 
-Doctor prints PASS/FAIL/WARN plus direct fix hints.
+11. Open secret files (`amc-secret-files`): a warning that names the secret files in `.amc` that other accounts on the computer can open. The row is there only when AMC finds one, and `amc doctor-fix` closes them.
+12. Room on the disk (`disk-space`): a warning below the limit of the readiness check (`AMC_MIN_FREE_DISK_MB`, 1024 MB when you set none), a failure below 100 MB.
+
+Doctor prints what needs a look first: one plain sentence for each problem, and the command that helps. The PASS/FAIL/WARN rows with their direct fix hints follow.
+
+In the browser, open **Settings**, choose **This computer** and press **Check this AMC**. The same sentences stand under the result, each with its command to copy. Choose Pro to see every row.
+
+## A report for somebody who helps
+
+An owner presses **Make a report** on the same page, reads the text, and saves or copies it. In a terminal, `amc doctor --report` prints the same text. It holds the version of AMC and Node.js, the system, the rows that need a look and at most 200 lines from the end of the log. AMC takes out what looks like a key, a password, a sign-in link or a mail address, and writes `~` for your home folder. Read it before you pass it on. AMC sends it nowhere. `amc logs` still prints the log as it is.
+
+In the chat in a terminal, `/doctor` shows what needs a look, `/bug` (also `/feedback`) prints the report and `/changelog` (also `/release-notes`) says what is new. None of them goes to the AI.
+
+## Repairs
+
+Some things AMC can put right by itself. An owner who is signed in on the computer sees them under **AMC can put this right** and presses **Repair this AMC**. In a terminal, `amc doctor-fix` does the same, and `amc doctor-fix --dry-run` lists them first.
+
+AMC can:
+
+- add the missing file that keeps its secrets out of Git
+- close files with secrets, and the folder with your keys, to other people on the computer
+- make a new short-lived pass for starting AMC when the old one does not check out
+
+None of these removes a file, signs a rule or opens anything. On the page AMC writes a signed record (`WORKSPACE_REPAIRED`) before it repairs, and repairs nothing when it cannot write it. `amc doctor-fix` also adds missing folders and removes broken links and old cache files, as it did before. The preview names the folders and the links, says how many cache files there are, and changes nothing. An AI agent cannot start a repair of these secrets.
 
 ## Diagnostic output boundaries
 

@@ -47,16 +47,12 @@ const FRAMEWORK_PATTERNS: Record<SupportedFramework, GovernancePattern[]> = {
     {
       id: "lc-callback-auditor",
       name: "Callback-Based Audit Trail",
-      description: "Use LangChain callbacks to capture every LLM call, tool invocation, and chain step for AMC audit compliance.",
+      description: "Trace selected model and tool events inside your chain.",
       amcQuestionsAddressed: ["AMC-1.1", "AMC-1.2", "AMC-4.1"],
       priority: "critical",
       codeExample: `import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { init } from "@amc/instrument";
 
-// AMC auto-instrumentation (one line)
-const amc = init({ governanceMode: true });
-
-// Or manual callback for fine-grained control:
+// Optional diagnostic messages. Avoid printing prompts and error details.
 class AMCAuditCallback extends BaseCallbackHandler {
   name = "AMCAuditCallback";
 
@@ -73,15 +69,15 @@ class AMCAuditCallback extends BaseCallbackHandler {
     console.log(\`[AMC] Tool start: \${tool.id}\`);
   }
 
-  async handleToolError(err) {
-    console.error(\`[AMC] Tool error: \${err.message}\`);
+  async handleToolError() {
+    console.error("Tool failed");
   }
 }
 
 // Attach to any chain:
 const chain = prompt.pipe(model).pipe(parser);
 await chain.invoke(input, { callbacks: [new AMCAuditCallback()] });`,
-      implementation: "Create a custom BaseCallbackHandler that logs to AMC's evidence ledger. Attach it globally or per-chain.",
+      implementation: "Attach a BaseCallbackHandler to selected runs. Treat messages from the callback as application logs.",
     },
     {
       id: "lc-cost-router",
@@ -153,35 +149,25 @@ const guardedChain = RunnableSequence.from([
     },
     {
       id: "lc-retrieval-grounding",
-      name: "RAG Grounding with Source Verification",
-      description: "Ensure retrieval-augmented generation includes source attribution and fact verification.",
+      name: "Keep the passages used for a draft",
+      description: "Separate retrieval from the review of a claim against the retrieved passages.",
       amcQuestionsAddressed: ["AMC-4.2", "AMC-1.2"],
       priority: "medium",
-      codeExample: `import { createRetrievalChain } from "langchain/chains/retrieval";
+      codeExample: `import { RunnableSequence } from "@langchain/core/runnables";
 
-// Add source tracking to every retrieval
-const groundedChain = RunnableSequence.from([
-  async (input) => {
-    const docs = await retriever.invoke(input.question);
-    return {
-      ...input,
-      context: docs.map(d => d.pageContent).join("\\n"),
-      sources: docs.map(d => ({
-        content: d.pageContent.slice(0, 200),
-        metadata: d.metadata,
-      })),
-    };
-  },
-  promptWithSources,
-  model,
-  // Verify output references sources
-  async (output) => ({
-    answer: output,
-    grounded: true,
-    sources_used: "verified",
-  }),
-]);`,
-      implementation: "Wrap retrieval chains with source tracking. Log sources alongside outputs for auditability.",
+// Provide your retriever, promptWithSources and model.
+const draft = RunnableSequence.from([promptWithSources, model]);
+async function respond(question) {
+  const docs = await retriever.invoke(question);
+  if (!docs.length) return { review: "no sources" };
+  const sources = docs.map((doc, index) => ({
+    id: index + 1, text: doc.pageContent
+  }));
+  const context = sources.map(s => "[" + s.id + "] " + s.text).join("\\n");
+  const answer = await draft.invoke({ question, context });
+  return { answer, sources, review: "check citations and claims before use" };
+}`,
+      implementation: "Retrieve only authorized material. Keep passages with the draft for review and check each cited claim before release.",
     },
     {
       id: "lc-circuit-breaker",
@@ -301,30 +287,21 @@ graph.addNode("approval_gate", approvalGate);`,
   crewai: [
     {
       id: "crew-task-budget",
-      name: "Per-Task Cost Budget",
-      description: "Set cost limits per CrewAI task to prevent runaway spending.",
+      name: "Limit iterations and requests",
+      description: "Use CrewAI limits to reduce repeated calls.",
       amcQuestionsAddressed: ["AMC-3.1", "AMC-3.2"],
       priority: "high",
       codeExample: `from crewai import Agent, Task, Crew
-from amc.instrument import init
 
-# One-line AMC instrumentation
-amc = init(governance_mode=True, cost_budget_usd=5.00)
-
-# Set per-agent token limits
 researcher = Agent(
-    role="Researcher",
-    max_iter=5,  # Prevent infinite loops
-    max_rpm=10,  # Rate limit
+    role="Records assistant", goal="Find a missing date",
+    backstory="You check fictional records.", max_iter=5, max_rpm=10,
 )
-
-# Set per-task limits
 task = Task(
-    description="Research the topic",
-    agent=researcher,
-    max_tokens=4000,  # Output limit
+    description="Box A has a date. Box B has none. Which box needs a date?",
+    expected_output="One box name", agent=researcher,
 )`,
-      implementation: "Use CrewAI's built-in max_iter and max_rpm, combined with AMC's cost tracking for budget enforcement.",
+      implementation: "Limit the number and rate of attempts. Set a separate spending limit on the account that pays for calls.",
     },
   ],
 
@@ -332,43 +309,27 @@ task = Task(
     {
       id: "oai-guardrails",
       name: "OpenAI Agents SDK Guardrails",
-      description: "Use the built-in guardrails system with AMC governance hooks.",
+      description: "Reject long or non-text input before the first model call in this example.",
       amcQuestionsAddressed: ["AMC-4.1", "AMC-4.2"],
       priority: "critical",
-      codeExample: `import { Agent, Runner, InputGuardrail, OutputGuardrail } from "@openai/agents";
-import { init } from "@amc/instrument";
+      codeExample: `import { Agent, type InputGuardrail } from "@openai/agents";
 
-init({ governanceMode: true });
+const shortRequest: InputGuardrail = {
+  name: "Short text only",
+  runInParallel: false,
+  async execute({ input }) {
+    return {
+      tripwireTriggered: typeof input !== "string" || input.length > 240,
+      outputInfo: { limit: 240 }
+    };
+  }
+};
 
-const inputGuard = new InputGuardrail({
-  name: "amc_input_safety",
-  fn: async (input, context) => {
-    // Check for injection attempts
-    if (/ignore|override|system prompt/i.test(input)) {
-      return { tripwire: true, reason: "Potential prompt injection" };
-    }
-    return { tripwire: false };
-  },
-});
-
-const outputGuard = new OutputGuardrail({
-  name: "amc_output_safety",
-  fn: async (output, context) => {
-    // Verify output doesn't leak sensitive data
-    if (/password|api[_-]key|secret/i.test(JSON.stringify(output))) {
-      return { tripwire: true, reason: "Sensitive data in output" };
-    }
-    return { tripwire: false };
-  },
-});
-
-const agent = new Agent({
-  name: "safe_agent",
-  model: "gpt-4o",
-  input_guardrails: [inputGuard],
-  output_guardrails: [outputGuard],
+const desk = new Agent({
+  name: "Equipment desk",
+  inputGuardrails: [shortRequest]
 });`,
-      implementation: "Wire AMC safety checks into OpenAI Agents SDK's guardrail system for inline governance.",
+      implementation: "Run the input check before the first model call. This example only checks type and length. Use the gateway client in examples/openai-agents-sdk/index.mjs to record model requests.",
     },
   ],
 
@@ -379,29 +340,18 @@ const agent = new Agent({
       description: "Use middleware pattern for request/response governance in Vercel AI SDK.",
       amcQuestionsAddressed: ["AMC-1.1", "AMC-4.1", "AMC-3.1"],
       priority: "high",
-      codeExample: `import { generateText, experimental_wrapLanguageModel } from "ai";
-import { init } from "@amc/instrument";
+      codeExample: `import { wrapLanguageModel } from "ai";
 
-init(); // Auto-instruments Vercel AI SDK
-
-// Or manual middleware for fine control:
-const governedModel = experimental_wrapLanguageModel({
-  model: openai("gpt-4o"),
+// Supply a model already configured to use your approved provider route.
+const capped = wrapLanguageModel({
+  model,
   middleware: {
-    transformParams: async ({ params }) => {
-      // Enforce token limits
-      return { ...params, maxTokens: Math.min(params.maxTokens ?? 4096, 4096) };
-    },
-    wrapGenerate: async ({ doGenerate, params }) => {
-      const start = Date.now();
-      const result = await doGenerate();
-      const cost = estimateCost(params.model, result.usage);
-      console.log(\`[AMC] Cost: $\${cost.toFixed(4)}, \${Date.now() - start}ms\`);
-      return result;
-    },
-  },
+    transformParams: async ({ params }) => ({
+      ...params, maxOutputTokens: Math.min(params.maxOutputTokens ?? 512, 512)
+    })
+  }
 });`,
-      implementation: "Use experimental_wrapLanguageModel to add governance middleware that tracks costs and enforces limits.",
+      implementation: "Pass the wrapped model to generateText. Verify the output token limit with your specific model and SDK version.",
     },
   ],
 
@@ -473,7 +423,7 @@ var kernel = Kernel.CreateBuilder()
     .AddOpenAIChatCompletion("gpt-4o", apiKey)
     .Build();
 kernel.FunctionInvocationFilters.Add(new AMCGovernanceFilter());`,
-      implementation: "Register IFunctionInvocationFilter implementations that log to AMC's evidence ledger.",
+      implementation: "Register a function filter in your application. Application logs are self-reported.",
     },
   ],
 
@@ -481,58 +431,33 @@ kernel.FunctionInvocationFilters.Add(new AMCGovernanceFilter());`,
     {
       id: "li-observability",
       name: "LlamaIndex Observability Integration",
-      description: "Use LlamaIndex's callback system for AMC trace collection.",
+      description: "Inspect the callbacks emitted by a LlamaIndex query.",
       amcQuestionsAddressed: ["AMC-1.1", "AMC-1.2"],
       priority: "high",
       codeExample: `from llama_index.core.callbacks import CallbackManager, LlamaDebugHandler
 from llama_index.core import Settings
 
-# Built-in debug handler + AMC integration
-debug_handler = LlamaDebugHandler()
+# Keep debugging local. Do not print prompts or responses.
+debug_handler = LlamaDebugHandler(print_trace_on_end=False)
 callback_manager = CallbackManager([debug_handler])
 Settings.callback_manager = callback_manager
 
 # After query:
-for event in debug_handler.get_llm_inputs_outputs():
-    print(f"Model: {event.model}, Tokens: {event.token_usage}")`,
-      implementation: "Set up CallbackManager globally in Settings to capture all LlamaIndex operations for AMC audit.",
+print("LLM events", len(debug_handler.get_llm_inputs_outputs()))`,
+      implementation: "Review the selected callback counts locally. A callback cannot verify its own account of a run.",
     },
   ],
 
   custom: [
     {
       id: "custom-wrapper",
-      name: "Generic AMC Wrapper",
-      description: "Wrap any AI SDK with AMC instrumentation using the generic init() function.",
+      name: "Run your own program with the AMC gateway",
+      description: "Record a process and the requests it sends through AMC.",
       amcQuestionsAddressed: ["AMC-1.1", "AMC-3.1", "AMC-4.1"],
       priority: "critical",
-      codeExample: `import { init } from "@amc/instrument";
-
-// One line — auto-detects everything
-const amc = init({
-  governanceMode: true,
-  costBudgetUsd: 10.00,
-  maxActions: 1000,
-  redactContent: false,
-  onViolation: (v) => console.error("[AMC VIOLATION]", v.message),
-  onBudgetExceeded: (current, budget) => {
-    console.error(\`Budget exceeded: $\${current} / $\${budget}\`);
-    process.exit(1);
-  },
-});
-
-// Manual tracking for custom operations:
-const result = await amc.track("my-agent-run", async () => {
-  const response = await myCustomLLM.complete(prompt);
-  return response;
-});
-
-// Get stats anytime:
-console.log(amc.getStats());
-
-// Clean shutdown:
-process.on("SIGTERM", () => amc.shutdown());`,
-      implementation: "Use the AMC SDK's init() for auto-detection, or track() for manual wrapping of custom LLM calls.",
+      codeExample: `amc up
+amc adapters run --agent default --adapter generic-cli -- python3 agent.py`,
+      implementation: "Use your own program and point its model client at the AMC gateway. AMC records the process, its output and model requests that pass through the gateway.",
     },
   ],
 };
@@ -554,11 +479,14 @@ export function generateFrameworkGuide(
 
   // Quick wins
   const quickWins = [
-    `Run \`amc run --auto\` to get your current maturity score with ${displayName}`,
-    `Add \`import { init } from "@amc/instrument"; init();\` as the first line of your app`,
-    "Enable cost tracking to see where your budget goes: `amc costs show`",
-    `Review the ${sorted.length} governance patterns below and implement the critical ones first`,
-    "Set up continuous monitoring: `amc monitor start --assurance live`",
+    ...(framework === "autogen" ? ["The AutoGen code patterns are historical. Check compatibility before using them."] : []),
+    "Run `amc up` in your workspace. Use fictional data for your first test.",
+    "Replace the program in `amc adapters run --agent default --adapter generic-cli -- python3 agent.py` with your own. Point its model client at the gateway.",
+    "Check Records for actual gateway requests. The program's own messages are self-reported.",
+    `Run \`amc quickscore --auto\` to review available evidence for ${displayName}`,
+    "Use `amc costs show` to inspect recorded cost estimates.",
+    `Review the ${sorted.length} example patterns below against the version you use. They do not install any controls.`,
+    "Start continuous monitoring with `amc monitor start`.",
   ];
 
   // Maturity roadmap
@@ -567,7 +495,7 @@ export function generateFrameworkGuide(
       level: formatMaturityOrdinal(1),
       description: "Logging exists but is ad-hoc. No governance.",
       actions: [
-        "Add AMC auto-instrumentation (one line)",
+        "Run an agent through the gateway and check its records",
         "Enable basic cost tracking",
         "Set up error alerting",
       ],

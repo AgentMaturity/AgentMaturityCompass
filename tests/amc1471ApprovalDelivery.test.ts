@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -415,7 +416,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
 
       const raw = captured[0]!.body;
       const parsed = JSON.parse(raw) as { agentId: string; summary: string; details: Record<string, unknown> };
-      expect(parsed.agentId).toBe("approval");
+      expect(parsed.agentId).toBe("default");
       expect(parsed.summary).toBe("Approval review required");
       expect(parsed.details).toEqual(envelope);
       expect(envelope).toEqual(expect.objectContaining({
@@ -1302,7 +1303,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
         "first reviewer"
       ]);
       expect(first.code).toBe(0);
-      expect(first.stdout).toContain("Lifecycle delivery: DELIVERED (APPROVAL_DECISION_RECORDED)");
+      expect(first.stdout).toContain("Notification: DELIVERED (APPROVAL_DECISION_RECORDED)");
 
       const duplicate = await runBuiltCli(workspace, [
         ...base,
@@ -1320,7 +1321,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
         "second reviewer"
       ]);
       expect(second.code).toBe(0);
-      expect(second.stdout).toContain("Lifecycle delivery: DELIVERED (APPROVAL_QUORUM_MET)");
+      expect(second.stdout).toContain("Notification: DELIVERED (APPROVAL_QUORUM_MET)");
       expect(getApprovalInboxItem({
         workspace,
         agentId: "default",
@@ -1385,7 +1386,8 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const replay = await postJson(
         `${studio.url}/approvals/requests/${encodeURIComponent(cancelledRequest.approvalRequestId)}/decide`,
         token,
-        { decision: "APPROVE_EXECUTE", reason: "too late" },
+        // The admin token can only deny (it cannot approve); a deny on a cancelled request is still refused as a replay.
+        { decision: "DENY", reason: "too late" },
         { [NATIVE_INTENT_HEADER]: NATIVE_INTENT_VALUE }
       );
       expect(replay.status).toBe(409);
@@ -1451,7 +1453,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const httpsLogin = await postJson(
         `${studio.url}/auth/login`,
         token,
-        { username: "owner", password: "owner-pass-1234" },
+        { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) },
         { "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1" }
       );
       expect(httpsLogin.status).toBe(200);
@@ -1460,7 +1462,7 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
       const httpLogin = await postJson(
         `${studio.url}/auth/login`,
         token,
-        { username: "owner", password: "owner-pass-1234" }
+        { username: "owner", password: "owner-pass-1234", ...fixtureLogin(workspace) }
       );
       expect(httpLogin.status).toBe(200);
       expect(String(httpLogin.headers["set-cookie"] ?? "")).not.toContain("; Secure;");
@@ -1484,6 +1486,8 @@ describe("AMC-1471 privacy-safe approval delivery", () => {
     expect(spec.components.securitySchemes.sessionCookie.name).toBe("amc_session");
 
     const published = YAML.parse(readFileSync("website/openapi.yaml", "utf8")) as any;
+    expect(spec.components.schemas.ApprovalInboxSummary.properties.planReview.const).toBe("project");
+    expect(published.components.schemas.ApprovalInboxSummary.properties.planReview.enum).toEqual(["project"]);
     expect(published.paths).toHaveProperty("/approvals/requests");
     expect(published.paths).toHaveProperty("/approvals/requests/{id}");
     expect(published.paths).toHaveProperty("/approvals/requests/{id}/decide");

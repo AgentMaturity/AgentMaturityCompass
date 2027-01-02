@@ -188,11 +188,19 @@ describe("hosted API error text and rate limit", () => {
     expect(logged).toHaveBeenCalled();
   });
 
+  it("does not assign a score to an empty form", async () => {
+    vi.stubEnv("AMC_API_TRUSTED_CLIENT_IP_HEADER", "x-test-client-ip");
+    const result = await fetch(`${origin}/api/quickscore`, { method: "POST", headers: { "x-test-client-ip": "198.51.100.119" },
+      body: JSON.stringify({ agentId: "a", responses: {} }) });
+    expect(result.status).toBe(400);
+    expect(await result.json()).not.toHaveProperty("composite");
+  });
+
   const quickscores = async (count: number, headerFor: (index: number) => Record<string, string>): Promise<number[]> => {
     const statuses: number[] = [];
     for (let index = 0; index < count; index += 1) {
       statuses.push((await fetch(`${origin}/api/quickscore`, { method: "POST", headers: headerFor(index),
-        body: JSON.stringify({ agentId: "a", responses: {} }) })).status);
+        body: JSON.stringify({ agentId: "a", responses: { "SO-1": 3 } }) })).status);
     }
     return statuses;
   };
@@ -201,6 +209,7 @@ describe("hosted API error text and rate limit", () => {
     vi.stubEnv("AMC_API_TRUSTED_CLIENT_IP_HEADER", "x-test-client-ip");
     expect(await quickscores(121, (index) => ({ "x-test-client-ip": index % 2 === 0 ? "198.51.100.1" : "198.51.100.2" }))).not.toContain(429);
     const one = await quickscores(121, () => ({ "x-test-client-ip": "198.51.100.3" }));
+    expect(one.slice(0, 120)).toEqual(Array(120).fill(200));
     expect(one.at(-1)).toBe(429);
     expect(one.filter((status) => status === 429)).toHaveLength(1);
   }, 120_000);
@@ -275,6 +284,6 @@ describe("hosted API error text and rate limit", () => {
     }
     expect(statuses.filter((status) => status === 404)).toHaveLength(120);
     expect(statuses.filter((status) => status === 429)).toHaveLength(880);
-    expect((await fetch(`${origin}/api/quickscore`, { method: "POST", headers: client, body: JSON.stringify({ agentId: "a", responses: {} }) })).status).toBe(200);
+    expect((await fetch(`${origin}/api/quickscore`, { method: "POST", headers: client, body: JSON.stringify({ agentId: "a", responses: { "SO-1": 3 } }) })).status).toBe(200);
   }, 120_000);
 });

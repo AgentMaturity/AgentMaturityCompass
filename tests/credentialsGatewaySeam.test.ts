@@ -2,7 +2,8 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 import { initWorkspace } from "../src/workspace.js";
 import { initGatewayConfig, type GatewayConfig } from "../src/gateway/config.js";
 import { startGateway } from "../src/gateway/server.js";
@@ -11,6 +12,7 @@ import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import {
   applyUpstreamAuth,
+  envCredentialResolver,
   missingUpstreamAuthRefs,
   seamCredentialResolver,
   upstreamCredentials
@@ -38,6 +40,7 @@ const TOKEN_AFTER = "rotation-fixture-beta";
 const cleanups: Array<() => void | Promise<void>> = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (cleanups.length > 0) {
     const cleanup = cleanups.pop();
     if (cleanup) await cleanup();
@@ -155,17 +158,18 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     const upstream = await startUpstream(seen);
     initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
 
-    // `env: {}` removes the inherited environment from the layering, so the
+    // The isolated vault environment removes the inherited environment from the layering, so the
     // file layer is both the answer and writable — which is the situation an
     // operator rotating a key with `amc credentials set` is actually in.
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false,
       projectDir: workspace
     });
     cleanups.push(() => credentials.close());
 
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
     const lease = leaseFor(workspace);
@@ -206,12 +210,55 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
     });
     cleanups.push(() => credentials.close());
 
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 
     expect(await post(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, leaseFor(workspace))).toBe(200);
     expect(seen[0]?.apiKey).toBe(TOKEN_BEFORE);
     expect(credentials.describe(REF)).toEqual({ configured: true, source: "env", writable: false });
+  });
+
+  it("starts where the key file is locked, says so, and still serves a key from the environment", async () => {
+    const workspace = newWorkspace();
+    const seen: CapturedRequest[] = [];
+    const upstream = await startUpstream(seen);
+    initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
+    const home = newCredentialsHome({});
+    const first = new LocalCredentialsService({ homeDir: home, projectDir: null, workspace: null, watch: false, env: { AMC_VAULT_PASSPHRASE: "the workspace that saved the key" } });
+    await first.set(REF, TOKEN_BEFORE);
+    await first.close();
+    vi.stubEnv("AMC_HOME", home);
+    vi.stubEnv("AMC_CREDENTIALS_FILE", undefined);
+
+    const told: string[] = [];
+    trustWorkspace(workspace, "command");
+    const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { told.push(line); } } });
+    cleanups.push(() => gateway.close());
+    expect(told.join("\n")).toContain("This workspace cannot open the keys saved on this computer.");
+
+    const url = `http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, lease = leaseFor(workspace);
+    expect(await post(url, lease)).toBe(500);
+    expect(seen).toHaveLength(0);
+    vi.stubEnv(REF_NAME, TOKEN_AFTER);
+    expect(await post(url, lease)).toBe(200);
+    expect(seen[0]?.authorization).toBe(`Bearer ${TOKEN_AFTER}`);
+  });
+
+  it("keeps a request local when the password program stands in the gateway workspace", async () => {
+    const workspace = newWorkspace(), seen: CapturedRequest[] = [], upstream = await startUpstream(seen);
+    initGatewayConfig(workspace, gatewayConfigFor(upstream.port, { type: "bearer_env", env: REF_NAME }));
+    const credentials = new LocalCredentialsService({ homeDir: newCredentialsHome({}), projectDir: workspace,
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" }, watch: false });
+    cleanups.push(() => credentials.close());
+    const path = join(workspace, "reader");
+    writeFileSync(path, "#!/bin/sh\necho fixture\n", { mode: 0o700 });
+    await credentials.setProgram(REF, { from: "own", argv: [path] });
+    trustWorkspace(workspace, "command");
+    const gateway = await startGateway({ workspace, credentials });
+    cleanups.push(() => gateway.close());
+    expect(await post(`http://${gateway.host}:${gateway.port}/test/v1/chat/completions`, leaseFor(workspace))).toBe(500);
+    expect(seen).toHaveLength(0);
   });
 
   it("fails the request with the reference name, never a value, when nothing configures it", async () => {
@@ -222,12 +269,13 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
 
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({}),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false,
       projectDir: workspace
     });
     cleanups.push(() => credentials.close());
 
+    trustWorkspace(workspace, "command");
     const gateway = await startGateway({ workspace, credentials });
     cleanups.push(() => gateway.close());
 
@@ -245,6 +293,17 @@ describe("gateway upstream auth resolves through the credentials seam", () => {
  */
 describe("upstream credential resolution rules", () => {
   const authBearer = { type: "bearer_env", env: REF_NAME } as const;
+
+  it("reads the current environment for a named header and a query parameter", () => {
+    const resolve = envCredentialResolver(), headers: Record<string, string> = {};
+    const url = new URL("http://127.0.0.1/v1?key=old");
+    vi.stubEnv(REF_NAME, TOKEN_BEFORE);
+    expect(applyUpstreamAuth(url, headers, { type: "header_env", header: "X-Api-Key", env: REF_NAME }, resolve)).toEqual({ ok: true });
+    expect(headers).toEqual({ "x-api-key": TOKEN_BEFORE });
+    vi.stubEnv(REF_NAME, TOKEN_AFTER);
+    expect(applyUpstreamAuth(url, headers, { type: "query_env", param: "key", env: REF_NAME }, resolve)).toEqual({ ok: true });
+    expect(url.searchParams.getAll("key")).toEqual([TOKEN_AFTER]);
+  });
 
   it("treats a blank environment value as absent rather than as a credential", () => {
     const credentials = new LocalCredentialsService({
@@ -288,7 +347,7 @@ describe("upstream credential resolution rules", () => {
   it("does not report a file-supplied reference as a missing env var at start-up", () => {
     const credentials = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false
     });
     cleanups.push(() => credentials.close());
@@ -296,14 +355,14 @@ describe("upstream credential resolution rules", () => {
     const config = gatewayConfigFor(1, authBearer);
     // The config module's env-only probe would answer [REF_NAME] here — a
     // start-up report contradicted by the very next request.
-    expect(missingUpstreamAuthRefs(config, seamCredentialResolver(credentials))).toEqual([]);
-    expect(missingUpstreamAuthRefs(config, () => null)).toEqual([REF_NAME]);
+    expect(missingUpstreamAuthRefs(config, upstreamCredentials(tmpdir(), credentials).has)).toEqual([]);
+    expect(missingUpstreamAuthRefs(config, () => false)).toEqual([REF_NAME]);
   });
 
   it("closes only a store it created", async () => {
     const supplied = new LocalCredentialsService({
       homeDir: newCredentialsHome({ [REF_NAME]: TOKEN_BEFORE }),
-      env: {},
+      env: { AMC_VAULT_PASSPHRASE: "gateway-store-disposable" },
       watch: false
     });
     cleanups.push(() => supplied.close());

@@ -75,14 +75,16 @@ async function owned(label: string, initialize: boolean | { witnessing: false },
     for (const check of f.checks) { try { check(); } catch (error) { cleanupErrors.push(error); } }
     try {
       const key = `ledger:${root}:${join(root, ".amc/evidence.sqlite")}`, pool = sqlitePoolStats(key);
-      if (pool && pool.active !== 0) throw new Error("Owned migration pool still has an active lease");
-      if (pool) closeSqlitePool(key);
-      f.facts.ownedLedgerPoolClosed = sqlitePoolStats(key) === null;
+      if (pool && pool.active !== 0) cleanupErrors.push(new Error("Owned migration pool still has an active lease"));
+      else {
+        if (pool) closeSqlitePool(key);
+        f.facts.ownedLedgerPoolClosed = sqlitePoolStats(key) === null;
+      }
     } catch (error) { cleanupErrors.push(error); }
     try { lockVault(root); vaultLocked = true; } catch (error) { cleanupErrors.push(error); }
     try {
       afterNative = nativeIdentity();
-      if (beforeNative !== null && JSON.stringify(beforeNative) !== JSON.stringify(afterNative)) throw new Error("Owned migration runtime native changed");
+      if (beforeNative !== null && JSON.stringify(beforeNative) !== JSON.stringify(afterNative)) cleanupErrors.push(new Error("Owned migration runtime native changed"));
     } catch (error) { cleanupErrors.push(error); }
     const environmentUnchanged = beforeEnvironment === environmentDigest();
     if (!environmentUnchanged) cleanupErrors.push(new Error("Owned migration fixture changed its environment"));

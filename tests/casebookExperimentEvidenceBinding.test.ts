@@ -1,12 +1,13 @@
 import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import YAML from "yaml";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initBudgets } from "../src/budgets/budgets.js";
+import { getAgentPaths } from "../src/fleet/paths.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { exportEvidenceBundle } from "../src/bundles/bundle.js";
@@ -31,6 +32,7 @@ import { meanDifference, pairedBootstrapCI, pairedStandardizedEffect, bootstrapD
 const roots: string[] = [];
 const savedPass = process.env.AMC_VAULT_PASSPHRASE;
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true });
   if (savedPass === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = savedPass;
 });
@@ -39,6 +41,8 @@ function newWorkspace(): string {
   const dir = mkdtempSync(join(tmpdir(), "amc-case-binding-"));
   roots.push(dir);
   process.env.AMC_VAULT_PASSPHRASE = "case-binding-tests-passphrase";
+  // A new fixture cannot inherit the recorder pin of a different workspace.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   initBudgets(dir, "default");
@@ -161,6 +165,13 @@ describe("casebook results are bound to case, trial and configuration identity (
     expect(bound.results[0]!.costTokens).toBeNull();
     const legacy = runCasebook({ workspace: ws, agentId: "default", casebookId: "corr", mode: "sandbox", window: "1d" });
     expect(legacy.results[0]!.costTokens).toBeNull();
+    // The ratio is the newest run's, whatever the random run ids are.
+    const runsDir = getAgentPaths(ws, "default").runsDir;
+    mkdirSync(runsDir, { recursive: true });
+    writeFileSync(join(runsDir, "ffffffff-old.json"), JSON.stringify({ runId: "ffffffff-old", ts: 1_000, correlationRatio: 0.95 }));
+    writeFileSync(join(runsDir, "00000000-new.json"), JSON.stringify({ runId: "00000000-new", ts: 2_000, correlationRatio: 0.5 }));
+    const judged = runCasebook({ workspace: ws, agentId: "default", casebookId: "corr", mode: "sandbox", window: "1d" });
+    expect(judged.results[0]!.correlationRatio).toBe(0.5);
   });
 });
 

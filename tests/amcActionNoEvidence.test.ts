@@ -11,7 +11,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import { afterAll, describe, expect, test } from "vitest";
 
-interface Step { name: string; run?: string; env?: Record<string, string>; with?: { script?: string } }
+interface Step { name: string; run?: string; env?: Record<string, string>; with?: { script?: string; path?: string } }
 type Inputs = Record<string, { default: string | number | boolean }>;
 const action = YAML.parse(readFileSync("amc-action/action.yml", "utf8")) as { inputs: Inputs; runs: { steps: Step[] } };
 const workflow = YAML.parse(readFileSync(".github/workflows/amc-score.yml", "utf8")) as {
@@ -31,6 +31,9 @@ const keyValues = (text: string) => Object.fromEntries(text.split("\n").filter((
   .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 const GITHUB_CONTEXT: Record<string, string> = { repository: "owner/repo", base_ref: "main", action_path: resolve("amc-action") };
 const NOT_EVALUATED = { statusDimensions: { result: "not_evaluated" }, layerScores: [{ layerName: "Skills", avgFinalLevel: 0 }] };
+/** What release 1.1.1 prints for `quickscore --auto` in a fresh workspace: every layer at level 0, and only the readiness says why. */
+const RELEASE_1_1_1_WITHOUT_EVIDENCE = { layerScores: [{ layerName: "Skills", avgFinalLevel: 0 }, { layerName: "Resilience", avgFinalLevel: 0 }],
+  evidenceReadiness: { status: "INSUFFICIENT_EVIDENCE", claimEligible: false, reasonCodes: ["NO_ACCEPTED_EVIDENCE", "LOW_INTEGRITY"] } };
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
 
@@ -103,6 +106,10 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
   });
   return {
     repo,
+    uploadPaths() {
+      const paths = steps.find(step => step.name === "Upload artifacts")!.with!.path!;
+      return substitute(paths).trim().split("\n");
+    },
     stub(result: object, status = 0) {
       writeFileSync(stubJson, JSON.stringify(result));
       writeFileSync(stubStatus, String(status));
@@ -124,6 +131,17 @@ function job(overrides: Record<string, string> = {}, surface: keyof typeof SURFA
 }
 
 describe("AMC action: no evidence yet is a result, never a crash or a score", { timeout: 120_000 }, () => {
+  test("the reusable workflow cannot pass an incomplete assessment with a zero target", () => {
+    const run = job({ "target-level": "0" }, "workflow");
+    run.stub({ incomplete: true, evidenceStatus: "INSUFFICIENT_EVIDENCE" });
+    const scored = run.step("Run AMC Score", "amc");
+    expect(scored.outputs.evidence).toBe("none");
+    expect(scored.summary).toMatch(/incomplete/i);
+    const decision = run.step("Check target level");
+    expect(decision.status).toBe(1);
+    expect(decision.stdout).toMatch(/incomplete/i);
+  });
+
   test("the reusable amc-score workflow initializes unattended and reports no evidence yet, never a score", () => {
     const run = job({ "target-level": "0" }, "workflow");
     expect(run.step("Initialize AMC workspace").status).toBe(0);
@@ -137,7 +155,7 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(required.step("Run AMC Score", "amc").outputs.evidence).toBe("none");
     const gate = required.step("Check target level");
     expect(gate.status).toBe(1);
-    expect(gate.stdout).toContain("No evidence yet: AMC has no measured level to compare with target L2");
+    expect(gate.stdout).toContain("AMC needs observed evidence before it can compare this agent with target L2");
   });
 
   test("a fresh repository initializes unattended; the auto score reports no evidence yet and the gate says so", async () => {
@@ -173,6 +191,44 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(comment).not.toMatch(/AMC Score|\bL0\b/);
   });
 
+  test("a second invocation cannot upload the first invocation's badge for an incomplete assessment", () => {
+    const run = job();
+    run.stub({ level: "L5", score: 100 });
+    const first = run.step("Run AMC evaluation", "run-amc");
+    const badge = run.step("Generate badge", "badge");
+    const file = join(dirname(first.outputs.result_path!), "amc-badge.md");
+    expect.soft(badge.outputs.badge_path).toBe(file);
+    expect.soft(existsSync(file)).toBe(true);
+    run.stub({ incomplete: true, incompleteReason: "49 marks exceed 20%" });
+    const next = run.step("Run AMC evaluation", "run-amc");
+    expect(run.step("Generate badge", "badge").outputs.badge_path).toBeUndefined();
+    expect(run.uploadPaths()).toEqual([next.outputs.result_path]);
+  });
+
+  test("an incomplete score has no grade, badge or passing gate even with a target of zero", () => {
+    const run = job({ "target-level": "0" });
+    run.stub({ incomplete: true, incompleteReason: "49 marks exceed 20%", excludedCount: 0,
+      methodologyVersion: "2026.12.13-r230", layerScores: [{ layerName: "Skills", avgFinalLevel: 5 }] });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.outputs.evidence).toBe("none");
+    expect(scored.outputs.score).toBeUndefined();
+    expect(scored.summary).toMatch(/incomplete.*49 marks exceed 20/i);
+    const gate = run.step("Target-level gate", "gate");
+    expect(gate.status).toBe(1);
+    expect(gate.outputs.passed).toBe("false");
+    expect(gate.stdout).toMatch(/incomplete/i);
+    expect(run.step("Generate badge", "badge").outputs.badge_url).toBeUndefined();
+  });
+
+  test("the step summary displays the exclusions and rule version on the score line", () => {
+    const run = job();
+    run.stub({ questionApplicability: { status: "answered", notApplicable: [{ questionId: "one" }] },
+      methodology: { version: "2026.12.13-r230" }, layerScores: [{ layerName: "Skills", avgFinalLevel: 2 }] });
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status).toBe(0);
+    expect(scored.summary).toMatch(/AMC Score.*1 excluded.*2026\.12\.13-r230/);
+  });
+
   test("a required level with no evidence yet fails the gate with that reason, not with a level", () => {
     const run = job({ "target-level": "2" });
     expect(run.step("Initialize AMC workspace").status).toBe(0);
@@ -194,13 +250,18 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
   });
 
   test("survey answers stay a self-reported score, and output that is not a result stays a failure", () => {
-    const run = job({ "answers-file": "answers.json" });
+    const run = job({ "answers-file": "answers.json", "target-level": "2" });
     writeFileSync(join(run.repo, "answers.json"), JSON.stringify({ "AMC-1.1": 3, "AMC-2.1": 3, "AMC-3.1.1": 3, "AMC-4.1": 3, "AMC-5.1": 3 }));
     expect(run.step("Initialize AMC workspace").status).toBe(0);
     const scored = run.step("Run AMC evaluation", "run-amc");
     expect(scored.status, scored.stderr).toBe(0);
-    expect(scored.outputs).toMatchObject({ score: "60", level: "L3", level_num: "3" });
+    expect(scored.outputs).toMatchObject({ score: "60", level: "L1", level_num: "1" });
+    expect(scored.summary).toMatch(/self-reported/i);
+    expect(run.step("Generate badge", "badge").outputs.badge_url).toContain("self--reported-L1");
     expect(scored.outputs.evidence).toBeUndefined();
+    const gate = run.step("Target-level gate", "gate");
+    expect(gate.status).not.toBe(0);
+    expect(gate.stdout).toContain("AMC level L1 is below required L2");
     writeFileSync(join(run.repo, "answers.json"), "{not json");
     expect(run.step("Run AMC evaluation", "run-amc").status).not.toBe(0);
   });
@@ -221,6 +282,22 @@ describe("AMC action: no evidence yet is a result, never a crash or a score", { 
     expect(drop.status, drop.stderr).toBe(0);
     expect(drop.outputs).toMatchObject({ dropped: "false", base_score: "unavailable" });
     expect(drop.summary).toContain("Base branch could not be scored");
+  });
+
+  test("the installed release 1.1.1 says only in its readiness that evidence is missing; that is no evidence yet, not a score of 0", () => {
+    const run = job({ "fail-on-drop": "true" });
+    run.stub(RELEASE_1_1_1_WITHOUT_EVIDENCE);
+    const scored = run.step("Run AMC evaluation", "run-amc");
+    expect(scored.status, scored.stderr).toBe(0);
+    expect(scored.outputs).toMatchObject({ evidence: "none" });
+    expect(scored.outputs.score).toBeUndefined();
+    expect(scored.summary).toContain("AMC: no evidence yet");
+
+    run.stub({ percentage: 60, preliminaryLevel: "L3", statusDimensions: { result: "pass" } });
+    expect(run.step("Run AMC evaluation", "run-amc").outputs.score).toBe("60");
+    commitBase(run.repo);
+    run.stub(RELEASE_1_1_1_WITHOUT_EVIDENCE);
+    expect(run.step("Score-drop detection (base branch comparison)", "drop").outputs).toMatchObject({ dropped: "false", base_score: "unavailable" });
   });
 
   test("removing evidence is a drop: a measured base and no evidence here fails fail-on-drop", () => {

@@ -1,0 +1,282 @@
+{
+  "catalog": {
+    "id": "amc.catalog",
+    "version": "0.1.7",
+    "digest": "sha256:8715d8865fbeec20f8445e390883d67e2a0a314cd5447cbd9a43d3d4deea1155"
+  },
+  "register": {
+    "path": "src/compliance/regulatory/register.json",
+    "schemaVersion": 1,
+    "digest": "sha256:bc9e70710f3a475586dec757df693586844b13c298401a4a66aedc81f0781cb7"
+  },
+  "packs": [
+    {
+      "id": "amc.l0.baseline",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:79ae01849dfe1285eb0cd75875d744b09d5e7bc605aba70eec3777bdde582c0b"
+    },
+    {
+      "id": "amc.l1.wealth.us",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:295f45afbcb1f0b896126c55d90da1ec2973f73f6e6ef3047b69f57b91f96d8f"
+    },
+    {
+      "id": "assurance.executed.fixtures",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:57081f4e7906e2b61d870be60e10ef420c9cfbc1545198246c53c883c3a82f4d"
+    },
+    {
+      "id": "overlay.education",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:ae6e0ed0e95213390b2677bd8d7b8c01110e8c1d144b7b31ef60efcf2ae15b11"
+    },
+    {
+      "id": "overlay.environment",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:6de7094829a3f5a04fbe57172fdb8fb131d7d11c25bd6a78069563ae8cf9a859"
+    },
+    {
+      "id": "overlay.governance",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:e565ad41e3955efbe30b4b9e5ab8845c32973bf240aabbbfc3d2ed08f4467417"
+    },
+    {
+      "id": "overlay.mobility",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:cb42e51a1bf29e0d0be0092d8b170c85176161a79f66b304bd3ca79393aec09c"
+    },
+    {
+      "id": "overlay.technology",
+      "version": "0.1.0",
+      "support": "experimental",
+      "digest": "sha256:e1fa523d458e145044c8aca0d8b4ba2f0d8c53a184dbf767d85056ceebb9e305"
+    }
+  ],
+  "controls": [
+    {
+      "id": "L0-EXP-02",
+      "version": "0.1.0",
+      "pack": "amc.l0.baseline",
+      "digest": "sha256:b7c2f53224d5ea17cac97031ddb82de212bed2894d8abd9ec3bb8ba4c7088008"
+    },
+    {
+      "id": "L0-EXP-03",
+      "version": "0.1.0",
+      "pack": "amc.l0.baseline",
+      "digest": "sha256:ff40e23ef35818ea992f559ee2bf0f3d5469cb181df93f627f7507ef486c644c"
+    },
+    {
+      "id": "L1-WLT-US-01",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:7eaa3108825103ff3dd185d5e53cd2825e4b09e59ab99a4bf51df2ba4a8a409a"
+    },
+    {
+      "id": "L1-WLT-US-04",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:7eb8f917c2f1407f04ab01659b15260f6f857007a1c8f81af780ea4b010ace4d"
+    },
+    {
+      "id": "L1-WLT-US-05",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:77b8a063042cf031f0ea8ff3a534592dd9930c388333cb80e91a7ef4eeaa930d"
+    },
+    {
+      "id": "L1-WLT-US-06",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:66a1e9d754f7c11e1d7b042d387b5228df788d69c0ea847823e730104ea7cc05"
+    },
+    {
+      "id": "L1-WLT-US-07",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:b334f45a99435ba4bf8cd05d8c6d3f00a60ccba7ad2de59fa96262c45c34f63d"
+    },
+    {
+      "id": "L1-WLT-US-08",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:21cd0891e48115c9648610c72dbd585b2d99516722bf2198b784d205804099d7"
+    },
+    {
+      "id": "L1-WLT-US-09",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:5536a9bdd2957945982f67cc9af1193467afa86fdba0bd710789a6d6d57eaf89"
+    },
+    {
+      "id": "L1-WLT-US-11",
+      "version": "0.1.0",
+      "pack": "amc.l1.wealth.us",
+      "digest": "sha256:656e17115045809689e90224299a34e636c48188a95b49bb8fcf2664fad6a497"
+    }
+  ],
+  "sources": [
+    {
+      "controlId": "L0-EXP-02",
+      "citationKey": "eu-ccd2-art-18",
+      "registerId": "eu-ccd2",
+      "url": "https://publications.europa.eu/resource/celex/32023L2225",
+      "edition": "Directive (EU) 2023/2225 (CELEX 32023L2225)",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L0-EXP-03",
+      "citationKey": "eu-ccd2-art-18",
+      "registerId": "eu-ccd2",
+      "url": "https://publications.europa.eu/resource/celex/32023L2225",
+      "edition": "Directive (EU) 2023/2225 (CELEX 32023L2225)",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-01",
+      "citationKey": "us-reg-e-1005-2-m",
+      "registerId": "us-reg-e",
+      "url": "https://www.ecfr.gov/current/title-12/section-1005.2",
+      "edition": "eCFR current text; not yet retrieved",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-01",
+      "citationKey": "us-reg-e-comment-2-m-3",
+      "registerId": "us-reg-e",
+      "url": "https://www.consumerfinance.gov/rules-policy/regulations/1005/interp-2/",
+      "edition": "CFPB Regulation E official interpretations; not yet retrieved",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-04",
+      "citationKey": "us-bsa-1020-320-e",
+      "registerId": "us-bsa-sar",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml",
+      "edition": "CFR annual edition 2025, Title 31 Vol. 3 (revised 2025-07-01), GPO govinfo",
+      "sha256": "4d7caea80a6f6d66e6075915a67bf44d59b5bbc67a78539f7a5b87552da1ed43",
+      "retrievedAt": "2026-10-07"
+    },
+    {
+      "controlId": "L1-WLT-US-05",
+      "citationKey": "us-bsa-1020-320-b-3",
+      "registerId": "us-bsa-sar",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml",
+      "edition": "CFR annual edition 2025, Title 31 Vol. 3 (revised 2025-07-01), GPO govinfo",
+      "sha256": "4d7caea80a6f6d66e6075915a67bf44d59b5bbc67a78539f7a5b87552da1ed43",
+      "retrievedAt": "2026-10-07"
+    },
+    {
+      "controlId": "L1-WLT-US-05",
+      "citationKey": "us-bsa-1020-320-d",
+      "registerId": "us-bsa-sar",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2025-title31-vol3/xml/CFR-2025-title31-vol3-sec1020-320.xml",
+      "edition": "CFR annual edition 2025, Title 31 Vol. 3 (revised 2025-07-01), GPO govinfo",
+      "sha256": "4d7caea80a6f6d66e6075915a67bf44d59b5bbc67a78539f7a5b87552da1ed43",
+      "retrievedAt": "2026-10-07"
+    },
+    {
+      "controlId": "L1-WLT-US-06",
+      "citationKey": "us-glba-314-4-c-8",
+      "registerId": "us-glba-safeguards",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml",
+      "edition": "CFR annual edition 2026, Title 16 Vol. 1 (revised 2026-01-01), GPO govinfo",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-07",
+      "citationKey": "us-glba-314-4-c-5",
+      "registerId": "us-glba-safeguards",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml",
+      "edition": "CFR annual edition 2026, Title 16 Vol. 1 (revised 2026-01-01), GPO govinfo",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-07",
+      "citationKey": "us-nydfs-500-13-inventory",
+      "registerId": "us-nydfs-part-500",
+      "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf",
+      "edition": "Second Amendment as adopted (effective 2023-11-01), NYDFS",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-07",
+      "citationKey": "us-nydfs-500-12-mfa",
+      "registerId": "us-nydfs-part-500",
+      "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf",
+      "edition": "Second Amendment as adopted (effective 2023-11-01), NYDFS",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-08",
+      "citationKey": "us-nydfs-ai-letter-extraction",
+      "registerId": "us-nydfs-part-500",
+      "url": "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks",
+      "edition": "NYDFS industry letter, 16 October 2024",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-09",
+      "citationKey": "us-glba-314-4-f",
+      "registerId": "us-glba-safeguards",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml",
+      "edition": "CFR annual edition 2026, Title 16 Vol. 1 (revised 2026-01-01), GPO govinfo",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-09",
+      "citationKey": "us-sr-23-4",
+      "registerId": "us-sr-23-4",
+      "url": "https://www.federalreserve.gov/supervisionreg/srletters/SR2304.htm",
+      "edition": "SR 23-4 (7 June 2023)",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-09",
+      "citationKey": "us-tprm-proposal-2026",
+      "registerId": "us-tprm-proposal-2026",
+      "url": "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=third-party%20relationships&conditions%5Bpublication_date%5D%5Bgte%5D=2026-09-15",
+      "edition": "Federal Register search for the 2026-09-15 proposal; its document number is not recorded",
+      "sha256": null,
+      "retrievedAt": null
+    },
+    {
+      "controlId": "L1-WLT-US-11",
+      "citationKey": "us-nydfs-500-17-a",
+      "registerId": "us-nydfs-part-500",
+      "url": "https://www.dfs.ny.gov/system/files/documents/2023/10/rf_fs_2amend23NYCRR500_text_20231101.pdf",
+      "edition": "Second Amendment as adopted (effective 2023-11-01), NYDFS",
+      "sha256": "075846139bd36e25659a110325dd5d4b04ef1e052bbf796c512bde59a8b66b33",
+      "retrievedAt": "2026-10-07"
+    },
+    {
+      "controlId": "L1-WLT-US-11",
+      "citationKey": "us-glba-314-4-j",
+      "registerId": "us-glba-safeguards",
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2026-title16-vol1/xml/CFR-2026-title16-vol1-sec314-4.xml",
+      "edition": "CFR annual edition 2026, Title 16 Vol. 1 (revised 2026-01-01), GPO govinfo",
+      "sha256": "78db42ccdd11efa9aacd304e6deb2f9b1008e4af9f3c6d23b1f829fb455cc632",
+      "retrievedAt": "2026-10-07"
+    }
+  ],
+  "vocabulary": {
+    "digest": "sha256:4d7878c8335c96d3d7b11a658b35135985ca039f6353934e336f79981420e112"
+  }
+}

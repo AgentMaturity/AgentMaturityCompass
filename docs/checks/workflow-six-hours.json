@@ -1,0 +1,202 @@
+{
+  "format": "amc.local-six-hour-check/1",
+  "commit": "66aa919f2b8b52357b72aa735ead154c85094ea0",
+  "reportSha256": "096787698056bc48ade7db0407cc1cdf7bb5525b35da705b8b6d7357f86d0134",
+  "runtime": {
+    "studio/nativeWorkflow": "718bf251a10a6c189272b3e816fdeb5995c4ff5e6fb8e17d5a7502c8ed2e65f7",
+    "studio/taskQueueStore": "02ecefac4d45cca2d024d5e5fed99706b3cbb6876dbbb0355d0e2ab9a4fae5a3",
+    "studio/nativeTaskSupervisor": "d0c2958fec5c9e7a6b937f1cdbb2cd82ab7ba173b2c2eb51688d7353c26bfd86",
+    "autonomy/scheduleStore": "030f3fd1004dd2b17c6f1002a9333fb85872ce5449e1f29b918ce1292251976f",
+    "cli": "167f93b179db19bce033b1cca57df1ff8417d8228bafc41e068560878581afa6"
+  },
+  "platform": "darwin",
+  "arch": "arm64",
+  "node": "v22.23.1",
+  "provider": "scripted stub",
+  "started": "2026-12-13T21:14:20.913Z",
+  "finished": "2026-12-14T03:14:55.354Z",
+  "elapsedMs": 21633984,
+  "observedSpanMs": 21627634,
+  "httpRequests": 0,
+  "verifiedSessions": 25,
+  "turnsPerSession": 1,
+  "workflowSha256": "d904d61decc6c45747fc063a69cb573902aaf28f89e3f93d16b231bddb6e0ff4",
+  "singleTask": false,
+  "outcomes": [
+    {
+      "digest": "2fc9753dd4a52db1356cf6ed41535edbe117c09372cfe48fb7c7d35ba7a25d5e",
+      "started": 1797196462632,
+      "ended": 1797196465760,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "e5de71021c445e5d4e89db014e125108fae915b929b1c4b2d8d2825fbc9c57e3",
+      "started": 1797197365279,
+      "ended": 1797197368391,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "999e0130006a90d8386fd0e7d2c115b77d3f44a277f3e53920dbdf2d5c4579f4",
+      "started": 1797198266483,
+      "ended": 1797198269615,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "85a88fcbf467042843fee36731c7741e0ae795c2595cd276801dea8cf903a441",
+      "started": 1797199167583,
+      "ended": 1797199172253,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "990b0b4e7add7e8a9f11127af519bab346028b9d41aba9f1a9ac8b0c98f2e451",
+      "started": 1797200068573,
+      "ended": 1797200071715,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "ef3e7e90958f6150be29bde6e92435c9d2dacfd08a6254a0771307ec64d284f5",
+      "started": 1797200969652,
+      "ended": 1797200972822,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "ccbe1faa5c72e9c76d2ee47886e6a847db26e709595f65ad74e974ecf7121fa5",
+      "started": 1797201870778,
+      "ended": 1797201875499,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "163fb38d53e4256d6cb5b743c807633c8175916173b70a8bc6f4a15bb5088d4d",
+      "started": 1797202771800,
+      "ended": 1797202774995,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "832cff691dd4c5572d7956d7e6db2a3eafb69638f555f88e2c524776a2d5b5ef",
+      "started": 1797203672919,
+      "ended": 1797203676091,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "bd2114254d8a28c41bbaa25bfe4985be30ae165a419611be426c0fdd22d78b68",
+      "started": 1797204574052,
+      "ended": 1797204578809,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "ac989e419691eb537c5365a04881c01a09be30c1f099a6f0805bb6a1efb4fc9c",
+      "started": 1797205475202,
+      "ended": 1797205479958,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "49de8505bbb5cc505b4cdf507f2f9aaf94630c5ad59ce4cc2cf3cea84024aeab",
+      "started": 1797206376229,
+      "ended": 1797206379452,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "e736a1ff467877791edc49c2207495d8a134d95c2132d33e6fe7542cbbdab139",
+      "started": 1797207277457,
+      "ended": 1797207282194,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "146c9d3aac1ee4702bffbc47a58c37ed45fe06e2364fb0265c5c3245dd15cdad",
+      "started": 1797208178476,
+      "ended": 1797208181721,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "5945630ddf9c8968e021f933edfac0856717ff67a4aa6fe8d404da00950413fd",
+      "started": 1797209079493,
+      "ended": 1797209084300,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "257a8c1b63268f2c62eb073720641784304d3735c43b96e6b8b3bcf7fd0d86fb",
+      "started": 1797209980647,
+      "ended": 1797209985440,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "4aaea216dbcc37958427a7bc3b71618436ff6cffbc02aa12f167c9311a63b9c5",
+      "started": 1797210881825,
+      "ended": 1797210886614,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "847edade09b88c6662c0fb5f6895008b0a38549b760479d3a0eacfc2b9bb8ad8",
+      "started": 1797211782741,
+      "ended": 1797211785965,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "c6bb38dadadd63f63cb06c726a00171de98fe1b3a3595c49146dfaaf78c7b6b9",
+      "started": 1797212683832,
+      "ended": 1797212687130,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "a201f6548b8bb0c1950b6453cb8068c16bc3a041684a1d680755d6b7774b7a46",
+      "started": 1797213585075,
+      "ended": 1797213588419,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "9dbc8db4d27a0654eb57737fe0b74a5b13cda3c5be98086efa2776170d9b758d",
+      "started": 1797214486164,
+      "ended": 1797214489451,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "9bbdd1ec20c26d4902a08e0a2f526d1ee273e20319cd70978ca0b6ad8e9a2889",
+      "started": 1797215387197,
+      "ended": 1797215392089,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "8e7443af3a1592fae21895d01b685653ccb283a44f0434cae03729cc4a9fd7ab",
+      "started": 1797216288373,
+      "ended": 1797216293285,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "c2032bd66a144cf716ce9e15df65475a3e8893f80b1dfe178998ae179d19353e",
+      "started": 1797217189435,
+      "ended": 1797217192737,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    },
+    {
+      "digest": "be59eb1d585af1d9afcf22f17a823e84d5072b19b4ecfa3bf97d9858fdd87226",
+      "started": 1797218090266,
+      "ended": 1797218093624,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    }
+  ]
+}

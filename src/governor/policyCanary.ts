@@ -401,13 +401,13 @@ export function registerPolicyDebt(
     try {
       addDebtEntry(workspace, {
         type: "waiver",
-        reason: `${params.waivedRequirement}: ${params.justification}`,
+        reason: requirementLead(params.waivedRequirement) + params.justification,
         expiryTs: params.expiresTs,
         affectedPolicies: [params.waivedRequirement],
         riskAssessment: "MEDIUM",
         agentId: params.agentId,
         createdBy: params.createdBy
-      });
+      }, entry.debtId);
     } catch (error) {
       // A waiver that cannot be persisted must not look recorded.
       throw new Error(
@@ -421,7 +421,7 @@ export function registerPolicyDebt(
   return entry;
 }
 
-/** The high-level waiver and durable debt entry retain their independent ids, clocks, bodies and checked signatures. */
+/** The waiver and its durable entry share one id, so the list shows the id that the caller got. Each keeps its own clock, body and checked signature. */
 export async function registerPolicyDebtAsync(params: Parameters<typeof registerPolicyDebt>[0], workspace?: string,
   options: { beforePublish?: () => void } = {}): Promise<PolicyDebtEntry> {
   const input = { ...params }, beforePublish = options.beforePublish;
@@ -432,9 +432,9 @@ export async function registerPolicyDebtAsync(params: Parameters<typeof register
   const original = () => { if (signed.provider === "file" && !vaultStatus(root).unlocked) throw new Error(VAULT_LOCKED_MESSAGE); assertPurposePublicationCurrent(root, captured, signed); };
   beforePublish?.(); original();
   const entry: PolicyDebtEntry = { ...body, active: true, signature: signed.signature.toString("base64") };
-  const prepared = await prepareDebtEntryAsync(root, { type: "waiver", reason: `${input.waivedRequirement}: ${input.justification}`,
+  const prepared = await prepareDebtEntryAsync(root, { type: "waiver", reason: requirementLead(input.waivedRequirement) + input.justification,
     expiryTs: input.expiresTs, affectedPolicies: [input.waivedRequirement], riskAssessment: "MEDIUM", agentId: input.agentId, createdBy: input.createdBy },
-    { beforePublish() { beforePublish?.(); original(); } });
+    { beforePublish() { beforePublish?.(); original(); }, debtId: entry.debtId });
   return withDebtPublicationLock(root, () => {
     beforePublish?.();
     original();
@@ -444,43 +444,47 @@ export async function registerPolicyDebtAsync(params: Parameters<typeof register
   });
 }
 
+/** A saved waiver has one reason: its requirement, then the justification as it was sent. */
+const requirementLead = (requirement: string): string => `${requirement}: `;
+
+function sentJustification(entry: { type: string; reason: string }, requirement: string): string {
+  const lead = requirementLead(requirement);
+  return entry.type === "waiver" && entry.reason.startsWith(lead) ? entry.reason.slice(lead.length) : entry.reason;
+}
+
+/** With a workspace only what it saved counts: one process can serve several, and an earlier process can have saved some. */
+function policyDebtOf(agentId: string, workspace?: string): PolicyDebtEntry[] {
+  const now = Date.now();
+  const entries = !workspace ? policyDebtRegister : loadAllDebt(workspace)
+    .sort((a, b) => a.createdTs - b.createdTs)
+    .map((d): PolicyDebtEntry => ({
+      debtId: d.debtId,
+      agentId: d.agentId,
+      waivedRequirement: d.affectedPolicies[0] ?? d.type,
+      justification: sentJustification(d, d.affectedPolicies[0] ?? d.type),
+      expiresTs: d.expiryTs,
+      createdTs: d.createdTs,
+      createdBy: d.createdBy,
+      active: !d.resolved && d.expiryTs > now,
+      signature: d.signature
+    }));
+  return entries.filter((d) => d.agentId === agentId);
+}
+
 /**
  * Get active policy debt entries (not expired).
  */
 export function getActivePolicyDebt(agentId: string, workspace?: string): PolicyDebtEntry[] {
   const now = Date.now();
-  const inMemory = policyDebtRegister.filter(
-    (d) => d.agentId === agentId && d.active && d.expiresTs > now,
-  );
-  if (!workspace) return inMemory;
-
-  // Include waivers persisted by any earlier process.
-  const persisted = loadAllDebt(workspace)
-    .filter((d) => d.agentId === agentId && !d.resolved && d.expiryTs > now)
-    .map((d): PolicyDebtEntry => ({
-      debtId: d.debtId,
-      agentId: d.agentId,
-      waivedRequirement: d.affectedPolicies[0] ?? d.type,
-      justification: d.reason,
-      expiresTs: d.expiryTs,
-      createdTs: d.createdTs,
-      createdBy: d.createdBy,
-      active: true,
-      signature: d.signature
-    }));
-
-  const seen = new Set(inMemory.map((d) => d.debtId));
-  return [...inMemory, ...persisted.filter((d) => !seen.has(d.debtId))];
+  return policyDebtOf(agentId, workspace).filter((d) => d.active && d.expiresTs > now);
 }
 
 /**
  * Get expired policy debt entries.
  */
-export function getExpiredPolicyDebt(agentId: string): PolicyDebtEntry[] {
+export function getExpiredPolicyDebt(agentId: string, workspace?: string): PolicyDebtEntry[] {
   const now = Date.now();
-  return policyDebtRegister.filter(
-    (d) => d.agentId === agentId && (d.expiresTs <= now || !d.active),
-  );
+  return policyDebtOf(agentId, workspace).filter((d) => d.expiresTs <= now || !d.active);
 }
 
 /**
@@ -612,7 +616,7 @@ export function detectGovernanceDrift(
   }
 
   // Check for active policy debt
-  const activeDebt = getActivePolicyDebt(agentId);
+  const activeDebt = getActivePolicyDebt(agentId, workspace);
   if (activeDebt.length > 3) {
     driftItems.push({
       category: "POLICY_DEBT",
@@ -649,8 +653,8 @@ export function generatePolicyCanaryReport(agentId: string, workspace?: string):
   const stats = computeCanaryStats();
   const packs = getRollbackPacks(agentId, workspace);
   const activeOverrides = getActiveOverrides(agentId, workspace);
-  const activeDebt = getActivePolicyDebt(agentId);
-  const expiredDebt = getExpiredPolicyDebt(agentId);
+  const activeDebt = getActivePolicyDebt(agentId, workspace);
+  const expiredDebt = getExpiredPolicyDebt(agentId, workspace);
   const slo = computeGovernanceSLO();
   const sloTarget = defaultGovernanceSLOTarget();
   const sloCompliance = checkSLOCompliance(slo, sloTarget);

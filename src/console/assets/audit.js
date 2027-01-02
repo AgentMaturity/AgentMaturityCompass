@@ -1,18 +1,11 @@
-import { askInline, recordRows } from "./pageKit.js";
+import { stamp } from "./home/facts.js";
+import { exportWorkspaceBinder } from "./auditBinder.js";
+import { recordRows, esc } from "./pageKit.js";
 import { renderControlFamilyCard } from "./components/controlFamilyCard.js";
 import { renderControlStatusChip } from "./components/controlStatusChip.js";
 
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function iso(ts) {
-  return Number.isFinite(Number(ts)) ? new Date(Number(ts)).toISOString() : "-";
+function reportTime(ts) {
+  return Number.isFinite(ts) ? stamp(ts) : "an unknown date";
 }
 
 function familySummary(families) {
@@ -37,7 +30,9 @@ export async function renderAuditPage(params) {
   const activeMap = await params.apiGet("/audit/map/active").catch((error) => ({
     error: error?.message || String(error)
   }));
-  const binders = await params.apiGet("/audit/binders").catch(() => ({ exports: [], cache: { workspace: null } }));
+  const binders = await params.apiGet("/audit/binders").catch(() => ({ cache: { status: "UNAVAILABLE" } }));
+  const issue = binders?.cache?.status === "HELD" ? "AMC could not verify the working copy. Ask an owner to check the original files."
+    : binders?.cache?.status === "UNAVAILABLE" ? "AMC could not load the report. Check your access and try again." : "";
   const latest = binders?.cache?.workspace || null;
   const families = latest?.sections?.controls?.families || [];
   const summary = familySummary(families);
@@ -47,58 +42,49 @@ export async function renderAuditPage(params) {
 
   const warnings = [];
   const auditReadiness = status?.audit || null;
-  if (policy?.signature?.valid !== true) {
-    warnings.push("<div class='card status-bad'><strong>AUDIT POLICY UNTRUSTED</strong></div>");
-  }
-  if (activeMap?.signatures?.active?.valid !== true) {
-    warnings.push("<div class='card status-bad'><strong>ACTIVE COMPLIANCE MAP UNTRUSTED</strong></div>");
-  }
-  if (auditReadiness?.readyGateOk === false) {
-    warnings.push(`<div class='card status-warn'><strong>Evidence-strong claims are limited</strong>: ${esc((auditReadiness.readyGateReasons || []).join(", ") || "gates unmet")}</div>`);
-  }
+  if (policy?.signature?.valid !== true) warnings.push("AMC could not verify the audit rules.");
+  if (activeMap?.signatures?.active?.valid !== true) warnings.push("AMC could not verify the control list.");
+  if (auditReadiness?.readyGateOk === false) warnings.push("Some evidence checks are incomplete. Review the details before sharing a report.");
+  if (issue) warnings.push(issue);
 
   const tiles = [
-    { label: "Trust", value: trust ? renderControlStatusChip(trust.trustLabel) : renderControlStatusChip("INSUFFICIENT_EVIDENCE") },
-    { label: "Assurance cert", value: renderControlStatusChip(assurance?.lastCert?.status || "INSUFFICIENT_EVIDENCE") },
-    { label: "Controls pass", value: `${summary.pass}` },
-    { label: "Controls fail", value: `${summary.fail}` },
-    { label: "Controls insufficient", value: `${summary.insufficient}` },
-    { label: "Binder ID", value: `<code>${esc(latest?.binderId || "-")}</code>` }
+    { label: "Passed", value: summary.pass },
+    { label: "Failed", value: summary.fail },
+    { label: "Need more evidence", value: summary.insufficient }
   ];
-
   params.root.innerHTML = [
-    ...warnings,
-    params.card(
-      "Audit",
-      `
-      <div class="grid">
-        ${tiles.map((tile) => `<div><div class="muted">${esc(tile.label)}</div><div class="tile-value">${tile.value}</div></div>`).join("")}
-      </div>
+    params.card("Share selected evidence", `
+      <p>Review each request before you share any checks.</p>
       <div class="row wrap">
-        <button id="auditRefreshCache">Refresh binder cache</button>
-        <button id="auditExportNow" class="secondary">Export binder</button>
-        <a href="./auditBinder">Open Binder Detail</a>
-        <a href="./auditRequests">Open Evidence Requests</a>
+        <a class="button btn go" href="./auditRequests">Evidence requests</a>
+        <a href="./auditBinder">Check a saved report</a>
+      </div>`),
+    ...warnings.map(warning => `<p role="alert" class="card status-warn">${esc(warning)}</p>`),
+    params.card("Workspace report", `
+      ${latest ? `<p>Working copy from ${esc(reportTime(latest.generatedTs))}. The signature matches the workspace key.</p>
+      <div class="grid">
+        ${tiles.map(tile => `<div><div class="muted">${esc(tile.label)}</div><div class="tile-value">${tile.value}</div></div>`).join("")}
+      </div>` : issue ? "" : "<p>No report yet. An owner or operator can refresh the working copy.</p>"}
+      <p>Saving a full report includes checks beyond any one request. It stays on the Studio computer.</p>
+      <div class="row wrap">
+        <button id="auditRefreshCache" data-roles="OWNER,OPERATOR">Refresh working copy</button>
+        <button id="auditExportNow" data-roles="OWNER" class="secondary">Save full workspace report</button>
       </div>
-      <div class="muted">integrity=${esc(trust?.integrityIndex ?? "-")} correlation=${esc(trust?.correlationRatio ?? "-")} observed=${esc(trust?.evidenceCoverage?.observedShare ?? "-")}</div>
-      <div class="muted">diagnostic cadence: configured=${esc(recurrence?.diagnosticCadence?.configuredHours ?? "-")}h next=${esc(iso(recurrence?.diagnosticCadence?.nextRunTs))}</div>
-      <div class="muted">assurance cadence: configured=${esc(recurrence?.assuranceCadence?.configuredHours ?? "-")}h next=${esc(iso(recurrence?.assuranceCadence?.nextRunTs))}</div>
+      <details class="record"><summary>Rules and verification</summary>
+      ${latest ? `<p>Trust rating ${renderControlStatusChip(trust?.trustLabel || "INSUFFICIENT_EVIDENCE")}</p>
+        <p>Last test result ${renderControlStatusChip(assurance?.lastCert?.status || "INSUFFICIENT_EVIDENCE")}</p>` : ""}
       ${recordRows({
+        ...(latest ? { binderId: latest.binderId, integrityIndex: trust?.integrityIndex, correlationRatio: trust?.correlationRatio,
+          observedShare: trust?.evidenceCoverage?.observedShare, schedule: recurrence } : {}),
         policySignature: policy?.signature || null,
         activeMapSignature: activeMap?.signatures?.active || null,
         readiness: auditReadiness || null
       })}
-      `
-    ),
-    params.card(
-      "Control Families",
-      families.length > 0
-        ? families.map((family) => renderControlFamilyCard(family)).join("")
-        : "<div class='card muted'>No binder cache available yet. Run audit scheduler or create binder.</div>"
-    )
+      </details>`),
+    families.length ? params.card("Checks by topic", families.map(renderControlFamilyCard).join("")) : ""
   ].join("");
 
-  document.getElementById("auditRefreshCache")?.addEventListener("click", async () => {
+  params.onAction(document.getElementById("auditRefreshCache"), "click", async () => {
     await params.apiPost("/audit/scheduler/run-now", {
       scopeType: "WORKSPACE",
       scopeId: "workspace"
@@ -106,17 +92,5 @@ export async function renderAuditPage(params) {
     await renderAuditPage(params);
   });
 
-  document.getElementById("auditExportNow")?.addEventListener("click", async (event) => {
-    const outFile = await askInline(event.currentTarget, { label: "Save the binder to (a path inside the workspace, ending in .amcaudit)",
-      value: ".amc/audit/binders/exports/workspace/workspace/manual.amcaudit", submit: "Save", check: (text) => text.endsWith(".amcaudit") ? null : "The file name must end in .amcaudit." });
-    if (!outFile) {
-      return;
-    }
-    await params.apiPost("/audit/binder/export", {
-      scopeType: "WORKSPACE",
-      scopeId: "workspace",
-      outFile: outFile.trim()
-    });
-    await renderAuditPage(params);
-  });
+  params.onAction(document.getElementById("auditExportNow"), "click", event => exportWorkspaceBinder(params, event.currentTarget));
 }

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { rootIdentity } from "../src/agent/delegationIdentity.js";
 import { listHandoffPackets } from "../src/fleet/handoffPacket.js";
@@ -220,4 +220,66 @@ describe("the child's words stay the child's", () => {
       childSessionId: "child-session-1"
     });
   });
+});
+
+import { computeTurnVerification } from "../src/agent/turnVerification.js";
+import { buildLoopEventRow } from "../src/session/loopEventMeta.js";
+import type { EvidenceEvent } from "../src/types.js";
+
+it.each(["scope", "reading tools", "mixed tools", "outside runner"])("the helper's start records what AMC can promise for %s", async kind => {
+  const tools = kind === "mixed tools" ? ["fs.read", "fs.write"] : ["fs.read", "grep"];
+  const runner = kind === "outside runner" ? okRunner : Object.assign(async () => okRunner(), { hookControl: "inherited" as const });
+  const { session, promise } = spawn(workspace(), { runner, request: { runAs: "researcher", goal: "summarise the ledger",
+    ...(kind === "scope" || kind === "outside runner" ? { delegationScope: ["READ_ONLY"] }
+      : { agentDefinition: { name: "researcher", tools, sha256: "a".repeat(64) } }) } });
+  expect(await promise).toMatchObject({ ok: true });
+  const started = session.rows[0]!;
+  expect(started.kind).toBe("delegation-started");
+  const row = buildLoopEventRow(started);
+  if (kind === "scope" || kind === "reading tools") expect(row.meta).toMatchObject({ readsOnly: true });
+  else expect(row.meta).not.toHaveProperty("readsOnly");
+});
+
+const event = (id: string, type: string, meta: object): EvidenceEvent =>
+  ({ id, event_type: type, meta_json: JSON.stringify({ turn: 1, ...meta }) } as EvidenceEvent);
+const delegate = (id: string, meta: object | null) => [
+  event("call-" + id, "tool/call", { toolCallId: id, toolName: "delegate" }),
+  ...(meta === null ? [] : [event("start-" + id, "agent_delegation_started", { byCall: id, ...meta })]),
+  event("result-" + id, "tool/result", { toolCallId: id, outcome: "OK" })
+];
+
+it("the check after a delegation depends on every helper that started", () => {
+  const reading = delegate("a", { readsOnly: true });
+  expect(computeTurnVerification(reading, 1)).toMatchObject({ status: "no-changes", changes: 0 });
+  expect(computeTurnVerification([...reading, ...delegate("b", {})], 1)).toMatchObject({ status: "changed-unchecked", changes: 1, lastChangeEventId: "result-b" });
+  expect(computeTurnVerification(delegate("c", null), 1)).toMatchObject({ status: "changed-unchecked", changes: 1 });
+  expect(computeTurnVerification(delegate("e", { readsOnly: true, byCall: "another" }), 1)).toMatchObject({ status: "changed-unchecked", changes: 1 });
+  expect(computeTurnVerification(delegate("d", { childRunAs: "reader" }), 1).status).toBe("changed-unchecked");
+});
+
+it("a change by the chat still needs its check when the helper only reads", () => {
+  const events = [
+    event("call", "tool/call", { toolCallId: "write", toolName: "fs.write" }),
+    event("result", "tool/result", { toolCallId: "write", outcome: "OK" }),
+    ...delegate("a", { readsOnly: true })
+  ];
+  expect(computeTurnVerification(events, 1)).toMatchObject({ status: "changed-unchecked", changes: 1 });
+  const checked = [...events, event("start", "audit", { kind: "native-validation", phase: "check-start" }),
+    event("end", "audit", { kind: "native-validation", phase: "finished", status: "passed", checks: [] })];
+  expect(computeTurnVerification(checked, 1)).toMatchObject({ status: "changed-and-checked-pass", changes: 1 });
+});
+
+it("a helper refused at the limit gives no reading promise for the turn", async () => {
+  const recordProjectedEvidence = vi.fn(() => null);
+  const { session, promise } = spawn(workspace(), {
+    session: { ...recorder(), recordProjectedEvidence },
+    maxActiveChildren: 0,
+    runner: Object.assign(async () => okRunner(), { hookControl: "inherited" as const }),
+    request: { runAs: "reader", goal: "read the ledger", delegationScope: ["READ_ONLY"] }
+  });
+  expect(await promise).toMatchObject({ ok: false, packetId: null, reason: expect.stringContaining("maxActiveChildren=0") });
+  expect(session.rows).toEqual([]);
+  expect(recordProjectedEvidence).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    eventType: "audit", meta: expect.objectContaining({ kind: "delegation/admission-refused", childRunAs: "reader", packetId: null })
+  }));
 });

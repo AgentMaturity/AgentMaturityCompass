@@ -1,3 +1,4 @@
+import { recordedSessionStamp } from "./sessionOpenMeta.js";
 import type { EvidenceEvent, EvidenceEventType, RuntimeName } from "../types.js";
 import type { SessionEventStore, SessionStoreAppendInput } from "../persistence/sessionEventStore.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -56,6 +57,7 @@ export abstract class SessionEventWriter {
 
 
   protected sessionIdValue: string | null = null;
+  protected agentIdValue: string | null = null;
   protected runtime: RuntimeName = "amc";
   protected closed = false;
 
@@ -132,7 +134,7 @@ export abstract class SessionEventWriter {
   /** Stamp every row of this session. Set once, before `open()`: a stamp covering only part of a session is refused. */
   stampEveryRow(stamp: Readonly<Record<string, unknown>>): void {
     if (this.sessionIdValue !== null || this.rowStamp !== null) throw new Error("A session row stamp is set once, before the session opens.");
-    this.rowStamp = Object.freeze({ ...stamp });
+    this.rowStamp = recordedSessionStamp(stamp);
   }
 
   protected recordContent(spec: {
@@ -173,6 +175,11 @@ export abstract class SessionEventWriter {
   // physically unlink a blob but cannot touch canonical_payload_inline, so
   // conversation content — the very material retention exists to delete — must
   // not live inline.
+  //
+  // `sameCommit` is work that must land with this row or not at all (the seal of a
+  // closing session). It runs inside the store's commit where the backend has one
+  // (`together`), else right after the row. A refusal is recorded once that commit
+  // was given up: a record written inside it would be given up with it.
   protected appendSessionEvent(spec: {
     readonly eventType: EvidenceEventType;
     readonly typeMeta: Record<string, unknown>;
@@ -181,7 +188,7 @@ export abstract class SessionEventWriter {
     readonly step: number | null;
     readonly payload?: string | Buffer;
     readonly id?: string;
-  }): SessionEventRef {
+  }, sameCommit?: () => void): SessionEventRef {
     this.ensureUsable();
     const sessionId = this.sessionId;
     const seq = this.seqCounter;
@@ -230,9 +237,11 @@ export abstract class SessionEventWriter {
       ...(spec.payload !== undefined ? { payload: spec.payload } : {})
     };
 
+    const append = () => this.store.appendSessionEvent(input);
+    const oneCommit = sameCommit !== undefined && this.store.together !== undefined;
     let result: ReturnType<SessionEventStore["appendSessionEvent"]>;
     try {
-      result = this.store.appendSessionEvent(input);
+      result = oneCommit ? this.store.together!(() => { const row = append(); sameCommit(); return row; }) : append();
     } catch (error) {
       // A stale or unknown fencing token was refused inside the append transaction: record the refusal (P2-12).
       if (!(error instanceof SessionWriterRefused) || (error.code !== "STALE_EPOCH" && error.code !== "UNSUPPORTED_OWNER")) throw error;
@@ -253,6 +262,7 @@ export abstract class SessionEventWriter {
     if (this.currentTurn !== null && spec.eventType !== "turn/seal") {
       this.window.observe(result.id, result.eventHash);
     }
+    if (!oneCommit) sameCommit?.();
 
     return {
       eventId: result.id,
@@ -278,6 +288,7 @@ export abstract class SessionEventWriter {
       throw new Error("SessionService.attach called on an opened service");
     }
     this.sessionIdValue = params.sessionId;
+    this.agentIdValue = params.agentId;
     this.runtime = params.runtime ?? "amc";
     this.spill = new SessionSpillPolicy(new SessionSpillStore(this.workspace, params.sessionId), this.spillConfig);
     const rows = this.store.readSessionEvents(params.sessionId).map(row => evidenceWithOpenedMetadata(this.workspace, row));
@@ -306,6 +317,11 @@ export abstract class SessionEventWriter {
     const migration = writerMetaMigration(head);
     if (migration !== null) this.appendSessionEvent({ eventType: "session/migration", typeMeta: migration, surface: { op: "none" }, turn: null, step: null });
     return ref;
+  }
+
+  /** Whose questions leave the computer here, so that a stop for one agent holds. "system" is AMC itself, which a stop lets through: no chat speaks in its name. */
+  get agentForEgress(): { readonly agentId?: string } {
+    return this.agentIdValue === null || this.agentIdValue === "system" ? {} : { agentId: this.agentIdValue };
   }
 
   /** Append a resume-time row outside any turn (P2-12 `tool/reconciled`). */

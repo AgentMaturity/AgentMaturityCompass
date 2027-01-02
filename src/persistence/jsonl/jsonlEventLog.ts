@@ -7,12 +7,8 @@
  *
  * Three decisions worth the ink:
  *
- * 1. Appends use a held `O_APPEND` descriptor and `writeSync`, NOT the
- *    read-whole-file-then-rewrite shape `appendBlobIndexRow` uses. That shape
- *    is O(n) bytes per event, which is the O(n²) the P2.2 orchestrator had just
- *    finished removing from the blob index; copying it here would have put it
- *    straight back. The chain head comes from the last line only, for the same
- *    reason.
+ * 1. Appends use a held `O_APPEND` descriptor and `writeSync`.
+ *    Rewriting the whole file for each event would make a session quadratic.
  *
  * 2. A malformed line THROWS rather than being skipped. A JSONL log's failure
  *    mode is a torn tail after a power cut or an edit by hand, and both are

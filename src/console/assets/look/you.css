@@ -1,0 +1,255 @@
+/* About you: a white letter in the light, glass slips at its edge, and a folded corner that turns it over. */
+.v-desk{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);column-gap:clamp(28px,3.2vw,46px);align-items:start}
+.v-say .actions{margin-top:28px}
+.v-as{margin-top:24px}
+.v-as>p{margin-bottom:10px;font-size:15px;color:var(--ink-2)}
+
+/* the letter */
+.v-letter{position:relative;isolation:isolate;padding-right:170px;margin-top:-16px}
+.v-lamp{position:absolute;inset:0 60px auto 0;height:620px;pointer-events:none}
+.v-page{position:relative}
+.v-under{position:absolute;inset:9px -3px -9px -3px;z-index:-1;border-radius:var(--r-paper);background:linear-gradient(180deg,rgb(227 233 229),rgb(207 216 210));box-shadow:var(--shadow-paper);transform:rotate(-.8deg)}
+.v-sheet{--c:84px;position:relative;min-height:640px;padding:32px 62px 24px 32px;color-scheme:light;background:linear-gradient(-45deg,transparent calc(var(--c)*.7071 - .5px),color-mix(in srgb,var(--ground) 96%,var(--compass-dark-bg)) calc(var(--c)*.7071 + .5px),var(--ground) 46%)}
+.v-sheet>h2{font-size:34px;line-height:1.1;letter-spacing:-.03em}
+.v-to{margin-top:8px;font-size:16px;color:var(--ink-2)}
+/* the margin note begins level with the small heading of its group */
+.v-kind{margin-top:15px}
+.v-kind h3{margin:0;padding-left:206px;font-size:14.5px;line-height:20px;font-weight:600;letter-spacing:0;color:var(--ink-3)}
+.v-mine{margin:22px 0 26px}
+.v-kind.v-mine h3{padding-left:0}
+.v-mine .v-in{max-height:420px;margin:8px 0 0;font-size:17px;overflow:auto}
+.v-kind li:first-child>.v-from{margin-top:-20px}
+.v-line+.v-line{margin-top:8px}
+/* an old line asks; its buttons lie above the pen, which covers the whole line */
+.v-still{grid-column:3;grid-row:2;margin:0 0 8px;font-size:15px;color:var(--ink-2)}
+.v-still .btn{position:relative;z-index:1}
+.v-kind small{margin-left:6px;font-size:14px;font-weight:500}
+.v-line{position:relative;display:grid;grid-template-columns:166px 40px minmax(0,1fr);align-items:start;border-radius:var(--r-paper)}
+.v-text{grid-column:3;grid-row:1;padding:4px 0 6px;font-size:20px;line-height:1.36;font-weight:500;letter-spacing:-.012em}
+.v-from{grid-column:1;grid-row:1;padding-top:1px;font-size:14px;line-height:1.34;color:var(--ink-3)}
+.v-from span{display:block}
+.v-from i{display:none}
+.v-from strong{color:var(--ink)}
+.v-from .pro{margin-right:7px;color:var(--ink)}
+.v-pen{grid-column:2;grid-row:1;display:grid;place-items:center;width:44px;height:44px;margin:-4px 0 0 -4px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink-3)}
+/* the whole line can be pressed, not only the pen */
+.v-pen::after{content:"";position:absolute;inset:0 -14px 0 162px;border-radius:var(--r-paper)}
+.v-line:hover .v-pen{color:var(--ink)}
+.v-pen:hover::after{background:var(--hover)}
+.off .v-text{color:var(--ink-3)}
+.off .v-text s{text-decoration-thickness:1px}
+.v-line.is-new{animation:v-seen 2.6s var(--in)}
+@keyframes v-seen{from{background:rgb(185 245 202)}}
+.gone.v-line{display:flex;margin-top:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 16px;margin-left:206px;padding:2px 14px;border:1px dashed var(--edge);font-size:15px;line-height:1.4;color:var(--ink-2)}
+.gone.v-line p{padding-block:8px}
+.v-undo{min-height:44px;padding:0;border:0;background:none;text-decoration:underline;text-underline-offset:4px;font-size:15px;font-weight:600;color:var(--ink)}
+
+/* an open line: a real field in the same type */
+.v-edit{grid-column:2/-1;grid-row:1;position:relative;padding:2px 0 10px 40px;scroll-margin:96px 0 84px}
+.v-in{display:block;width:100%;min-height:44px;field-sizing:content;padding:8px 10px;margin-left:-10px;border:0;border-bottom:2px solid var(--ink);border-radius:6px 6px 0 0;background:rgb(233 246 238);font-size:20px;line-height:1.36;letter-spacing:-.012em;resize:none}
+.v-do{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.v-shut{margin-left:auto}
+.v-count{text-align:right}
+.v-in:focus-visible{outline-offset:0}
+.v-no{display:flex;gap:8px;margin-top:10px;font-size:15px;line-height:1.4;font-weight:600;color:var(--stop)}
+.v-no .ico{margin-top:1px}
+.v-edit .pills{gap:6px;margin-top:8px}
+.v-do>.quiet:first-child{margin-left:-17px}
+
+/* the first day: a question stands where its line will stand */
+.v-ask{padding-bottom:6px}
+.v-ask :is(.v-do,.v-no){grid-column:3;margin-top:6px}
+.v-ask input{flex:1 1 130px;width:auto;min-width:0}
+
+/* the empty line waits */
+.v-more{display:grid;grid-template-columns:166px 40px minmax(0,1fr);align-items:center;width:100%;margin-top:10px;padding:0;border:0;background:none;text-align:left;font-size:20px;line-height:1.36;letter-spacing:-.012em}
+button.v-more{min-height:48px;color:var(--ink-3)}button.v-more .ico{grid-column:2;justify-self:center}button.v-more span{grid-column:3;padding:6px 0;border-bottom:1.5px dashed var(--edge)}
+button.v-more:hover{color:var(--ink)}
+.v-about{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;font-size:15px;letter-spacing:0;color:var(--ink-2)}
+.v-about>span{flex:1 0 100%}
+.v-more .tiny{margin-top:10px;letter-spacing:0;color:var(--ink-2)}
+.v-wish{min-height:44px;margin-top:20px;padding:0 60px 0 206px;font-size:15px;line-height:1.45;color:var(--ink-2)}
+
+/* the folded corner */
+.v-corner{position:absolute;right:0;bottom:0;display:grid;place-items:center;width:var(--c);height:var(--c);padding:0 30px 26px 0;border:0;background:none;color:var(--ink-2)}
+.v-corner svg:first-child{position:absolute;inset:0;width:100%;height:100%;filter:drop-shadow(-2px -3px 4px rgb(10 42 24 / 0.18));transform:translateZ(0)}
+.v-corner .ico{position:relative}
+.v-corner:hover{color:var(--ink)}
+
+/* what AMC noticed: glass that sticks at the edge of the paper. The left strip lies on the paper and carries no word */
+.v-edge{position:absolute;top:58px;right:-40px;width:256px}
+.v-edge h2{padding-left:62px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.v-edge ul{display:grid;gap:14px;margin-top:12px}
+.v-slip{padding:16px 14px 14px 62px;border-radius:6px 20px 20px 6px;--film:rgb(10 42 24 / 0.08);--flag:rgb(11 19 15 / 0.65);--frost:linear-gradient(180deg,rgb(255 255 255 / 0.19),rgb(255 255 255 / 0.07)),linear-gradient(90deg,var(--film) 42px,var(--flag) 64px);--frost-edge:rgb(255 255 255 / 0.4);box-shadow:inset 0 1px 0 var(--lip),var(--shadow);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px)}
+.v-slip:nth-child(odd){transform:rotate(-.9deg)}
+.v-slip:nth-child(even){transform:translateX(-5px) rotate(.7deg)}
+.v-slip-t{font-size:17px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+.v-slip .small{margin-top:4px}
+.v-slip .btn{padding-inline:13px}
+.v-slip>.ico{margin-bottom:8px}
+.v-ghost{margin:12px 0 0 62px;padding:14px 16px;border:1.5px dashed var(--edge);border-radius:18px;font-size:15px;line-height:1.45;color:var(--ink-2)}
+.v-edge .v-sw{position:relative;margin:14px 0 0 62px;font-size:15px;line-height:1.3;text-align:left}
+.v-edge .v-sw i{flex:none}
+.v-how{position:relative;margin:16px 0 0 62px;font-size:15px;line-height:1.45;color:var(--ink-2)}
+[data-theme=light] .v-slip{--flag:rgb(213 236 221 / 0.6);--frost:linear-gradient(180deg,rgb(255 255 255 / 0.6),rgb(255 255 255 / 0.3) 150px),linear-gradient(90deg,var(--film) 42px,var(--flag) 64px);--frost-edge:rgb(255 255 255)}
+
+/* paused: frosted glass stands in front of the paper */
+.v-cover{--solid:rgb(255 255 255);--frost:linear-gradient(180deg,rgb(255 255 255 / 0.76),rgb(243 248 245 / 0.55) 300px);--frost-edge:rgb(255 255 255);position:absolute;inset:26px 146px 26px -24px;display:grid;align-content:center;justify-items:center;gap:8px;padding:40px;text-align:center;-webkit-backdrop-filter:blur(13px);backdrop-filter:blur(13px)}
+.v-cover strong{font-size:34px;font-weight:500;letter-spacing:-.03em}
+
+/* the back of the paper */
+.v-exact{margin-top:18px;padding:0;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;font:500 16px/1.75 var(--mono);letter-spacing:-.02em}
+.v-then{margin-top:18px;padding:18px 16px;border:1.5px dashed var(--edge);border-radius:var(--r-paper);color:var(--ink-2)}
+.v-stay{margin-top:24px;padding-right:64px;font-size:15px;line-height:1.45;color:var(--ink-2)}
+.v-blank{display:grid;align-content:center;justify-items:center;gap:8px;min-height:520px;text-align:center;color:var(--ink-3)}
+.v-blank p{max-width:42ch}
+.v-blank .btn{margin-top:14px}
+
+/* two columns, as in the picture above: what it is, and the thing itself */
+.v-part{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:20px clamp(28px,3.2vw,46px);align-items:start}
+.v-part>div>p{margin-top:12px;font-size:17px;line-height:1.5;color:var(--ink-2)}
+
+/* who may read it: an envelope for each company. The letter stands in it, or the envelope goes without */
+.v-posts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 22px}
+.v-posts:has(>:nth-child(even):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+.v-post>p{padding:14px 6px 0}
+.v-mail{position:relative;isolation:isolate;container-type:inline-size;padding-top:62px}
+.v-lid{position:absolute;inset:0 0 auto;height:72px;clip-path:polygon(0 88%,50% 0,100% 88%,100% 100%,0 100%);background:linear-gradient(180deg,rgb(255 255 255 / 0.36),rgb(255 255 255 / 0.12))}
+.v-copy{position:absolute;inset:22px 20px auto;height:126px;border-radius:4px;background:repeating-linear-gradient(rgb(10 16 12 / 0.17) 0 2px,transparent 2px 10px) 18px 18px/calc(100% - 62px) 42px no-repeat,linear-gradient(180deg,rgb(255 255 255),rgb(238 243 240));box-shadow:0 -1px 12px rgb(0 0 0 / 0.2)}
+.v-post:not(.on) .v-copy{background:none;border:1.5px dashed var(--edge);box-shadow:none}
+.v-front{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;height:150px;padding:0 18px 8px;border-radius:4px 4px 20px 20px;background:linear-gradient(180deg,rgb(255 255 255 / 0.17),rgb(255 255 255 / 0.05) 60%),linear-gradient(180deg,rgb(22 40 30 / 0.5),rgb(15 24 19 / 0.97) 58%);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);clip-path:polygon(0 0,50% 48px,100% 0,100% 100%,0 100%);box-shadow:inset 0 0 0 1px rgb(255 255 255 / 0.22)}
+.v-front h3{padding-bottom:11px;font-size:19px;white-space:nowrap;font-weight:600;letter-spacing:-.015em}
+@container (max-width:240px){.v-front{flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:0}
+.v-front h3{padding-bottom:0}}
+.v-vee{position:absolute;inset:0 0 auto;width:100%;height:48px}
+.v-vee path{fill:none;stroke:rgb(255 255 255 / 0.62);stroke-width:1.5}
+.v-own .v-lid{display:none}
+.v-own .v-front{clip-path:none;border-radius:14px 14px 20px 20px;box-shadow:inset 0 0 0 1px rgb(255 255 255 / 0.22),inset 0 1px 0 rgb(255 255 255 / 0.55)}
+.v-always{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600;white-space:nowrap;color:var(--ink-2)}
+[data-theme=light] .v-front{background:linear-gradient(180deg,rgb(255 255 255 / 0.55),rgb(255 255 255 / 0.85) 60%);box-shadow:inset 0 0 0 1px rgb(255 255 255),0 0 0 1px rgb(10 42 24 / 0.12)}
+[data-theme=light] .v-lid{background:linear-gradient(180deg,rgb(255 255 255 / 0.7),rgb(223 233 227))}
+[data-theme=light] .v-vee path{stroke:rgb(10 42 24 / 0.35)}
+
+/* before the first company: only the outline of an envelope */
+.v-next .v-front{flex-direction:row;align-items:flex-end;justify-content:center;padding-bottom:20px;border:1.5px dashed var(--edge);border-top:0;border-radius:0 0 20px 20px;clip-path:none;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.v-next .v-vee path{stroke:var(--edge);stroke-dasharray:5 4}
+.v-next .v-mail>.v-vee{height:62px;transform:scaleY(-1)}
+
+/* where it was used */
+.v-rows{padding:4px 22px}
+.v-rows>li+li{border-top:1px solid var(--line)}
+.v-sw{display:inline-flex;align-items:center;gap:10px;min-width:88px;min-height:44px;padding:0;border:0;background:none;font-weight:600}
+.v-sw i{position:relative;width:46px;height:28px;border-radius:14px;background:color-mix(in srgb,var(--ink) 18%,transparent);box-shadow:inset 0 0 0 1.5px var(--edge);transition:background var(--t-mid) var(--in)}
+.v-sw i::after{content:"";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:var(--ink-2);transition:transform var(--t-mid) var(--in)}
+.v-sw[aria-checked=true] i{background:var(--ink);box-shadow:none}
+.v-sw[aria-checked=true] i::after{transform:translateX(18px);background:var(--ground)}
+.v-chat{display:grid;grid-template-columns:30px minmax(0,1fr) auto 20px;align-items:center;gap:16px;width:100%;min-height:70px;padding:10px 0;border:0;background:none;text-align:left}
+.v-chat span{display:grid}
+.v-chat strong{font-size:17px;font-weight:600}
+.v-chat small,.v-chat time{font-size:15px;line-height:1.4;color:var(--ink-2)}
+.v-chat time{text-align:right}
+.v-chat .ico{color:var(--ink-3)}
+.v-mini{width:30px;height:38px;border-radius:3px;background:repeating-linear-gradient(rgb(10 16 12 / 0.24) 0 1.5px,transparent 1.5px 6px) 6px 8px/18px 22px no-repeat,linear-gradient(180deg,rgb(255 255 255),rgb(230 236 232));box-shadow:0 0 0 1px rgb(10 42 24 / 0.14),0 3px 8px rgb(0 0 0 / 0.27)}
+.v-mini.off{background:none;border:1.5px dashed var(--edge);box-shadow:none}
+.v-chat:hover strong{text-decoration:underline;text-underline-offset:4px}
+.v-none{display:flex;align-items:center;gap:16px;min-height:96px;padding:16px 22px;border:1.5px dashed var(--edge);border-radius:var(--r-card)}
+.v-part>.v-none>p{flex:1;margin:0}
+.v-end{padding-top:32px;border-top:1px solid var(--line-2)}
+.v-end .btn{margin-top:18px}
+.v-demo{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;margin-top:40px;padding:6px 18px;border:1px dashed var(--edge);border-radius:16px;font-size:14.5px;color:var(--ink-2)}
+.v-demo button{min-height:44px;padding:0;border:0;background:none;text-decoration:underline;text-underline-offset:4px;color:var(--ink)}
+.v-pro{margin-top:26px}
+[data-depth=pro] .page .v-letter .v-sheet h2{font-size:28px;font-weight:500}
+[data-depth=pro] .page .v-letter .v-edge h2{font-size:16px}
+/* the stop band stands above: the letter keeps its distance */
+.halted+.page .v-letter{margin-top:0}
+[data-solid] .v-front{background:var(--solid);-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (prefers-reduced-transparency:reduce){.v-front{background:var(--solid);-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+@media (forced-colors:active){.v-corner svg:first-child,.v-lid,.v-copy,.v-under{display:none}}
+
+/* a low window: the menu stands closer, the letter keeps its distance */
+@media (max-height:800px){.v-letter{margin-top:-6px}}
+/* a window with small margins: the slips keep off its edge */
+@media (max-width:1439px){.v-edge{right:-24px;width:240px}}
+/* less room: the heading stands above, the slips stay at the edge */
+@media (max-width:1180px){.v-desk,.v-part{grid-template-columns:minmax(0,1fr)}
+.v-letter,.halted+.page .v-letter{margin-top:34px;padding-right:182px}
+.v-edge{right:-12px}
+.v-end{row-gap:0}
+/* what Pro adds follows the letter */
+.v-say{display:contents}
+.v-pro{order:2}}
+/* a phone: the letter fills the width, each note stands under its line. The sheet behind it looks out below, and the slips hang from its edge */
+@media (max-width:860px){
+.v-letter,.halted+.page .v-letter{padding-right:0;margin-inline:-6px}
+.v-lamp{inset:0 0 auto;height:560px}
+.v-under{inset:8px 5px -12px;transform:none}
+.v-page:has(+.v-edge) .v-under{bottom:-70px}
+.v-page[inert] .v-sheet{height:470px;overflow:hidden}
+.v-sheet{--c:72px;min-height:0;padding:26px 18px 22px}
+.v-sheet>h2{font-size:29px}
+.v-kind{margin-top:20px}
+.v-kind h3{padding-left:0}
+.v-line{grid-template-columns:minmax(0,1fr) 44px}
+.v-line+.v-line{margin-top:12px}
+.v-still{grid-column:1/-1;grid-row:3}
+.v-text{grid-column:1;font-size:19px;padding:2px 0}
+.v-pen{grid-column:2;margin:-6px 0 0}
+.v-pen::after{inset:-4px -8px}
+.v-from,.v-kind li:first-child>.v-from{grid-column:1/-1;grid-row:2;margin-top:0}
+.v-from span,.v-from i{display:inline;font-style:normal}
+.v-edit{grid-column:1/-1;padding-left:0}
+.v-in{font-size:19px;margin-left:0}
+.v-edit+.v-from{grid-row:2}
+.v-ask .v-from{display:none}
+.v-ask :is(.v-do,.v-no){grid-column:1/-1}
+.gone.v-line{margin-left:0}
+.v-more,button.v-more{grid-template-columns:32px minmax(0,1fr);margin-top:18px}button.v-more .ico{grid-column:1;justify-self:start}button.v-more span{grid-column:2;font-size:19px}div.v-more{display:block}
+.v-wish{padding:0 66px 0 0;min-height:44px}
+.v-edge{position:relative;inset:auto;width:auto;margin-top:12px}
+.v-edge h2{padding-left:24px;color:rgb(10 16 12)}
+.v-edge ul{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:12px;padding-inline:14px}
+.v-edge>.v-slip{margin-inline:14px}
+.v-slip,[data-theme=light] .v-slip{padding:36px 18px 16px;border-radius:6px 6px 20px 20px;--frost:linear-gradient(180deg,rgb(255 255 255 / 0.19),rgb(255 255 255 / 0.07)),linear-gradient(180deg,var(--film) 14px,var(--flag) 32px)}
+.v-slip:nth-child(odd){transform:rotate(-.5deg)}
+.v-slip:nth-child(even){transform:rotate(.4deg)}
+.v-ghost{margin:20px 14px 0;padding:18px;background:var(--ground)}
+.v-edge .v-sw{margin:12px 32px 0}
+.v-how{margin:16px 32px 0}
+.v-cover{inset:22px -7px -8px;padding:24px}
+.v-blank{min-height:380px}
+.v-exact{font-size:14.5px;line-height:1.7}
+.v-as .pill{padding-inline:13px}
+.v-about{gap:6px}
+.v-about .pill{padding-inline:12px}
+.v-ask input{flex-basis:110px}
+.v-posts{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px}
+.v-own,.v-next,.v-post:nth-child(odd):has(+:is(.v-own,.v-next)){grid-column:1/-1}
+.v-front{padding:0 14px 6px}
+.v-copy{inset:22px 14px auto;height:104px}
+.v-own .v-front{height:104px}
+.v-own .v-copy{height:84px}
+.v-rows{padding-inline:16px}
+.v-chat{grid-template-columns:30px minmax(0,1fr) 20px;gap:2px 12px;padding-block:14px}
+.v-mini{align-self:start;grid-row:1/3;margin-top:3px}
+.v-chat time{grid-area:2/2;text-align:left}
+.v-chat .ico{grid-area:1/3/3}
+.v-end .btn{width:100%}
+}
+/* the slips stand below each other: only the first one hangs from the letter */
+@media (max-width:559px){.v-slip+.v-slip,[data-theme=light] .v-slip+.v-slip{padding-top:18px;border-radius:20px;--frost:linear-gradient(180deg,rgb(255 255 255 / 0.19),rgb(255 255 255 / 0.07)),var(--flag)}}
+
+.v-desk,.v-part{overflow-wrap:anywhere;--track:color-mix(in srgb,var(--ink) 18%,transparent)}
+.v-kind ul,.v-edge ul,.v-rows,.v-posts{list-style:none;padding:0}
+.v-kind details{margin:6px 0 0 206px}
+.v-kind summary,.v-kind select{min-height:44px;max-width:100%;cursor:pointer}
+.v-kind summary{padding-block:12px}
+.v-kind select{flex:1;min-width:90px}
+.v-sheet .btn,.v-sheet .pill{min-height:44px}
+.v-name input{min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:var(--r-ctl);background:var(--sunk);color:var(--ink)}
+.v-desk~.block{margin-top:56px}
+.v-exact{white-space:pre-wrap;overflow-wrap:anywhere}
+.v-front h3{white-space:normal}
+.v-edge{max-height:90%;overflow:auto}
+@media(max-width:860px){.v-edge{max-height:none}.v-edge ul{margin-top:24px}.v-kind h3{padding-left:0}.v-kind details{margin-left:0}.v-posts{grid-template-columns:1fr}}

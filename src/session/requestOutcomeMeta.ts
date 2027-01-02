@@ -77,6 +77,8 @@ export interface RecordedUsage {
   readonly cacheReadTokens: number | null;
   readonly cacheWriteTokens: number | null;
   readonly reasoningTokens: number | null;
+  /** Which speed the company says it answered with. Omitted when it said nothing. */
+  readonly speed?: "fast" | "standard";
 }
 
 /** What was known about the credential the dispatch used. Never its value. */
@@ -109,6 +111,8 @@ export interface RecordedBlockRef {
 export interface RequestOutcomeMetaBase {
   /** New runtime provenance; omitted on historical rows. An admitted attempt may still fail before any bytes reach the provider. */
   readonly dispatchAttempted?: boolean;
+  /** The model that the provider says it answered with (src/session/reportedModel.ts); null when it gave no name. Omitted on historical rows. */
+  readonly reportedModel?: string | null;
   readonly turn: number | null;
   readonly step: number | null;
   /** The `request/header` row this settles. */
@@ -201,7 +205,8 @@ export function buildRequestOutcomeMeta(
     httpStatus: params.httpStatus,
     durationMs: params.durationMs,
     blocks: [...params.blocks],
-    ...(params.dispatchAttempted === undefined ? {} : { dispatchAttempted: params.dispatchAttempted })
+    ...(params.dispatchAttempted === undefined ? {} : { dispatchAttempted: params.dispatchAttempted }),
+    ...(params.reportedModel === undefined ? {} : { reportedModel: params.reportedModel })
   };
   if (params.outcome === "completed") {
     return { ...base, outcome: "completed", finishReason: params.finishReason, usage: params.usage };

@@ -2,8 +2,13 @@ import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalImportRefusal, importTargets, MAX_IMPORT_DEPTH, MAX_IMPORTS_PER_FILE, resolveImportPath, resolveInstructionImports } from "../src/prompt/context/instructionImports.js";
+import { callRoute } from "./helpers/routeCall.js";
+import { initWorkspace } from "../src/workspace.js";
+import { handleInstructionsRoute } from "../src/api/instructionsRouter.js";
+import type { NativeTaskApiContext } from "../src/api/nativeTasksRouter.js";
+import type { FolderInstructions } from "../src/prompt/context/folderInstructions.js";
 import { HOME_SECRET_PATHS } from "../src/sandbox/shellSecretPaths.js";
 import { loadInstructionFiles } from "../src/prompt/context/instructionFiles.js";
 import { INSTRUCTION_FILE_NAMES, instructionCandidates, STRONGEST_INSTRUCTION_FILE } from "../src/prompt/context/instructionPrecedence.js";
@@ -29,7 +34,8 @@ describe("precedence", () => {
     expect(INSTRUCTION_FILE_NAMES).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
     put("AGENTS.md", "agents\n"); put("AMC.md", "amc\n"); put("CLAUDE.md", "claude\n");
     const project = instructionCandidates({ workspace, workspaceOnly: true }).map(candidate => candidate.displayPath);
-    expect(project.slice(0, 5)).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", "AMC.md", "AGENTS.md"]);
+    expect(project).toEqual([".cursorrules", "GEMINI.md", "CLAUDE.md", ".claude/CLAUDE.md", "AMC.md", ".claude/AGENTS.md", "AGENTS.md",
+      "CLAUDE.local.md", "AMC.local.md", "AGENTS.override.md", "AGENTS.local.md"]);
     expect(project).toContain("AMC.local.md");
     expect(chooseGuardrailsTarget(workspace)).toBe(STRONGEST_INSTRUCTION_FILE);
     const load = loadInstructionFiles({ workspace, workspaceOnly: true });
@@ -216,5 +222,67 @@ describe("amc agent-loop instructions", () => {
     expect(report.searched).not.toEqual(expect.arrayContaining([expect.stringContaining("$AMC_HOME")]));
     expect(report.included.map(file => file.displayPath)).toEqual(["AMC.md", "CLAUDE.local.md"]);
     expect(report.included[0]!.imports).toEqual([expect.objectContaining({ displayPath: "docs/style.md" })]);
+  });
+});
+
+describe("instruction files above the open folder", () => {
+  const root = () => join(workspace, "repo", "team", "app");
+  const load = () => loadInstructionFiles({ workspace: root(), workspaceOnly: true }).included.map(file => file.candidate.displayPath);
+  const route = (body?: object, role = "OWNER") => callRoute((path, verb, req, res, dir) => handleInstructionsRoute(path, verb, req, res, {
+    workspace: dir, nativeTasks: { executionAllowed: () => true, admissionActor: { roles: [role] },
+      ...(role === "OWNER" ? { owner: { userId: "owner", username: "Ana" } } : {}) } as unknown as NativeTaskApiContext
+  }), root(), body ? "PUT" : "GET", "/api/v1/instructions" + (body ? "/counts" : ""), body);
+  const above = async () => ((await route()).json!.data as FolderInstructions).above;
+  const allow = async (name: string) => {
+    const file = (await above()).find(one => one.name === name)!;
+    expect(await route({ name, counts: true, sha256: file.sha256 })).toMatchObject({ status: 200 });
+  };
+  beforeEach(() => {
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "instructions-test");
+    mkdirSync(join(workspace, "repo", ".git"), { recursive: true });
+    initWorkspace({ workspacePath: root(), trustBoundaryMode: "isolated" });
+    put("repo/AGENTS.md", "Root words");
+    put("repo/team/AGENTS.md", "Near words");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("lists only recognized names up to the repository and omits links to a listed file", async () => {
+    put("AGENTS.md", "outside");
+    put("repo/team/notes.md", "ignored");
+    symlinkSync("AGENTS.md", join(workspace, "repo/team/CLAUDE.md"));
+    expect((await above()).map(file => [file.name, file.state])).toEqual([["../../AGENTS.md", "new"], ["../AGENTS.md", "new"]]);
+    expect(load()).not.toContain("../AGENTS.md");
+  });
+  it("never offers instructions from home", async () => {
+    vi.stubEnv("HOME", join(workspace, "repo"));
+    expect(await above()).toEqual([]);
+  });
+  it("rejects a change between reading the file and signing the choice", async () => {
+    const { name, sha256 } = (await above())[0]!;
+    put("repo/AGENTS.md", "other words");
+    expect(await route({ name, sha256, counts: true })).toMatchObject({ status: 409, json: { code: "FILE_CHANGED" } });
+    expect(load()).not.toContain(name);
+  });
+  it("an operator can read the list but cannot switch a file on", async () => {
+    const { name, sha256 } = (await above())[0]!;
+    expect(await route({ name, sha256, counts: true }, "OPERATOR")).toMatchObject({ status: 403, json: { code: "ACCOUNT_NEEDED" } });
+    expect(load()).not.toContain(name);
+  });
+  it.each(["text", "signature"])("a changed %s leaves the earlier instructions out", async kind => {
+    await allow("../AGENTS.md");
+    expect(load()).toContain("../AGENTS.md");
+    if (kind === "text") put("repo/team/AGENTS.md", "Changed");
+    else writeFileSync(join(root(), ".amc/instruction-files.yaml.sig"), "invalid");
+    expect(load()).not.toContain("../AGENTS.md");
+    expect((await above()).at(-1)?.state).toBe(kind === "text" ? "changed" : "new");
+  });
+  it("files above count first, and are the first left out at 128 KB", async () => {
+    await allow("../../AGENTS.md");
+    await allow("../AGENTS.md");
+    writeFileSync(join(root(), "AGENTS.md"), "a".repeat(65536));
+    expect(load()).toEqual(["../../AGENTS.md", "../AGENTS.md", "AGENTS.md"]);
+    writeFileSync(join(root(), "AMC.md"), "b".repeat(65536));
+    expect(load()).toEqual(["AMC.md", "AGENTS.md"]);
+    expect((await above()).map(file => file.state)).toEqual(["no-room", "no-room"]);
   });
 });

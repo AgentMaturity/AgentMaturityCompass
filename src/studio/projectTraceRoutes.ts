@@ -1,3 +1,4 @@
+import { traceHead, traceBody, traceEnd, traceTable, traceZone, dateField, exactTime, momentOf } from "./traceShell.js";
 import type { HostedTraceIdentity } from "../identity/hostedTraceRead.js";
 import { isHostedTraceRead, TRACE_RESEARCH } from "./projectTraceReadPaths.js";
 import { projectResearchToolInput, runProjectTraceResearch } from "../observability/projectTraceResearch.js";
@@ -27,9 +28,9 @@ const DETAIL = "/api/v1/trace-projections/span";
 const EXPORT = "/api/v1/trace-projections/export";
 const GRANTS = "/api/v1/trace-projections/grants";
 const esc = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="console/assets/projectTracePage.css"><title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + '</head><body><main><h1>Project trace investigation</h1>' + content + '</main></body></html>';
+const shell = (content: string, draftScript = false) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + traceHead + '<title>Project trace investigation · AMC</title>' + (draftScript ? '<script defer src="console/assets/traceDraftForm.js"></script>' : '') + traceBody + '<header class="lede"><h1>Project trace investigation</h1></header>' + content + traceEnd;
 const researchingWorkspaces = new Set<string>();
-const allowed = new Set(["agent", "project", "lease", "trace", "kind", "status", "from", "until", "limit", "cursor", "event"]);
+const allowed = new Set(["agent", "project", "lease", "trace", "conversation", "kind", "status", "from", "until", "limit", "cursor", "event"]);
 const pageFields = new Set([...allowed, "view", "sourceLease", "originEvent"]);
 function query(url: URL, accepted = allowed) {
   const value: Record<string, string> = {};
@@ -44,30 +45,45 @@ function pageLink(q: Record<string,string>, edit: Record<string, string | null>)
   for (const [key, v] of Object.entries(edit)) { if (v === null) to.delete(key); else to.set(key, v); }
   return "?" + esc(to.toString());
 }
+/** What the kinds and the ends of a step are called here. The word of the record stands beside it where it says more. */
+const KINDS = { "": "Any", AGENT: "Agent", CHAIN: "Several steps together (CHAIN)", LLM: "Question to an AI (LLM)", TOOL: "Tool", RETRIEVER: "Search in documents (RETRIEVER)",
+  RERANKER: "Results put in order (RERANKER)", EMBEDDING: "Words turned into numbers (EMBEDDING)", GUARDRAIL: "Safety check (GUARDRAIL)", EVALUATOR: "Check of an answer (EVALUATOR)",
+  PROMPT: "Instructions (PROMPT)", DECISION: "Decision", UNKNOWN: "Not known" };
+const ENDS = { "": "Any", ok: "It worked", error: "It failed", unset: "Not reported" };
+const picks = (names: Record<string, string>, now = "") => Object.entries(names)
+  .map(([v, name]) => '<option value="' + v + '"' + (now === v ? " selected" : "") + '>' + name + '</option>').join("");
 function form(q: Record<string,string>) {
-  return '<form method="get"><p><label>Agent <input required name="agent" maxlength="255" value="' + esc(q.agent ?? "") + '"></label> '
-    + '<label>Project <input required name="project" maxlength="63" value="' + esc(q.project ?? "") + '"></label> '
-    + '<label>Execution status <select name="status">' + ["", "ok", "error", "unset"].map(v => '<option value="' + v + '"' + (q.status === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("")
-    + '</select></label> <label>Trace ID <input name="trace" maxlength="32" value="' + esc(q.trace ?? "") + '"></label> '
-    + '<label>Semantic kind <select name="kind">' + ["", "AGENT","CHAIN","LLM","TOOL","RETRIEVER","RERANKER","EMBEDDING","GUARDRAIL","EVALUATOR","PROMPT","DECISION","UNKNOWN"]
-      .map(v => '<option value="' + v + '"' + (q.kind === v ? " selected" : "") + '>' + (v || "Any") + '</option>').join("") + '</select></label> '
-    + '</p><p><label>Lease ID <input name="lease" value="' + esc(q.lease ?? "") + '"></label> '
-    + '<label>From (Unix ms) <input type="number" min="0" name="from" value="' + esc(q.from ?? "") + '"></label> '
-    + '<label>Until (Unix ms) <input type="number" min="0" name="until" value="' + esc(q.until ?? "") + '"></label> '
-    + '<label>Page size <input type="number" min="1" max="100" name="limit" value="' + esc(q.limit ?? 25) + '"></label> '
-    + '<button type="submit">Find spans</button></p></form>';
+  const more = q.trace || q.lease || (q.limit && q.limit !== "25");
+  return '<p class="sub">Programs that work with AMC can report their steps. Choose an agent and the name of its project to read them.</p>'
+    + '<form method="get" class="card glass"><p class="row"><label>Agent <input required name="agent" maxlength="255" value="' + esc(q.agent ?? "") + '"></label>'
+    + '<label>Project <input required name="project" maxlength="63" value="' + esc(q.project ?? "") + '"></label>'
+    + '<label>How it ended <select name="status">' + picks(ENDS, q.status) + '</select></label>'
+    + '<label>Kind of step <select name="kind">' + picks(KINDS, q.kind) + '</select></label></p>'
+    + (q.conversation ? '<p><input type="hidden" name="conversation" value="' + esc(q.conversation)
+      + '"><strong>One reported conversation</strong> · <a href="' + pageLink(q, {conversation:null, cursor:null}) + '">Remove filter</a></p>' : '')
+    + '<p class="row">' + dateField("From", "from", q.from) + dateField("Until", "until", q.until) + '</p><p class="muted">' + traceZone() + '</p>'
+    + '<details class="group"' + (more ? " open" : "") + '><summary>More filters</summary><p class="row"><label>Trace ID <input name="trace" maxlength="32" value="' + esc(q.trace ?? "") + '"></label>'
+    + '<label>Lease ID <input name="lease" value="' + esc(q.lease ?? "") + '"></label>'
+    + '<label>Steps on one page <input type="number" min="1" max="100" name="limit" value="' + esc(q.limit ?? 25) + '"></label></p></details>'
+    + '<button class="btn go" type="submit">Find steps</button></form>';
 }
 
 function researchForm(agent: string, project: string) {
-  const end = Date.now();
-  return '<details><summary>Run trace research</summary><form method="get" action="api/v1/trace-projections/research">'
+  const end = Math.ceil(Date.now() / 60_000) * 60_000;
+  return '<details class="group"><summary>Run trace research</summary><form method="get" action="api/v1/trace-projections/research">'
     + '<input type="hidden" name="agent" value="' + esc(agent) + '"><input type="hidden" name="project" value="' + esc(project) + '">'
-    + '<label>Research job <select name="job"><option value="coverage">Span kind coverage</option><option value="triage">Execution error triage</option></select></label>'
-    + '<label>Expected kinds for coverage <input name="expectedKinds" value="TOOL,LLM"></label>'
-    + '<label>Traffic <select name="traffic"><option value="unclassified">Unclassified</option><option value="synthetic_example">Synthetic examples</option></select></label>'
-    + '<label>From (Unix ms) <input required type="number" name="from" min="0" value="' + (end - 86_400_000) + '"></label>'
-    + '<label>Until (Unix ms) <input required type="number" name="until" min="1" value="' + end + '"></label>'
-    + '<label>Maximum receipts <input required type="number" name="maxReceipts" min="0" max="256" value="64"></label><button>Open JSON report</button></form></details>';
+    + '<p class="row"><label>What to look for <select name="job"><option value="coverage">Kinds of steps that are missing</option><option value="triage">Mistakes that come back</option></select></label>'
+    + '<label>Kinds that should be there <input name="expectedKinds" value="TOOL,LLM"></label>'
+    + '<label>Traffic <select name="traffic"><option value="unclassified">Unclassified</option><option value="synthetic_example">Synthetic examples</option></select></label></p>'
+    + '<p class="row">' + dateField("From", "from", String(end - 86_400_000), true) + dateField("Until", "until", String(end), true)
+    + '<label>Records to read at most <input required type="number" name="maxReceipts" min="0" max="256" value="64"></label></p>'
+    + '<p class="muted">Seven days at most. ' + traceZone() + '</p><button class="btn">Open JSON report</button></form></details>';
+}
+
+/** eventHash becomes "Event hash", receivedMs becomes "Received". The value of a moment is written out in world time. */
+function fieldName(key: string): string {
+  const words = key.replace(/Sha256$/, "Fingerprint").replace(/Ms$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function selectionContext(q: Record<string, string>): Record<string, string> {
@@ -87,8 +103,8 @@ function renderPage(q: Record<string, string>, filters: Record<string, string>, 
   const link = (cursor: string | null, text: string) => cursor ? '<a href="' + pageLink(q, {cursor}) + '">' + text + '</a>' : "";
   const download = 'api/v1/trace-projections/export' + pageLink(filters, {});
   const saved = name === undefined ? "" : '<p>Saved investigation <strong>' + esc(name) + '</strong> · <a href="' + pageLink(q,{cursor:null}) + '">Open saved view from start</a></p>';
-  return shell(saved + form(filters) + researchForm(q.agent!, q.project!) + '<p><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a></p>' + '<p><a href="' + download + '">Download this page as JSON</a></p>' + '<p>Self-reported observations for ' + esc(q.project) + ' and ' + esc(q.agent) + '.</p>' + (rows ? '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th>' + investigationHeaders(columns) + '</tr></thead><tbody>'
-    + rows + '</tbody></table>' : '<p role="status">No matching spans on this page.</p>') + '<nav aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</nav>');
+  return shell(saved + form(filters) + researchForm(q.agent!, q.project!) + '<p class="row"><a href="trace-metrics' + pageLink({agent:q.agent!,project:q.project!},{}) + '">View project metrics</a><a href="' + download + '">Download this page as JSON</a></p>' + '<p>These steps of ' + esc(q.agent) + ' in the project ' + esc(q.project) + ' are self-reported: the program itself told AMC about them.</p>' + (rows ? traceTable("Steps of this agent", '<table><caption>Spans in arrival order</caption><thead><tr><th scope="col">Span evidence</th>' + investigationHeaders(columns) + '</tr></thead><tbody>'
+    + rows + '</tbody></table>') : '<p role="status" class="card empty-state">No step fits this search.</p>') + '<div class="row" role="navigation" aria-label="Results">' + link(page.previousCursor, "Previous page") + ' ' + link(page.nextCursor, "Next page") + '</div>');
 }
 function trackedHuman(req: IncomingMessage, workspace: string, adminToken: string, hostedIdentity?: HostedTraceIdentity) {
   const current = authenticate(req, workspace, adminToken);
@@ -112,7 +128,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   res.setHeader("Content-Type", html ? "text/html; charset=utf-8" : "application/json");
   const send = (n: number, data: unknown): true => { res.statusCode = n; res.end(html ? String(data) : JSON.stringify(data)); return true; };
   let restartPage = "";
@@ -147,6 +163,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
     }
     if (req.method !== "GET" && !((playground || stageEditor) && req.method === "POST")) { res.setHeader("Allow", playground || stageEditor ? "GET, POST" : "GET"); return problem(405, "Unsupported request method."); }
     const q = query(url, url.pathname === TRACE_RESEARCH ? new Set(["agent","project","job","from","until","traffic","maxReceipts","expectedKinds"]) : stageEditor ? new Set(["agent","project","stage"]) : playground ? playgroundFields : metricRoute ? new Set(["agent","project","revision","end",...(html ? ["after"] : [])]) : url.pathname === PAGE ? pageFields : allowed);
+    if (url.pathname === PAGE || url.pathname === TRACE_RESEARCH) for (const key of ["from", "until"]) if (q[key]) q[key] = momentOf(q[key]);
     const readAllowed = () => {
       const current = principal();
       if (current.userId !== actor.userId || current.hostAuthority !== actor.hostAuthority) throw new TraceAccessDenied();
@@ -226,18 +243,18 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const span = resolveProjectedSpan(workspace, {agentId: q.agent, projectId: q.project, leaseId: sourceLease, eventId: q.event}, 5000);
       if (!span) return problem(404, "Trace evidence unavailable.");
       const offerDraft = html && !actor.hostAuthority && !admission.readOnly() && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"));
-      const handoff = offerDraft ? '<details><summary>Draft a regression case</summary>'
+      const handoff = offerDraft ? '<details class="group"><summary>Draft a regression case</summary>'
         + '<form id="trace-draft" method="post" action="trace-reviews/drafts" data-csrf="' + esc(actor.nativeCsrfToken)
         + '" data-agent="' + esc(span.agentId) + '" data-project="' + esc(span.projectId) + '" data-lease="' + esc(span.leaseId) + '" data-event="' + esc(span.eventId) + '">'
-        + '<p><label>Dataset name <input required name="datasetName" maxlength="256"></label> <label>Dataset revision <input required name="head" pattern="[a-f0-9]{64}" maxlength="64"></label></p>'
+        + '<p class="row"><label>Dataset name <input required name="datasetName" maxlength="256"></label><label>Dataset revision <input required name="head" pattern="[a-f0-9]{64}" maxlength="64"></label></p>'
         + '<label>Redacted test question <textarea required name="prompt" rows="3" maxlength="8192"></textarea></label>'
         + '<fieldset><legend>Review rubric</legend><label>Answer type <select name="rubricType"><option value="reference">Reference text</option><option value="numeric">Numeric score</option><option value="categorical">Category</option></select></label>'
         + '<fieldset data-types="numeric categorical" hidden disabled><legend>Reviewer instructions</legend><label>Rubric instruction <textarea name="instruction" required maxlength="2048" rows="2"></textarea></label></fieldset>'
-        + '<fieldset data-types="numeric" hidden disabled><legend>Score range</legend><p><label>Minimum score <input type="number" step="any" name="minimum" required></label>'
+        + '<fieldset data-types="numeric" hidden disabled><legend>Score range</legend><p class="row"><label>Minimum score <input type="number" step="any" name="minimum" required></label>'
         + '<label>Maximum score <input type="number" step="any" name="maximum" required></label><label>Score direction <select name="direction"><option value="higher-is-better">Higher is better</option><option value="lower-is-better">Lower is better</option><option value="target-value">Target value</option></select></label></p></fieldset>'
-        + '<fieldset data-types="categorical" hidden disabled><legend>Allowed categories</legend><div id="category-list"></div><button type="button" id="add-category">Add category</button> <button type="button" id="remove-category" disabled>Remove last category</button></fieldset></fieldset>'
-        + '<p><label>First reviewer ID <input required name="first" maxlength="256"></label> <label>Second reviewer ID <input required name="second" maxlength="256"></label></p>'
-        + '<button type="submit">Create draft and assign reviewers</button></form><p role="status" id="draft-status" tabindex="-1"></p>'
+        + '<fieldset data-types="categorical" hidden disabled><legend>Allowed categories</legend><div id="category-list"></div><button class="btn" type="button" id="add-category">Add category</button> <button class="btn" type="button" id="remove-category" disabled>Remove last category</button></fieldset></fieldset>'
+        + '<p class="row"><label>First reviewer ID <input required name="first" maxlength="256"></label> <label>Second reviewer ID <input required name="second" maxlength="256"></label></p>'
+        + '<button class="btn go" type="submit">Create draft and assign reviewers</button></form><p role="status" id="draft-status" tabindex="-1"></p>'
         + '<p>In this AMC workspace, set <code>DATASET</code> and its current <code>REVISION</code>, '
         + '<code>PROMPT_FILE</code> to a private file containing your redacted test question, '
         + '<code>FIRST_REVIEWER</code> and <code>SECOND_REVIEWER</code> to distinct user IDs, and <code>OPERATOR_SESSION</code> to your session file.</p>'
@@ -248,15 +265,24 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const editor = html && !actor.hostAuthority && (actor.roles.has("OWNER") || actor.roles.has("OPERATOR"))
         ? '<p><a href="trace-playground' + pageLink({ agent:span.agentId, project:span.projectId, lease:span.leaseId, event:span.eventId }, {}) + '">Open prompt playground</a></p>' : "";
       const back = q.sourceLease ? '<p><a href="' + pageLink(selectionContext(q),{}) + '#span-' + esc(q.originEvent ?? span.eventId) + '">Return to investigation results</a></p>' : '';
-      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a></p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl>'
-        + Object.entries(span).filter(([key]) => key !== "retrieval").map(([key,v]) => '<dt>' + esc(key) + '</dt><dd><code>' + esc(v ?? "Unavailable") + '</code></dd>').join("") + '</dl>' + (span.retrieval ? retrievalRankTable(span.retrieval) : ''), offerDraft) : span;
+      const conversation = span.sourceSession ? ' · <a href="' +
+        pageLink({ agent:span.agentId, project:span.projectId }, { conversation:span.sourceSession.digest }) +
+        '">Show this conversation</a>' : "";
+      const { retrieval, sourceSession, sessionId, errorCause, ...fields } = span;
+      const details = {
+        ...fields, "Receiver session": sessionId,
+        ...(sourceSession ? { "Reported conversation digest": sourceSession.digest, "Conversation policy": sourceSession.policySha256 } : {}),
+        ...(errorCause ? { "Error category": errorCause.category, "Error policy": errorCause.policySha256 } : {})
+      };
+      data = html ? shell(back + '<p><a href="' + pageLink({agent:q.agent, project:q.project}, {trace:span.traceId, lease:span.leaseId}) + '">Open this trace</a>' + conversation + '</p>' + editor + handoff + '<h2 id="source-evidence" tabindex="-1">Source evidence</h2><dl class="facts card glass">'
+        + Object.entries(details).map(([key,v]) => '<div><dt>' + esc(fieldName(key)) + '</dt><dd><code>' + esc(typeof v === "number" && key.endsWith("Ms") ? exactTime(v) : v ?? "Unavailable") + '</code></dd></div>').join("") + '</dl>' + (retrieval ? retrievalRankTable(retrieval) : ''), offerDraft) : span;
     } else {
       if (q.event || q.sourceLease !== undefined || q.originEvent !== undefined) return problem(400, "Use the span detail route for an event.");
       // A native GET form submits empty strings for unfilled optional inputs.
       const optional = (value: string | undefined) => html && value === "" ? undefined : value;
       const from = optional(q.from), until = optional(q.until);
       const p: ProjectionQuery = saved ? { ...saved.filters, cursor: q.cursor } : projectionFilters.parse({
-        ...common, traceId: q.trace || undefined, leaseId: optional(q.lease), status: q.status || undefined,
+        ...common, traceId: q.trace || undefined, conversationDigest: q.conversation, leaseId: optional(q.lease), status: q.status || undefined,
         kind: q.kind || undefined, fromMs: from === undefined ? undefined : Number(from),
         untilMs: until === undefined ? undefined : Number(until), limit: q.limit === undefined ? 25 : Number(q.limit), cursor: q.cursor,
       });
@@ -264,7 +290,7 @@ export async function handleProjectTraceRoute(req: IncomingMessage, res: ServerR
       const page = listProjectedSpans(workspace, p);
       if (html) {
         const fields = {
-          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId,
+          agent: p.agentId, project: p.projectId, trace: p.traceId, lease: p.leaseId, conversation: p.conversationDigest,
           from: p.fromMs, until: p.untilMs, kind: p.kind, status: p.status, limit: p.limit, cursor: p.cursor,
         };
         const effective = Object.fromEntries(Object.entries(fields).filter(([,value]) => value !== undefined)

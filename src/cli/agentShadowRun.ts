@@ -3,7 +3,7 @@ import { isGated } from "../agent/approvalGate.js";
 import type { RunLimits } from "../agent/runLimits.js";
 import type { AgentToolSeam, ToolCallRequest } from "../agent/toolSeam.js";
 import type { ApprovalGateChoice } from "../cli-agent-options.js";
-import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
+import { hooksStandHere } from "../extensions/personHooks.js";
 import type { ShadowAdmission } from "../lifecycle/admitNativeUpdate.js";
 import { reserveShadowRun, type PreparedShadow, type ShadowReservation } from "../lifecycle/canaryShadow.js";
 import { containedExists } from "../utils/containedFs.js";
@@ -35,7 +35,7 @@ const SHADOW_READS: ReadonlySet<string> = new Set(["fs.read", "ls", "glob", "gre
  */
 const SHADOW_SAFE_OPTIONS: ReadonlySet<string> = new Set(["agent", "stream", "provider", "model", "baseUrl", "credential", "credentialsHome",
   "credentialsFile", "maxTokens", "effort", "thinking", "reasoningEffort", "thinkingBudget", "cacheRetention", "maxRetries", "retryMaxDelay",
-  "retryMaxProviderDelay", "maxSteps", "contextWindow", "compactThreshold", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
+  "retryMaxProviderDelay", "patience", "maxSteps", "contextWindow", "compactThreshold", "keepRecentSteps", "autoSummary", "autoCompact", "tools", "toolMode", "preset",
   "presetCompositionSha256", "failFirst", "thinkMs", "cancelAfter", "persona", "missionContext", "approveTools", "approveRisk", "approvalMode",
   "outputFormat", "verifyOnStop", "plan", "stop", "leaseFile", "json"]);
 const flagOf = (key: string): string => key === "delegate" ? "--delegate (or a preset that delegates)"
@@ -68,8 +68,8 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       const values = opts as Record<string, unknown>;
       const refused = Object.keys(values).filter(key => values[key] !== undefined && values[key] !== false && !SHADOW_SAFE_OPTIONS.has(key)).map(flagOf);
       if (refused.length > 0) throw new Error(`A shadow run cannot use ${refused.join(", ")}: no tool guard can keep its effects out. Nothing was run.`);
-      if (loadNativeCommandHooks(workspace).status !== "absent") {
-        throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json): hook commands run outside the tool guard. Nothing was run.");
+      if (hooksStandHere(workspace) !== null) {
+        throw new Error("A shadow run cannot run in a workspace with a hooks file (.amc/hooks.json), or where your hooks for all folders are on: hook commands run outside the tool guard. Nothing was run.");
       }
       // Guard denials are published to configured connectors, which sends shadow events out of the workspace.
       if (containedExists(workspace, ".amc/integrations.yaml")) {
@@ -86,9 +86,9 @@ export function shadowRunFor(prepared: PreparedShadow): ShadowRun {
       if (toolMode !== "workspace" || toolset === null || seam === null) {
         throw new Error(`A shadow run needs --tools workspace or none; ${toolMode} tools are not governed by the tool pipeline guard. Nothing was run.`);
       }
-      // Reads a configured approval gate would put to a person are denied too: nothing in a shadow run asks anyone.
+      // Reads that a configured approval gate or the agent's own rules would put to a person are denied too: nothing in a shadow run asks anyone.
       const allowed = (name: string, actionClass: ActionClass | null): boolean => SHADOW_READS.has(name) && actionClass === "READ_ONLY"
-        && (gate === undefined || !isGated(gate, name, actionClass));
+        && (gate === undefined || !isGated(gate, name, actionClass)) && (seam.needsPerson?.(name) ?? null) === null;
       // Backstop for every pipeline dispatch, sub-calls from a program included.
       toolset.registry.guard(SHADOW_GUARD, execution => allowed(execution.name, execution.actionClass) ? undefined : REFUSAL);
       const denial = (request: ToolCallRequest): ToolDenial | null =>

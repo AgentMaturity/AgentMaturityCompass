@@ -8,7 +8,7 @@
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
-import { readStdinAll } from "../src/adapters/hookForwarder.js";
+import { readStdinAll } from "../src/adapters/hookForward.js";
 import { claudeActionId } from "../src/adapters/hookProviders/claudeCode.js";
 import { clearPiDigestCache } from "../src/adapters/pi/piInstall.js";
 import { handleHookControlRequest } from "../src/bridge/hookControlRoute.js";

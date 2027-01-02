@@ -8,6 +8,7 @@ import { q } from "./shared.js";
 
 export const sustainableCommunities: IndustryPack = {
   id: "sustainable-communities",
+  version: "2026.12",
   stationId: "mobility",
   name: "Sustainable Communities",
   description: "Urban and rural community building with environmental goals — covering smart city AI, urban planning, community services, and sustainable development with emphasis on citizen participation, environmental sustainability, and equitable urban development.",

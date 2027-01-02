@@ -22,6 +22,7 @@ vi.mock("../src/toolhub/toolhubValidators.js", async (importOriginal) => {
 
 import { resolveVerifyOnStop } from "../src/agent/verifyOnStop.js";
 import { freezeNativeValidationPlan } from "../src/agent/nativeValidation.js";
+import { findChecks } from "../src/rules/myChecks.js";
 import { registerToolsCommands } from "../src/cli-tools-commands.js";
 import { readTypedLine } from "../src/setup/codingAdoption.js";
 import { applyStarterProfile } from "../src/setup/starterProfiles.js";
@@ -356,11 +357,36 @@ describe("writeSuggestedChecks refusals", () => {
     expect([text.includes("# other signed"), text.includes("make x"), verifyToolsConfigSignature(workspace).valid]).toEqual([true, false, true]);
   });
 
-  it("names the real cause for a checks list written as a YAML alias", async () => {
+  it("keeps the signed list when editing a YAML alias would lose an existing check", async () => {
     signed(`${HEADER}shared: &c\n  - { id: unit, title: Unit, command: npm test }\ntools:\n  version: 1\n  allowedTools: []\n  afterEdits:\n    checks: *c\n`);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    const before = readFileSync(toolsConfigPath(workspace));
+    const signature = readFileSync(toolsConfigSigPath(workspace));
+    const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
+    expect(error).toBeInstanceOf(ChecksWriteRefused);
+    expect(error.message).toBe("The edited tools policy does not read back with the new checks.");
+    expect(error.message).not.toMatch(/vault|an id, title/);
+    expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
+    expect(readFileSync(toolsConfigPath(workspace))).toEqual(before);
+    expect(readFileSync(toolsConfigSigPath(workspace))).toEqual(signature);
+  });
+
+  it("keeps the signed policy when an alias supplies the entire afterEdits section", async () => {
+    const policyText = `${HEADER}shared: &section
+  checks:
+    - { id: unit, title: Unit, command: npm test }
+tools:
+  version: 1
+  allowedTools: []
+  afterEdits: *section
+`;
+    signed(policyText);
     expect(suggestChecks(workspace).currentChecks).toEqual(["unit"]);
     const error = await refusal(writeSuggestedChecks(workspace, [check("x")]));
     expect(error).toBeInstanceOf(ChecksWriteRefused);
+    expect(readFileSync(toolsConfigPath(workspace), "utf8")).toBe(policyText);
+    expect(verifyToolsConfigSignature(workspace).valid).toBe(true);
     expect(error.message).toContain("could not be edited");
     expect(error.message).not.toMatch(/vault|an id, title/);
   });
@@ -377,4 +403,20 @@ describe("writeSuggestedChecks refusals", () => {
     rmSync(toolsConfigPath(workspace), { force: true }); rmSync(toolsConfigSigPath(workspace), { force: true });
     await expect(writeSuggestedChecks(workspace, [check("x")])).rejects.toThrow(/no AMC tool policy/);
   });
+});
+
+it("names each script that can edit files and shows its pre-script by the package name", async () => {
+  signed(policy());
+  pkg({ format: "prettier --write .", "lint:fix": "lint --fix", "prelint:fix": "check-first", lint: "lint" });
+  const note = "It can change files that the AI did not touch.";
+  const { suggestions } = suggestChecks(workspace);
+  expect(suggestions.map(({ id, note: warning }) => [id, warning])).toEqual([["format", note], ["lint-fix", note], ["lint", undefined]]);
+  expect(findChecks(workspace).found.slice(0, 2)).toMatchObject([{ kind: "static", note }, { kind: "static", note }]);
+  expect((await run()).out).toContain("prelint:fix script: check-first");
+});
+
+it("offers Black with the warning that it can edit other files", () => {
+  signed(policy());
+  file("pyproject.toml", "[tool.black]\n");
+  expect(suggestChecks(workspace).suggestions).toMatchObject([{ id: "format", command: "python -m black .", note: "It can change files that the AI did not touch." }]);
 });

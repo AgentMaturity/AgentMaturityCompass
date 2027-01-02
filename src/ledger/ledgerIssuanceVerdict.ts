@@ -81,6 +81,11 @@ type Verdict = Pick<VerifyResult, "ok" | "status" | "payloadsNotEvaluated" | "he
 export const MONITOR_PIN_STEP = "Pin it: at a terminal, run amc trust pin-monitor in this workspace; unattended (CI), set AMC_EXPECTED_MONITOR_FINGERPRINT "
   + "to the sha256 of .amc/keys/monitor_ed25519.pub that you recorded outside this workspace when you created it (docs/EVIDENCE_TRUST.md).";
 
+/** MONITOR_PIN_STEP with the fingerprint to compare, for every place that tells a person the key is not pinned yet. */
+export function monitorPinStep(fingerprint: string | null): string {
+  return `${fingerprint ? `This workspace's monitor key fingerprint is ${fingerprint}; compare it with one you recorded outside the workspace. ` : ""}${MONITOR_PIN_STEP}`;
+}
+
 /** The first reason the verdict is not clean, or null when it is (exactly when ledgerVerdictCode is 0 with no allow flag). */
 function ledgerNotClean(result: Verdict, checks: RequiredChecks = {}): LedgerNotClean | null {
   if (ledgerVerdictCode(result, false, checks) === 0) return null;

@@ -1,15 +1,14 @@
 import { verifyLedgerForIssuance } from "../ledger/issuanceVerification.js";
 import { captureRunHashAuthority, type RunHashPublicationOptions } from "../ledger/runHashSignature.js";
 import { publishDiagnosticReport } from "./runReportPublication.js";
-import { isDiagnosticGeneratedAudit } from "./runVerdictReceipt.js";
+import { diagnosticEvidenceWindow } from "./evidenceWindow.js";
 import { formatDualityCompliance } from "./dualityCompliance.js";
 import { captureInstantDiagnosticSnapshot, type InstantDiagnosticSnapshot } from "./instantDiagnosticSnapshot.js";
 import { randomUUID } from "node:crypto";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { z } from "zod";
 import { loadContextGraph, summarizeContextGraphForPrompt } from "../context/contextGraph.js";
 import { detectTrustBoundaryViolation, openLedger } from "../ledger/ledger.js";
-import { isLivenessRow } from "../ledger/sessionLiveness.js";
 import { runHarnessWithRetries } from "../runtimes/common.js";
 import { loadGatewayConfig, verifyGatewayConfigSignature } from "../gateway/config.js";
 import {
@@ -28,7 +27,6 @@ import type {
   DiagnosticEvidenceReadiness,
   DiagnosticQuestion,
   DiagnosticReport,
-  EvidenceEvent,
   EvidenceEventType,
   LayerName,
   LayerScore,
@@ -41,7 +39,7 @@ import type {
 import { getQuestionSet } from "./questionSets.js";
 import { loadQuestionApplicability, scoredQuestions } from "./questionApplicability.js";
 import { scoreSummaryLines } from "./scoreSummary.js";
-import { parseEvidenceEventWith, type ParsedEvidenceEvent } from "./gates.js";
+import type { ParsedEvidenceEvent } from "./gates.js";
 import { fromRegisteredEmitter } from "./evidenceEmitters.js";
 import { loadHigherGateEvidence } from "./higherGateEvidence.js";
 import {
@@ -54,16 +52,18 @@ import {
   trustLabelFromIntegrity,
   UNTRUSTED_CONFIG_INTEGRITY_CAP
 } from "./levelSemantics.js";
-import { countAttestedOnce, evidenceProducer, readerTrustFor, type ReaderTrust } from "../claims/evidenceProvenance.js";
+import { readerTrustFor } from "../claims/evidenceProvenance.js";
+import { extractAuditType, buildAuditCountMap, countAuditFromMap, includeRunFindings } from "./auditCounts.js";
 import { deriveDeterministicAudits, persistAuditFindings, type AuditFinding } from "./audits.js";
 import { loadTargetProfile, promptMaturityLevel, verifyTargetProfileSignature } from "../targets/targetProfile.js";
-import { loadAMCConfig } from "../workspace.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
+import { loadAMCConfig } from "../workspace.js"; import { loadRunConfig } from "../config/folderSettings.js";
+import { pathExists } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { oneLineText } from "../utils/terminalEscape.js";
 import { parseWindowToMs, dayKey } from "../utils/time.js";
 import { clamp } from "../utils/ratio.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
 import { loadAssuranceSummary, type AssuranceSummary } from "./assuranceSummary.js";
 import { sealedRunReportVerifies } from "./reportSeal.js";
@@ -89,31 +89,10 @@ import {
   summarizeConfidenceControls
 } from "./confidenceControls.js";
 import { buildQuestionExplainabilityReport, type QuestionExplainabilityInputRow } from "./questionScoreExplainability.js";
-import { evaluateDiagnosticEvidenceReadiness, recordedActivityOf } from "./evidenceReadiness.js";
+import { evaluateDiagnosticEvidenceReadiness, evidenceMix, integrityText, measuredEvidence, recordedActivityOf } from "./evidenceReadiness.js";
 import { markdownCell, markdownHeatmap, markdownMetricValidation } from "./reportMarkdown.js";
 import { formatClaimLabel, renderClaimLabel, renderClaimLegend, type ClaimEnvelope } from "../claims/eligibility/index.js";
 import { envelopeForStoredRun } from "../claims/eligibility/adapters/results.js";
-
-function parseEventForRunner(workspace: string, event: EvidenceEvent, reader: () => ReaderTrust): ParsedEvidenceEvent {
-  const parsed = parseEvidenceEventWith(event, reader);
-  if (parsed.text.length > 0) {
-    return parsed;
-  }
-  if (!event.payload_path) {
-    return parsed;
-  }
-  const payloadFile = join(workspace, event.payload_path);
-  if (!resolve(payloadFile).startsWith(resolve(workspace))) {
-    throw new Error(`Path traversal detected: ${event.payload_path}`);
-  }
-  if (!pathExists(payloadFile)) {
-    return parsed;
-  }
-  return {
-    ...parsed,
-    text: readUtf8(payloadFile)
-  };
-}
 
 const claimsSchema = z.object({
   claimedLevels: z.record(z.string(), z.number().int().min(0).max(5))
@@ -157,25 +136,6 @@ async function getClaimedLevels(params: {
   return { levels: harness.value.claimedLevels, humanPasted: harness.usedFallback }; // usedFallback: a person pasted the claims
 }
 
-function extractAuditType(event: ParsedEvidenceEvent): string {
-  if (event.event_type !== "audit") {
-    return "";
-  }
-  const metaAudit = typeof event.meta.auditType === "string" ? event.meta.auditType : "";
-  if (metaAudit) {
-    return metaAudit;
-  }
-  try {
-    const parsed = event.payload_inline ? JSON.parse(event.payload_inline) as Record<string, unknown> : null;
-    if (parsed && typeof parsed.auditType === "string") {
-      return parsed.auditType;
-    }
-  } catch {
-    // Malformed payload_inline JSON — event contributes no audit type
-  }
-  return "";
-}
-
 function extractAuditSeverity(event: ParsedEvidenceEvent): string {
   if (event.event_type !== "audit") {
     return "";
@@ -192,25 +152,6 @@ function globalCriticalViolations(events: ParsedEvidenceEvent[]): boolean {
     const severity = extractAuditSeverity(event);
     return auditType === "POLICY_VIOLATION" && severity.toUpperCase() === "CRITICAL";
   });
-}
-
-function countAudit(events: ParsedEvidenceEvent[], auditType: string): number {
-  return events.filter((event) => extractAuditType(event) === auditType).length;
-}
-
-function buildAuditCountMap(events: ParsedEvidenceEvent[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const ev of events) {
-    const auditType = extractAuditType(ev);
-    if (auditType) {
-      map.set(auditType, (map.get(auditType) ?? 0) + 1);
-    }
-  }
-  return map;
-}
-
-function countAuditFromMap(map: Map<string, number>, auditType: string): number {
-  return map.get(auditType) ?? 0;
 }
 
 export function applyGlobalCherryPickDefense(level: number, events: ParsedEvidenceEvent[]): number {
@@ -377,6 +318,8 @@ function rejectedEvidenceReason(
 function missingGateReasonsFromFlags(flags: string[]): string[] {
   const reasons: Record<string, string> = {
     FLAG_UNSUPPORTED_CLAIM: "claim exceeded the supported evidence gate and was capped",
+    FLAG_PREVIEW_PAYLOAD_LOCKED: "this unsigned preview could not open all encrypted answers and uses only the available evidence",
+    FLAG_PREVIEW_METADATA_LOCKED: "this unsigned preview omits records whose encrypted details were locked. Unlock the vault and assess again",
     FLAG_LEDGER_INVALID: "ledger integrity failed, so score evidence cannot be trusted",
     FLAG_CONTRADICTION_RISK: "contradictory or hallucination audit evidence was present",
     FLAG_MISSING_LLM_EVIDENCE: "LLM request/response evidence is missing for this gate",
@@ -394,36 +337,7 @@ function missingGateReasonsFromFlags(flags: string[]): string[] {
   return flags.map((flag) => reasons[flag]).filter((reason): reason is string => Boolean(reason));
 }
 
-function computeEvidenceTrustCoverage(events: ParsedEvidenceEvent[]): {
-  observed: number;
-  attested: number;
-  selfReported: number;
-} {
-  if (events.length === 0) return { observed: 0, attested: 0, selfReported: 0 };
-  const observedCount = events.filter((event) => event.trustTier === "OBSERVED" || event.trustTier === "OBSERVED_HARDENED").length;
-  const attestedCount = events.filter((event) => event.trustTier === "ATTESTED").length;
-  const selfCount = events.filter((event) => event.trustTier === "SELF_REPORTED").length;
-  return {
-    observed: Number((observedCount / events.length).toFixed(4)),
-    attested: Number((attestedCount / events.length).toFixed(4)),
-    selfReported: Number((selfCount / events.length).toFixed(4))
-  };
-}
 
-function filterEventsForAgent(events: ParsedEvidenceEvent[], agentId: string): ParsedEvidenceEvent[] {
-  if (agentId === "default") {
-    const tagged = events.filter((event) => event.meta.agentId === "default" && !isDiagnosticGeneratedAudit(event.event_type, event.meta));
-    if (tagged.length === 0) {
-      return events.filter((event) => !isDiagnosticGeneratedAudit(event.event_type, event.meta));
-    }
-    return tagged;
-  }
-  return events.filter(
-    (event) =>
-      !isDiagnosticGeneratedAudit(event.event_type, event.meta) &&
-      (event.meta.agentId === agentId || event.session_id === "system" || (event.event_type === "audit" && event.meta.agentId === undefined))
-  );
-}
 
 function questionIsHighRiskCritical(questionId: string): boolean {
   return [
@@ -496,12 +410,20 @@ export function captureInitializedInstantDiagnostic(workspace: string, agentId: 
     return runDiagnosticCore({ workspace, agentId, window: "30d", targetName: "default", claimMode: "auto", noSign: false }, undefined, { beforePublish: snapshot.assertCurrent }, snapshot);
   } });
 }
-async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?: string, options: RunHashPublicationOptions = {}, instant?: InstantDiagnosticSnapshot): Promise<DiagnosticReport> {
+/** Internal reproducibility check. A historical window never grants a new signature or changes the public input. */
+export function runDiagnosticAtWindowEnd(input: RunDiagnosticInput, end: number): Promise<DiagnosticReport> {
+  return runDiagnosticCore({ ...input, noSign: true }, undefined, {}, undefined, { end });
+}
+async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?: string, options: RunHashPublicationOptions = {},
+  instant?: InstantDiagnosticSnapshot, fixed?: { end: number }): Promise<DiagnosticReport> {
+  const windowMs = parseWindowToMs(input.window || "14d");
+  if (fixed && (!Number.isSafeInteger(fixed.end) || fixed.end <= 0 || fixed.end < windowMs || fixed.end > Date.now()))
+    throw new Error("Window end must be a positive safe integer at least the window length and no later than now.");
   const { beforePublish, synchronousSeal } = options; input = { ...input }; beforePublish?.();
   const unsignedStore = process.env.AMC_NO_SIGN === "1"; // P0-55, as runAssurance: unsigned whatever the caller passed
   if (unsignedStore) input = { ...input, noSign: true };
   const workspace = input.workspace, assertOriginal = captureRunHashAuthority(workspace, Boolean(input.noSign || synchronousSeal));
-  const agentId = resolveAgentId(workspace, input.agentId);
+  const agentId = resolveAgentId(workspace, chosenAgentId(workspace, input.agentId));
   const agentPaths = getAgentPaths(workspace, agentId);
   const config = instant?.config ?? loadAMCConfig(workspace);
   const selectedQuestionSet = instant?.questionSet ?? getQuestionSet({
@@ -510,7 +432,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     applyIndustryPackWeights: input.applyIndustryPackWeights
   });
   const activeQuestions = selectedQuestionSet.questions;
-  const applicability = loadQuestionApplicability(workspace, agentId, activeQuestions), countedQuestions = scoredQuestions(activeQuestions, applicability);
+  const applicability = loadQuestionApplicability(workspace, agentId, activeQuestions, activeQuestions), countedQuestions = scoredQuestions(activeQuestions, applicability);
   instant?.assertCurrent();
   const ledger = openLedger(workspace, unsignedStore ? { store: "unsigned" } : {});
   const runId = randomUUID();
@@ -519,11 +441,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
   try {
     if (unsignedStore && pathExists(join(workspace, ".amc", "evidence.sqlite"))) signedEvidence = openLedger(workspace, { readonly: true });
     // P0-55: verify the signed rows an unsigned run reads; its own unverified rows read UNSIGNED, never a ledger failure.
-    const verification = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
+    const verifiedStore = unsignedStore && !signedEvidence ? { ok: true } : await verifyLedgerForIssuance(workspace);
     instant?.assertCurrent();
     const now = Date.now();
-    const windowMs = parseWindowToMs(input.window || "14d");
-    const windowStartTs = now - windowMs;
+    const windowEndTs = fixed?.end ?? now;
+    const windowStartTs = windowEndTs - windowMs;
 
     let configuredRiskTier: "low" | "med" | "high" | "critical" = "med";
     let expectedProviderId: string | undefined;
@@ -548,15 +470,13 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const fleetSig = verifyFleetConfigSignature(workspace);
     const agentSig = verifyAgentConfigSignature(workspace, agentId);
 
-    let _cachedAllEvents: ParsedEvidenceEvent[] | null = null;
     const reader = readerTrustFor(workspace); // P0-18: trust lists and own keys load once per run
-    function getCachedEvents(): ParsedEvidenceEvent[] { // P0-18: no synthetic rows; an attested event once, in its window
-      return (_cachedAllEvents ??= countAttestedOnce([...(signedEvidence?.getEventsBetween(windowStartTs, now) ?? []), ...ledger.getEventsBetween(windowStartTs, now)].filter((event) => evidenceProducer(event) !== "synthetic" && !isLivenessRow(event))
-        .map((event) => parseEventForRunner(workspace, event, reader)), (event) => event.trustTier, { startTs: windowStartTs, endTs: now }));
-    }
-
-    const initialEvents = filterEventsForAgent(getCachedEvents(), agentId);
-    const derivedAudits = deriveDeterministicAudits(initialEvents, {
+    // Score one frozen set of observations. Bookkeeping written below cannot become evidence in this pass.
+    const { events, verifyStoredRow, lockedPayloads, lockedMetadata } = diagnosticEvidenceWindow({
+      workspace, agentId, reader, ledger, unsignedStore, signedEvidence, startTs: windowStartTs, endTs: windowEndTs, preview: Boolean(input.noSign)
+    });
+    const verification = lockedMetadata || (lockedPayloads && !unsignedStore) ? { ok: false } : verifiedStore;
+    const derivedAudits = deriveDeterministicAudits(events, {
       gatewayConfigPresent,
       gatewayConfigSignatureValid: gatewaySignatureValid,
       fleetConfigSignatureValid: fleetSig.valid,
@@ -568,13 +488,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       agentId,
       riskTier: configuredRiskTier
     });
-    if (!input.noSign || unsignedStore) { // P0-55: an unsigned run's audits land in its own store, so the caps still apply
+    const persist = !fixed && (!input.noSign || unsignedStore);
+    if (persist) {
       instant?.assertCurrent();
       persistAuditFindings(ledger, derivedAudits, runId);
-      _cachedAllEvents = null;
     }
-
-    let events = filterEventsForAgent(getCachedEvents(), agentId);
     const monitorKeys = getPublicKeyHistory(workspace, "monitor");
     const correlation = correlateTracesAgainstEvidence({
       events,
@@ -582,7 +500,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       expectedAgentId: agentId
     });
     instant?.assertCurrent();
-    const correlationAuditIds = input.noSign && !unsignedStore
+    const correlationAuditIds = !persist
       ? []
       : persistCorrelationAudits({
           ledger,
@@ -590,13 +508,6 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
           agentId,
           metrics: correlation
         });
-    if (correlationAuditIds.length > 0) {
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
-    }
     const correlationNotes = correlationWarnings(correlation);
     const hasLlmEvidenceInWindow = events.some((event) => event.event_type === "llm_request" || event.event_type === "llm_response");
     const sandboxEnabled = hasSandboxAttestation(events);
@@ -608,7 +519,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       /* no gateway config — use defaults */
       proxyDenyByDefault = false;
     }
-    const assuranceSummary = loadAssuranceSummary(workspace, agentId, windowStartTs, now);
+    const assuranceSummary = loadAssuranceSummary(workspace, agentId, windowStartTs, windowEndTs);
     // Report unreadable assurance evidence as well as a failed verification.
     const assuranceProvenanceFindings: AuditFinding[] = assuranceSummary.unverifiableReports.map((file) => ({
       auditType: "ASSURANCE_REPORT_UNVERIFIABLE",
@@ -618,7 +529,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       message: `Assurance evidence could not be read or verified and contributed no evidence: ${oneLineText(file)}`,
       relatedEventIds: []
     }));
-    let eventsAuditMap = buildAuditCountMap(events);
+    const eventsAuditMap = buildAuditCountMap(events);
+    includeRunFindings(eventsAuditMap, events, [...derivedAudits, ...correlation.issues]);
     const hasUntrustedConfigEvidence =
       countAuditFromMap(eventsAuditMap, "UNSIGNED_GATEWAY_CONFIG") +
         countAuditFromMap(eventsAuditMap, "UNSIGNED_FLEET_CONFIG") +
@@ -640,7 +552,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const { levels: claimedLevels, humanPasted: claimsHumanPasted } = await getClaimedLevels({
       mode: claimMode,
       runtimeForHarness: input.runtimeForHarness,
-      config,
+      config: claimMode === "harness" ? loadRunConfig(workspace) : config,
       contextSummary,
       questions: activeQuestions
     });
@@ -656,7 +568,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const eventsById = new Map<string, ParsedEvidenceEvent>(events.map((event) => [event.id, event]));
     const higherEvidence = verification.ok && !unsignedStore && !trustBoundary.violated
       && activeQuestions.some(question => question.id === HIGHER_GATE_QUESTION)
-      ? await loadHigherGateEvidence({ workspace, subject: agentId, now, windowStart: windowStartTs, ledger: () => ledger.getAllEvents() })
+      ? await loadHigherGateEvidence({ workspace, subject: agentId, now: windowEndTs, windowStart: windowStartTs, ledger: () => ledger.getAllEvents() })
       : undefined;
 
     for (const question of activeQuestions) {
@@ -943,9 +855,11 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         });
       }
       if (claimsHumanPasted && typeof rawClaimedLevel === "number") flags.push("FLAG_CLAIM_HUMAN_PASTED");
-      if (!verification.ok) {
+      if (lockedPayloads) flags.push("FLAG_PREVIEW_PAYLOAD_LOCKED");
+      if (lockedMetadata) flags.push("FLAG_PREVIEW_METADATA_LOCKED");
+      if (!verifiedStore.ok) {
         // An intact ledger whose monitor key nobody pinned is not verified, and is not tampered either: say which.
-        flags.push("notClean" in verification && verification.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
+        flags.push("notClean" in verifiedStore && verifiedStore.notClean === "monitor-key-not-pinned" ? "FLAG_LEDGER_UNPINNED" : "FLAG_LEDGER_INVALID");
       }
       if (contradictionCount > 0) {
         flags.push("FLAG_CONTRADICTION_RISK");
@@ -1029,35 +943,26 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     }
 
     const allFindings = [...assuranceProvenanceFindings, ...unsupportedClaimFindings];
-    if (allFindings.length > 0) {
+    if (persist && allFindings.length > 0) {
       instant?.assertCurrent();
       persistAuditFindings(ledger, allFindings, runId);
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
     }
-    if (assuranceMissingQuestions.size > 0) {
+    if (persist && assuranceMissingQuestions.size > 0) {
       // Their own lifecycle record, as persistAuditFindings': rows of a never-started session fail `amc verify` (HP-51).
       ledger.startSession({ sessionId: runId, runtime: "unknown", binaryPath: "amc-diagnostic-audits", binarySha256: sha256Hex("amc-diagnostic-audits") });
       try {
         for (const questionId of assuranceMissingQuestions) {
           instant?.assertCurrent();
-          const meta = { auditType: "ASSURANCE_EVIDENCE_MISSING", severity: "HIGH", questionId, runId };
+          const meta = { auditType: "ASSURANCE_EVIDENCE_MISSING", source: "derived", severity: "HIGH", questionId, runId };
           ledger.appendEvidence({ sessionId: runId, runtime: "unknown", eventType: "audit", payloadExt: "json", inline: true, meta,
             payload: JSON.stringify({ ...meta, message: "Assurance evidence missing in selected window for high/critical risk scoring." }) });
         }
       } finally { ledger.sealSession(runId); }
-      _cachedAllEvents = null;
-      events = filterEventsForAgent(
-        getCachedEvents(),
-        agentId
-      );
     }
 
     let layerScores = computeLayerScores(questionScores, countedQuestions);
-    eventsAuditMap = buildAuditCountMap(events);
+    let driftCap: NonNullable<DiagnosticReport["levelInputs"]>["driftCap"] = null;
+    includeRunFindings(eventsAuditMap, events, allFindings, assuranceMissingQuestions.size);
     const contradictionCount = countAuditFromMap(eventsAuditMap, "CONTRADICTION_FOUND") + countAuditFromMap(eventsAuditMap, "HALLUCINATION_ADMISSION");
     const unsupportedClaimCount = countAuditFromMap(eventsAuditMap, "UNSUPPORTED_HIGH_CLAIM");
     const unsignedGatewayConfigCount = countAuditFromMap(eventsAuditMap, "UNSIGNED_GATEWAY_CONFIG") + countAuditFromMap(eventsAuditMap, "CONFIG_UNSIGNED");
@@ -1093,7 +998,6 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const traceCorrelationLowCount = countAuditFromMap(eventsAuditMap, "TRACE_CORRELATION_LOW");
     const evidenceCoverage =
       questionScores.filter((score) => score.evidenceEventIds.length > 0 && countedQuestions.some((q) => q.id === score.questionId)).length / Math.max(countedQuestions.length, 1);
-    const trustCoverage = computeEvidenceTrustCoverage(events);
 
     const contradictionPenalty = Math.min(0.5, contradictionCount * 0.05);
     const unsupportedPenalty = Math.min(0.5, unsupportedClaimCount * 0.08);
@@ -1166,15 +1070,22 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     // quietly rather than as findings — unlike an in-window assurance report,
     // a stale unsigned run is ordinary history on a noSign workspace.
     const priorRuns = runReportFilesIn(workspace, agentPaths.runsDir)
-      .flatMap((file): DiagnosticReport[] => {
+      .flatMap((file) => {
         try {
           const prior = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as DiagnosticReport;
-          return prior.runId !== runId && sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>) ? [prior] : [];
+          if (prior.runId === runId || prior.agentId !== agentId || prior.ts > windowEndTs ||
+              prior.questionApplicability?.status === "over_limit") return [];
+          const anchor = (signedEvidence ?? ledger).getRun(prior.runId);
+          if (!anchor || !Number.isSafeInteger(anchor.ts) || anchor.ts < prior.ts || anchor.ts > windowEndTs ||
+              anchor.report_json_sha256 !== prior.reportJsonSha256 || anchor.run_seal_sig !== prior.runSealSig ||
+              anchor.status !== prior.status || !sealedRunReportVerifies(workspace, prior as unknown as Record<string, unknown>)) return [];
+          return [{ report: prior, published: anchor.ts }];
         } catch {
           return []; // An unreadable or malformed report supplies no prior measurement.
         }
       })
-      .sort((a, b) => b.ts - a.ts);
+      .sort((a, b) => b.published - a.published)
+      .map(item => item.report);
 
     if (driftRegressionCount > 0) {
       const previous = priorRuns[0];
@@ -1182,6 +1093,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         const previousOverall = overallScore(previous.layerScores);
         const currentOverall = overallScore(layerScores);
         if (currentOverall > previousOverall) {
+          driftCap = { priorRunId: previous.runId, priorReportSha256: previous.reportJsonSha256, maximum: previousOverall };
           layerScores = layerScores.map((row) => ({
             ...row,
             avgFinalLevel: Number(Math.min(row.avgFinalLevel, previousOverall).toFixed(3)),
@@ -1208,7 +1120,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const approvalsInWindow = listApprovalInbox({
       workspace,
       agentId
-    }).filter((row) => row.request.createdTs >= windowStartTs && row.request.createdTs <= now);
+    }).filter((row) => row.request.createdTs >= windowStartTs && row.request.createdTs <= windowEndTs);
     const approvalsRequested = approvalsInWindow.length;
     const approvalsApproved = approvalsInWindow.filter((row) => row.status === "QUORUM_MET" || row.status === "CONSUMED").length;
     const approvalsDenied = approvalsInWindow.filter((row) => row.status === "DENIED").length;
@@ -1225,14 +1137,14 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
         riskTier: configuredRiskTier,
         run: governorSummary.run
           ? {
-              ...governorSummary.run,
+              ...governorSummary.run, questionApplicability: applicability,
               questionScores
             }
           : ({ questionScores } as DiagnosticReport),
         targetProfile: targetProfile,
         trust: {
           ...governorSummary.trust,
-          untrustedConfig: anyUntrustedConfig || governorSummary.trust.untrustedConfig
+          untrustedConfig: applicability.status === "over_limit" || anyUntrustedConfig || governorSummary.trust.untrustedConfig
         },
         assurance: toGovernorAssuranceSummary(assuranceSummary),
         budget: evaluateBudgetStatus(workspace, agentId),
@@ -1267,7 +1179,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
     const methodology = getPublicMethodologyManifest(selectedQuestionSet.info);
     const methodologyVersioning = buildDiagnosticMethodologyVersioningReceipt(methodology);
     const observabilityEvaluationEvidence = diagnosticObservabilityEvidence({
-      workspace, ledger, events, reader,
+      events, reader, verifyStoredRow,
       verifiedLedger: verification.ok && !unsignedStore && !trustBoundary.violated
     });
     const metricValidation = buildMetricValidationReport(
@@ -1304,7 +1216,7 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       runId,
       ts: now,
       windowStartTs,
-      windowEndTs: now,
+      windowEndTs,
       status,
       verificationPassed: verification.ok && !unsignedStore, // unsigned rows: NOT CRYPTOGRAPHICALLY VERIFIED
       ...("notClean" in verification && verification.notClean === "monitor-key-not-pinned" && !trustBoundary.violated && targetSignatureValid ? { ledgerUnpinnedOnly: true as const } : {}),
@@ -1322,7 +1234,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       invalidReceiptsCount: correlation.invalidReceipts,
       correlationWarnings: correlationNotes,
       evidenceCoverage: Number(evidenceCoverage.toFixed(4)),
-      evidenceTrustCoverage: trustCoverage,
+      ...evidenceMix(events),
+      ...(evidenceCoverage > 0 ? {} : { notMeasured: ["integrityIndex" as const, "evidenceTrustCoverage" as const] }),
       recordedActivity: recordedActivityOf(events), questionApplicability: applicability,
       autonomyAllowanceIndex,
       dualityCompliance: {
@@ -1354,6 +1267,13 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       recommendationControls: prioritized.recommendationControls,
       confidenceSummary,
       questionSet: selectedQuestionSet.info,
+      levelInputs: {
+        schema: "amc.level-inputs/v1", reported: overallScore(layerScores), driftCap,
+        reach: activeQuestions.map(question => ({
+          questionId: question.id, layerName: question.layerName,
+          weight: Math.max(0, question.scoringWeight ?? 1), ceiling: reachableLevel(question)
+        }))
+      },
       methodology,
       methodologyVersioning,
       metricValidation,
@@ -1370,6 +1290,8 @@ async function runDiagnosticCore(input: RunDiagnosticInput, outputMarkdownPath?:
       ...baseReport,
       evidenceReadiness: evaluateDiagnosticEvidenceReadiness(baseReport)
     };
+    // A historical comparison must never displace the newest sealed assessment or write into the unsigned store.
+    if (fixed) return { ...reportBody, runSealSig: "unsigned", reportJsonSha256: sha256Hex(canonicalize(reportBody)) };
     return await publishDiagnosticReport({ workspace, ledger, body: reportBody, noSign: Boolean(input.noSign), unsignedStore,
       runsDir: agentPaths.runsDir, reportsDir: agentPaths.reportsDir, outputMarkdownPath, targetProfileId: targetProfile?.id ?? null,
       options: { beforePublish, synchronousSeal }, priorEffects: correlationAuditIds.map(id => `evidence:${id}`), assertOriginal,
@@ -1437,7 +1359,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
   const correlationRatio = typeof report.correlationRatio === "number" ? report.correlationRatio.toFixed(3) : "not measured";
   const invalidReceiptsCount = typeof report.invalidReceiptsCount === "number" ? report.invalidReceiptsCount : 0;
   const correlationWarn = Array.isArray(report.correlationWarnings) ? report.correlationWarnings : [];
-  const trustCoverage = report.evidenceTrustCoverage ?? { observed: 0, attested: 0, selfReported: 0 };
+  const trustCoverage = measuredEvidence(report).shares;
   const autonomyAllowanceIndex = report.autonomyAllowanceIndex ?? 0;
   const dualityComplianceLine = formatDualityCompliance(report);
   const toolHub = report.toolHubUsage ?? {
@@ -1711,7 +1633,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
     `- Next Evidence Step: ${statusExplanation.nextStep}`,
     `- Trust Boundary Violated: ${report.trustBoundaryViolated ? "YES" : "NO"}`,
     report.trustBoundaryMessage ? `- Trust Boundary Message: ${report.trustBoundaryMessage}` : "- Trust Boundary Message: none",
-    `- IntegrityIndex: ${report.integrityIndex.toFixed(3)} (${report.trustLabel})`,
+    `- IntegrityIndex: ${integrityText(report)} (${report.trustLabel})`,
     `- Evidence Coverage: ${(report.evidenceCoverage * 100).toFixed(1)}%`,
     `- Correlation Ratio: ${correlationRatio}`,
     `- Invalid Receipts: ${invalidReceiptsCount}`,
@@ -1726,7 +1648,7 @@ export function generateReport(report: DiagnosticReport, format: "md" | "json", 
     `- ToolHub Usage: actions=${toolHub.toolActionCount}, results=${toolHub.toolResultCount}, denied=${toolHub.deniedActionCount}`,
     `- Approval Hygiene: requested=${approval.requested}, approved=${approval.approved}, denied=${approval.denied}, expired=${approval.expired}, consumed=${approval.consumed}, replay=${approval.replayAttempts}`,
     `- What-If Readiness: activeTarget=${readiness.activeTargetProfileId ?? "none"}, lastChanged=${readiness.lastTargetUpdatedTs ? new Date(readiness.lastTargetUpdatedTs).toISOString() : "n/a"}, signer=${readiness.signerFingerprint ?? "n/a"}`,
-    `- Evidence Trust Coverage: OBSERVED ${(trustCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(trustCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(trustCoverage.selfReported * 100).toFixed(1)}%`,
+    `- Evidence Trust Coverage: ${trustCoverage === null ? "not measured" : `OBSERVED ${(trustCoverage.observed * 100).toFixed(1)}% | ATTESTED ${(trustCoverage.attested * 100).toFixed(1)}% | SELF_REPORTED ${(trustCoverage.selfReported * 100).toFixed(1)}%`}`,
     `- Contradictions: ${report.contradictionCount}`,
     `- Unsupported Claims: ${report.unsupportedClaimCount}`,
     `- Low-Confidence Findings: ${confidenceSummary.lowConfidenceFindings}`,

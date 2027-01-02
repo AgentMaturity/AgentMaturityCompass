@@ -1,4 +1,5 @@
-import type { EvidenceEventType } from "../types.js";
+import { rowMetadata } from "../ledger/encryption/sameRow.js";
+import type { EvidenceEvent, EvidenceEventType } from "../types.js";
 
 // The turn-sealed session spine rides entirely inside the existing evidence
 // chain: every session event is an ordinary `evidence_events` row, and the
@@ -155,7 +156,7 @@ export type TurnCancelCause =
    * An operator run limit (SH-LOOP-06, src/agent/runLimits.ts) or a turn guard (src/agent/turnGuards.ts) the driver
    * enforced. `tools` names the refused or repeated tools of a guard stop, sorted.
    */
-  | { readonly kind: "limit"; readonly condition: TurnLimitCondition; readonly bound: number; readonly unmeasured?: true; readonly tools?: readonly string[];
+  | { readonly kind: "limit"; readonly condition: TurnLimitCondition; readonly bound: number; readonly unmeasured?: true; /** The sum holds an estimate for a stopped or failed request. */ readonly about?: true; readonly tools?: readonly string[];
     /** With `unmeasured`: the request whose usage was unknown, when it was not a model step (HP-05). */
     readonly unmeasuredBy?: "compaction-summary" };
 
@@ -190,6 +191,7 @@ export function isTurnCancelCause(value: unknown): value is TurnCancelCause {
       return LIMIT_CONDITIONS.has(candidate.condition) && typeof candidate.bound === "number"
         && (candidate.condition === "max-cost-usd" ? Number.isFinite(candidate.bound) && candidate.bound > 0 : Number.isSafeInteger(candidate.bound) && candidate.bound >= 0)
         && (candidate.unmeasured === undefined || candidate.unmeasured === true)
+        && (candidate.about === undefined || candidate.about === true)
         && (candidate.unmeasuredBy === undefined || (candidate.unmeasured === true && candidate.unmeasuredBy === "compaction-summary"))
         && (candidate.tools === undefined || isLimitToolList(candidate.tools));
     default:
@@ -318,8 +320,14 @@ export type SessionEnvelopeAdmission =
 
 /** Distinguish true legacy rows from malformed or unsupported native evidence. */
 export function admitSessionEnvelope(metaJson: string, eventType: EvidenceEventType): SessionEnvelopeAdmission {
+  return admitRowEnvelope({ meta_json: metaJson, event_type: eventType });
+}
+
+/** The same for a row that was read. Its metadata is parsed once, however many checks ask. */
+export function admitRowEnvelope(row: Pick<EvidenceEvent, "meta_json" | "event_type">): SessionEnvelopeAdmission {
+  const eventType = row.event_type;
   let metadata: unknown;
-  try { metadata = JSON.parse(metaJson); }
+  try { metadata = rowMetadata(row); }
   catch { return { ok: false, code: "TAMPERED", message: "A persisted event has malformed metadata." }; }
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return { ok: false, code: "TAMPERED", message: "A persisted event has malformed metadata." };
@@ -350,9 +358,14 @@ export function admitSessionEnvelope(metaJson: string, eventType: EvidenceEventT
 // envelope (a non-session event, or malformed meta) rather than throwing, so
 // callers can cheaply distinguish spine rows from the rest of the ledger.
 export function extractEnvelope(metaJson: string): SessionEnvelope | null {
+  return rowEnvelope({ meta_json: metaJson });
+}
+
+/** The same for a row that was read. Its metadata is parsed once, however many checks ask. */
+export function rowEnvelope(row: Pick<EvidenceEvent, "meta_json">): SessionEnvelope | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(metaJson);
+    parsed = rowMetadata(row);
   } catch {
     return null;
   }

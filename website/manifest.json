@@ -1,7 +1,7 @@
 {
   "name": "Agent Maturity Compass",
   "short_name": "AMC",
-  "description": "Build, run and check AI agents for regulated work. Evidence over claims.",
+  "description": "Put AI agents to work. Keep the evidence.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

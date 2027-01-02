@@ -393,6 +393,7 @@ it("keeps a real journaled effect when recording fails, signs the gap and refuse
     AMC_LEDGER_SQLITE_SYNCHRONOUS: "FULL", AMC_OTEL_ENABLED: "false"
   };
   const prior = new Map(Object.keys(environment).map(key => [key, process.env[key]]));
+  const errors: unknown[] = [];
   let journal: ActionJournal | undefined;
   try {
     for (const [key, value] of Object.entries(environment)) process.env[key] = value;
@@ -529,7 +530,6 @@ it("keeps a real journaled effect when recording fails, signs the gap and refuse
     expect(getPublicKeyPem(workspace, "monitor")).toBe(monitorPem);
     expect(getPublicKeyPem(workspace, "auditor")).toBe(auditorPem);
   } finally {
-    const errors: unknown[] = [];
     try {
       try { journal?.close(); } catch (error) { errors.push(error); }
       try { closeSqlitePool(`ledger:${resolve(workspace)}:${join(workspace, ".amc", "evidence.sqlite")}`); }
@@ -545,6 +545,6 @@ it("keeps a real journaled effect when recording fails, signs the gap and refuse
         else process.env[key] = value;
       }
     }
-    if (errors.length > 0) throw new AggregateError(errors, "Owned journaled recorder fixture cleanup failed");
   }
+  if (errors.length > 0) throw new AggregateError(errors, "Owned journaled recorder fixture cleanup failed");
 });

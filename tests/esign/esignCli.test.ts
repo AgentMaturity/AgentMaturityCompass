@@ -13,6 +13,8 @@ import { approvalDecisionRecord, manifestationLine, signingStatement } from "../
 import { makeEsignature } from "../../src/esign/esignSign.js";
 import type { ManagedState } from "../../src/managed/managedPolicy.js";
 import { sha256Hex } from "../../src/utils/hash.js";
+import inquirer from "inquirer";
+import { UNANSWERED, unanswered } from "../helpers/terminalAnswers.js";
 import { APPROVER_PASSWORD, bindingOf, createRequest, makeFixture, policyYaml, scriptedIo, type EsignFixture } from "./esignHarness.js";
 
 const operator = vi.hoisted(() => ({ ok: true }));
@@ -163,6 +165,9 @@ describe("amc esign verify and manifest", () => {
     expect(signed.exitCode).toBe(1);
     expect(JSON.parse(signed.text)).toMatchObject({ ok: false, error: "Signing reads the password only from a terminal." });
     expect((await amc("sign", "--meaning", "review", "--session-token-file", fx.approver.tokenFile)).text).toContain("Name exactly one of");
+    vi.spyOn(process, "stdin", "get").mockReturnValue({ isTTY: true } as typeof process.stdin);
+    vi.spyOn(inquirer, "createPromptModule").mockReturnValue((() => Promise.reject(unanswered())) as unknown as ReturnType<typeof inquirer.createPromptModule>);
+    expect(await amc("sign", "--file", file, "--meaning", "review", "--session-token-file", fx.approver.tokenFile)).toEqual({ exitCode: 1, text: UNANSWERED });
     expect(listEsignatureIds(fx.workspace)).toEqual([]);
   });
 });

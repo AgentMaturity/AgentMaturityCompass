@@ -13,6 +13,9 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { frame } from "./site/frame.mjs";
+import { sitemap } from "./site/sitemap.mjs";
+import { writeGuides } from "./site/guides.mjs";
 import { verifyPublishedInstallerVersion } from "./lib/published-installer-version.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -73,6 +76,7 @@ function prepareOutput(output, explicit) {
 function copyWebsite(output) {
   const excluded = [
     resolve(websiteRoot, "api"),
+    resolve(websiteRoot, "look/later.md"),
     resolve(websiteRoot, "brand-assets.json"),
     resolve(websiteRoot, "docs/content"),
     resolve(websiteRoot, "docs/vendor"),
@@ -211,6 +215,7 @@ export function addHeadingIds(html) {
 export function renderSpecPage(bodyHtml, title, target) {
   const depth = target.split("/").length - 1;
   const root = "../".repeat(depth + 1);
+  const { head, top, foot } = frame("spec/" + target, root);
   const specIndex = `${"../".repeat(depth)}index.html`;
   // The first prose paragraph, skipping short status lines such as "Status: normative.".
   const paragraphs = Array.from(bodyHtml.matchAll(/<p>([\s\S]*?)<\/p>/g),
@@ -230,10 +235,12 @@ export function renderSpecPage(bodyHtml, title, target) {
 <meta property="og:type" content="article"><meta property="og:title" content="${title.replace(/"/g, "&quot;")}"><meta property="og:description" content="${attr(description)}">
 <meta property="og:url" content="${url}"><meta property="og:image" content="https://agentmaturity.co/og-card.png">
 <link rel="icon" href="${root}amc-logo.png" type="image/png">
-<link rel="stylesheet" href="${root}brand.css"><style>${specStyle}</style></head>
-<body><header class="spec-header"><a href="${root}">Agent Maturity Compass</a><a href="${specIndex}">Specification</a><a href="${root}docs/">Docs</a></header>
-<main>
-${body}</main></body></html>
+<link rel="stylesheet" href="${root}brand.css"><style>${specStyle}</style>${head}
+<link rel="stylesheet" href="${root}look/reading.css"></head>
+<body class="o-world reading"><a class="skip-link" href="#main-content">Skip to content</a>${top}
+<header class="spec-header"><a href="${root}">Agent Maturity Compass</a><a href="${specIndex}">Specification</a><a href="${root}docs/">Docs</a></header>
+<main id="main-content" tabindex="-1">
+${body}</main>${foot}</body></html>
 `;
 }
 
@@ -343,6 +350,11 @@ export async function buildPagesSite({ output = defaultOutput, explicit = false,
   const resolvedOutput = resolve(output);
   prepareOutput(resolvedOutput, explicit);
   copyWebsite(resolvedOutput);
+  const swagger = resolve(resolvedOutput, "look/swagger");
+  mkdirSync(swagger, { recursive: true });
+  for (const name of ["swagger-ui.css", "swagger-ui-bundle.js", "swagger-ui-bundle.js.LICENSE.txt", "LICENSE"]) {
+    copyFileSync(resolve(repositoryRoot, "node_modules/swagger-ui-dist", name), resolve(swagger, name));
+  }
 
   const buildManifest = await readDocsBuildManifest();
   const publicDocs = [...buildManifest.publicDocs].sort();
@@ -352,10 +364,16 @@ export async function buildPagesSite({ output = defaultOutput, explicit = false,
   const revision = sourceRevision();
   const renderer = copyRenderer(resolvedOutput);
   const guides = copyGuides(resolvedOutput, publicDocs);
+  writeGuides(resolvedOutput, publicDocs, addHeadingIds);
+  const search = Buffer.from(JSON.stringify(Object.fromEntries(guides.map(({ id, asset }) =>
+    [id, readFileSync(resolve(resolvedOutput, "docs", asset), "utf8").toLowerCase().replace(/\s+/g, " ")]
+  ))));
+  writeFileSync(resolve(resolvedOutput, "docs/content/search.json"), search);
   const manifest = {
     schemaVersion: manifestSchemaVersion,
     sourceRevision: revision,
     guideCount: guides.length,
+    search: { bytes: search.byteLength, sha256: sha256(search) },
     renderer,
     guides,
   };
@@ -363,6 +381,7 @@ export async function buildPagesSite({ output = defaultOutput, explicit = false,
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
   await copySpec(resolvedOutput);
+  writeFileSync(resolve(resolvedOutput, "sitemap.xml"), sitemap(resolvedOutput));
 
   const brandAssets = copyBrandAssets(resolvedOutput);
   const brandManifest = {

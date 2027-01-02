@@ -58,7 +58,8 @@ function extractCandidatePromptTexts(params: {
   if (params.provider === "gemini") {
     return [...textFromUnknown(row.systemInstruction), ...textFromUnknown(row.contents)];
   }
-  if (params.requestKind === "responses") {
+  if (params.requestKind === "images") return textFromUnknown(row.prompt);
+  if (params.requestKind === "audio" || params.requestKind === "embeddings" || params.requestKind === "responses") {
     return [...textFromUnknown(row.instructions), ...textFromUnknown(row.input)];
   }
   return textFromUnknown(row.messages);
@@ -168,12 +169,25 @@ export async function preparePromptForBridgeRequest(params: {
   const policyPair = bytes === null ? captureOrgPairs([path]) : before;
   const assertPolicy = () => { initializedPolicy?.assertCurrent(); assertOrgPairsCurrent(policyPair); };
   assertPolicy();
-  if (policy.promptPolicy.enforcement.mode === "ENFORCE" && !policySig.valid) {
+  const kind = input.requestKind;
+  const operation = input.provider === "openai" && (kind === "audio" || kind === "images" || kind === "embeddings") ? kind : undefined;
+  if ((operation || policy.promptPolicy.enforcement.mode === "ENFORCE") && !policySig.valid) {
     return {
       ok: false as const,
       status: 503,
       code: "PROMPT_POLICY_UNTRUSTED",
       reasons: [policySig.reason ?? "invalid signature"]
+    };
+  }
+  if (operation) {
+    if (!policy.promptPolicy.enforcement.allowedNonChatOperations?.includes(operation)) return {
+      ok: false as const, status: 403, code: "NON_CHAT_OPERATION_NOT_APPROVED",
+      reasons: ["The signed prompt policy must allow this operation without a system message."]
+    };
+    const truth = policy.promptPolicy.truth;
+    if (truth.requireTruthguardForBridgeResponses && truth.enforcementMode === "ENFORCE") return {
+      ok: false as const, status: 403, code: "NON_CHAT_OUTPUT_UNCHECKABLE",
+      reasons: ["Required text output checks cannot validate speech, images or vectors."]
     };
   }
   const agentId = resolveAgentId(input.workspace,input.agentId), latestPath = promptLatestPackPath(input.workspace,agentId);
@@ -279,7 +293,7 @@ export async function preparePromptForBridgeRequest(params: {
               : inspect.providerFiles.generic.systemMessage;
 
   const body =
-    policy.promptPolicy.enforcement.mode === "ENFORCE"
+    !operation && policy.promptPolicy.enforcement.mode === "ENFORCE"
       ? injectPromptBody({
           provider: params.provider,
           requestKind: params.requestKind,
@@ -295,6 +309,7 @@ export async function preparePromptForBridgeRequest(params: {
     policy,
     body,
     overrideMatches,
+    ...(operation ? { assertOperationCurrent: () => { assertPolicy(); assertPromptFilesCurrent(returnedPack); } } : {}),
     binding: {
       packSha256: sha256Hex(returnedPack[0]!.bytes!),
       packId: inspect.pack.packId,

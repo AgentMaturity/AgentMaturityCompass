@@ -10,6 +10,7 @@ import { writeStudioState } from "../src/studio/studioState.js";
 import { lockVault } from "../src/vault/vault.js";
 import { printObservedDriftCheck } from "../src/watch/observedChangeCli.js";
 import { otlpConnectEnvLines, printOtlpConnect } from "../src/watch/otlpConnect.js";
+import { OTLP_LIMITS } from "../src/watch/otlpReceiver.js";
 import { initWorkspace } from "../src/workspace.js";
 
 const NOW = Date.UTC(2026, 10, 10, 12, 0, 0);
@@ -160,6 +161,32 @@ describe("printOtlpConnect and otlpConnectEnvLines", () => {
     const otel = otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" });
     expect(otel[0]).toBe("export OTEL_TRACES_EXPORTER=otlp");
     expect(otel.some((line) => line.includes("CLAUDE_CODE"))).toBe(false);
+  });
+
+  test("otel prints traces-only lines for an exporter set to http/protobuf, with the batch size left at the exporter's own default; claude-code's lines are unchanged; no line says JSON only", () => {
+    const masked = (lines: string[]) => lines.map((line) => line.replace(/x-amc-lease=[^']+/, "x-amc-lease=TOKEN"));
+    const endpoint = "export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:3212", header = "export OTEL_EXPORTER_OTLP_HEADERS='x-amc-lease=TOKEN'";
+    const otel = masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "otel" }));
+    expect(otel).toEqual([
+      "export OTEL_TRACES_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf", "export OTEL_METRICS_EXPORTER=none", "export OTEL_LOGS_EXPORTER=none",
+      endpoint, header,
+      "# An exporter that can send JSON may also send logs and metrics to AMC: set OTEL_EXPORTER_OTLP_PROTOCOL=http/json, OTEL_LOGS_EXPORTER=otlp and OTEL_METRICS_EXPORTER=otlp.",
+    ]);
+    expect(OTLP_LIMITS.records).toBe(512); // OTEL_BSP_MAX_EXPORT_BATCH_SIZE's default: a full batch is accepted
+    expect(masked(otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "claude-code" }))).toEqual([
+      "# Claude Code leaves prompt text out of its telemetry by default; AMC stores digests only either way.", "export CLAUDE_CODE_ENABLE_TELEMETRY=1",
+      "export OTEL_METRICS_EXPORTER=otlp", "export OTEL_LOGS_EXPORTER=otlp", "export OTEL_EXPORTER_OTLP_PROTOCOL=http/json", endpoint, header,
+    ]);
+    const gemini = otlpConnectEnvLines({ workspace, agentId: "agent-a", runtime: "gemini-cli" })[0]!;
+    expect(gemini).toMatch(/^# Gemini CLI's page does not say/);
+    expect(gemini).toContain("logs and metrics as JSON only");
+    expect(gemini).not.toContain("does not read yet");
+    printOtlpConnect(workspace, "agent-a", { runtime: "codex", printEnv: true, printCmd: false, status: false });
+    expect(stderr.join("")).toContain("which AMC does not edit");
+    expect(stderr.join("")).toContain("amc connect hooks install --provider codex --mode observe");
+    expect(stderr.join("")).not.toMatch(/JSON only/);
+    expect(stdout).toEqual([]);
+    expect(process.exitCode).toBe(1);
   });
 
   test("an out-of-range AMC_STUDIO_PORT falls back to 3212; a running Studio's own port wins over the variable", () => {

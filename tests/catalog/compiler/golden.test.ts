@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { compilePlan } from "../../../src/catalog/compiler/compile.js";
 import { digestOf } from "../../../src/catalog/digest.js";
+import { opsPolicySchema } from "../../../src/ops/policy.js";
 import { amcVersion } from "../../../src/version.js";
 import { AS_OF, CONTROL_IDS, createCompilerFixture } from "./helpers.js";
 
@@ -78,6 +79,7 @@ describe("compiler reviewed synthetic finance contract", () => {
       expect(plan.unsupported).toEqual([]);
       const { digest, ...body } = plan;
       const { policyDigest, ...policyBody } = plan.runtimePolicy;
+      expect(opsPolicySchema.parse(plan.runtimePolicy.proposedSignedConfigs.opsPolicy).opsPolicy.backups.includePaths).toEqual([".amc", "a4-projects", "a4-releases"]);
       expect(digest).toBe(digestOf(body));
       expect(policyDigest).toBe(digestOf(policyBody));
       expect(plan.compiler.version).toBe(amcVersion); expect(plan.lock.generatedBy.version).toBe(amcVersion);

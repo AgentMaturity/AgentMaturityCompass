@@ -4,7 +4,7 @@ import type { AMCConfig, RuntimeName } from "../types.js";
 import { openLedger, hashBinaryOrPath } from "./ledger.js";
 import { runProcess } from "../exec/runProcess.js";
 import { resolveAgentId } from "../fleet/paths.js";
-import { dummyProviderKeyEnv, stripProviderKeys } from "../utils/providerKeys.js";
+import { commandEnv, dummyProviderKeyEnv, stripProviderKeys } from "../utils/providerKeys.js";
 import { processOutputRedactor, recordedArgv } from "../bridge/bridgeRedaction.js";
 
 /** How long any single `--version` attempt may take before it is abandoned. */
@@ -29,7 +29,7 @@ export function probeBinaryVersion(command: string): string {
   for (const args of attempts) {
     const out = spawnSync(command, args, {
       encoding: "utf8",
-      env: stripProviderKeys(process.env),
+      env: commandEnv(process.env),
       timeout: VERSION_PROBE_TIMEOUT_MS,
       // A probe has nothing to say to the program and must not inherit a
       // terminal it could read from.
@@ -61,6 +61,12 @@ function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
     if (typeof value === "string") out[key] = value;
   }
   return out;
+}
+
+/** Gives the input back when the program has ended: a stream that still flows would keep `amc` running at a terminal. */
+export function stopReadingInput(handler: (chunk: Buffer) => void): void {
+  process.stdin.off("data", handler);
+  if (process.stdin.listenerCount("data") === 0) process.stdin.pause();
 }
 
 async function spawnMonitoredProcess(params: {
@@ -228,9 +234,7 @@ async function spawnMonitoredProcess(params: {
       // A spawn that never started still opened a session. Sealing it here is
       // the difference between a run that failed and a session that simply
       // stops mid-chain with no explanation.
-      if (params.stdinMode !== "close") {
-      process.stdin.off("data", stdinHandler);
-    }
+      if (params.stdinMode !== "close") stopReadingInput(stdinHandler);
       ledger.appendEvidence({
         sessionId,
         runtime: params.runtime,
@@ -247,9 +251,7 @@ async function spawnMonitoredProcess(params: {
       ledger.sealSession(sessionId);
       throw error;
     }
-    if (params.stdinMode !== "close") {
-      process.stdin.off("data", stdinHandler);
-    }
+    if (params.stdinMode !== "close") stopReadingInput(stdinHandler);
 
     ledger.appendEvidence({
       sessionId,

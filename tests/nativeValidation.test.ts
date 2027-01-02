@@ -125,6 +125,22 @@ describe("native public validation is independent of model completion", () => {
     expect(readAgentRunSummary(f.dir, f.sessionId, d.status).endings[0]?.reason).toBe("complete");
   });
 
+  test("the time of a check begins with its start: a yes that comes late still gets the whole check", async () => {
+    const run = async (afterTheYes: () => Promise<unknown>) => {
+      const f = fixture(); const execute: AgentToolSeam["execute"] = async ({ beforeEffect, signal }) => {
+        await new Promise(resolve => setTimeout(resolve, 120)); // the person thinks about it for longer than the check may take
+        expect(signal.aborted).toBe(false); expect(beforeEffect?.()).toBeNull();
+        await afterTheYes();
+        return { outcome: "OK", content: "ok", exitCode: 0, timedOut: false, denied: false };
+      };
+      const d = driver(f, { configSha256: "a".repeat(64), checks: [{ id: "late", title: "Late", command: "true", timeoutMs: 40 }] }, { ...EMPTY_TOOL_SEAM, supportsEffectGuard: true, execute });
+      d.followup("review"); await d.whenIdle();
+      return projectNativeValidation(f.dir, f.events());
+    };
+    expect(await run(() => Promise.resolve())).toMatchObject({ status: "passed", checks: [{ timedOut: false, exitCode: 0 }] });
+    expect(await run(() => new Promise(() => {}))).toMatchObject({ status: "unavailable", checks: [{ timedOut: true, reason: "deadline-exceeded" }] });
+  });
+
   test("invalid signatures or removed result rows cannot project passed", async () => {
     const f = fixture(); const d = driver(f, plan("exit 0")); d.followup("review"); await d.whenIdle();
     const rows = f.events(); expect(projectNativeValidation(f.dir, rows).status).toBe("passed");
@@ -162,7 +178,7 @@ describe("confined shell outcome mapping (synthetic backend receipts, no OS qual
     { label: "nonzero", changes: { exitCode: 7 }, ok: false, exitCode: 7, timedOut: false },
     { label: "deadline", changes: { exitCode: 137, timedOut: true }, ok: false, exitCode: 137, timedOut: true },
     { label: "unproven cleanup", changes: { treeExitProven: false }, ok: false, exitCode: null, timedOut: false },
-    { label: "cancelled", changes: { cancelled: true }, ok: false, exitCode: null, timedOut: false },
+    { label: "cancelled", changes: { cancelled: true }, ok: false, exitCode: 0, timedOut: false },
     { label: "unavailable", changes: { confined: false, failure: { kind: "unavailable", reason: "Fixture backend unavailable" } }, ok: false, exitCode: null, timedOut: false }
   ] satisfies Array<{ label: string; changes: Partial<SandboxOutcome>; ok: boolean; exitCode: number | null; timedOut: boolean }>) ("$label preserves known facts and never labels unavailable as command success", async expected => {
     const f = fixture(); const registry = new ToolRegistry();

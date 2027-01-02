@@ -1,0 +1,596 @@
+/* Type, grounds, glass, paper and buttons of the new look. Colours and sizes come from tokens.css.
+   A page of the new look links the sheets of this folder and no other (tests/console/look/page.test.ts). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* A large window shows the same page larger, not a small page in a big dark room (--auto). A person can make all of AMC
+   larger or smaller on top of that (--text, from "Text size" in the settings, see useSize in pageTransition.js). Because
+   of this zoom, write window units as calc(100dvh / var(--z)). */
+:root {
+  --auto: 1;
+  --text: 1;
+  --z: calc(var(--auto) * var(--text));
+  zoom: var(--z);
+}
+
+@media (min-width: 1720px) and (min-height: 940px) { :root { --auto: 1.1; } }
+@media (min-width: 1900px) and (min-height: 1040px) { :root { --auto: 1.2; } }
+@media (min-width: 2200px) and (min-height: 1200px) { :root { --auto: 1.35; } }
+@media (min-width: 2500px) and (min-height: 1380px) { :root { --auto: 1.55; } }
+@media (min-width: 3000px) and (min-height: 1640px) { :root { --auto: 1.8; } }
+@media (min-width: 3600px) and (min-height: 2000px) { :root { --auto: 2.25; } }
+
+/* From page to page the browser fades, unless the person asked for less motion (pageTransition.js). */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: .18s;
+}
+
+/* ---- type ---- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--ground);
+  scroll-padding: 90px 0 40px;
+}
+
+body {
+  margin: 0;
+  font: 500 16px/1.5 var(--font);
+  color: var(--ink);
+  background: var(--ground);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, p, ul {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+h1, h2 {
+  font-weight: 500;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(34px, calc(4.1vw / var(--z)), 58px);
+  line-height: 1.06;
+  letter-spacing: -.034em;
+}
+
+h2 {
+  font-size: clamp(23px, calc(2.1vw / var(--z)), 30px);
+  line-height: 1.16;
+  letter-spacing: -.022em;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+strong {
+  font-weight: 600;
+}
+
+.tiny {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+
+/* Words for people who hear the page instead of seeing it. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@font-face {
+  /* JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors, SIL Open Font License 1.1 (scripts.sil.org/OFL) */
+  font-family: "JetBrains Mono";
+  src: url("./fonts/jbmono-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+code,
+kbd {
+  font-family: var(--mono);
+}
+
+code {
+  font-size: .92em;
+}
+
+a {
+  color: inherit;
+}
+
+/* What can be opened has one sign on every page: a small quiet chevron that turns, not the triangle of the browser. */
+summary {
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+:where(summary)::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 11px 2px 3px;
+  border: solid var(--ink-3);
+  border-width: 0 2px 2px 0;
+  rotate: -45deg;
+  transition: rotate var(--t-mid);
+}
+
+:where(details[open] > summary)::before {
+  rotate: 45deg;
+}
+
+/* These have a sign of their own at the other end. */
+:is(.group, .f-list details, .w-lane details, .l-file, .q-prog, .notice-chip, .assessment-note) > summary::before,
+summary.n-see::before {
+  content: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+/* A pick list looks the same in every browser. WebKit, which also shows the Mac app, would draw its own small box instead.
+   The mark wins over the sheets of single pages: they give a field its ground and its padding. */
+select:not([multiple], [size]) {
+  appearance: none;
+  padding-right: 38px !important;
+  background-image: linear-gradient(45deg, transparent 47%, currentColor 47% 68%, transparent 68%),
+    linear-gradient(-45deg, transparent 47%, currentColor 47% 68%, transparent 68%) !important;
+  background-size: 7px 7px !important;
+  background-position: right 19px center, right 13px center !important;
+  background-repeat: no-repeat !important;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+/* What folds has a quiet chevron, not the black triangle of the browser. It is a letter, so it follows the colours of each look. A part with a mark of its own keeps that. */
+:where(summary) {
+  list-style-type: "\203a\00a0\00a0";
+}
+:where(details[open] > summary) {
+  list-style-type: "\2304\2009\00a0";
+}
+summary::marker {
+  color: var(--ink-3);
+}
+
+button {
+  cursor: pointer;
+}
+
+::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+:is(h1,h2,h3,h4,h5,h6)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* After a mouse or a finger Safari still draws the ring around the first line of a menu, and that looks like a choice. */
+[data-pointer] :focus-visible:not(input, textarea, select) {
+  outline-color: transparent;
+}
+
+.ico {
+  flex: none;
+  display: inline-block;
+  vertical-align: -.18em;
+}
+
+/* The word AMC: the needle is its A. */
+.word {
+  font-family: var(--sans);
+  display: inline-flex;
+  align-items: flex-end;
+  line-height: 1;
+}
+
+.word svg {
+  margin-bottom: calc(var(--h) * .045);
+}
+
+.word b {
+  font-weight: 700;
+  font-size: calc(var(--h) * 1.36);
+  line-height: .72;
+  letter-spacing: .005em;
+}
+
+/* ---- the world: one light behind the main thing, and the land over it ----
+   light.js measures the element with data-lamp and writes the place and the size of the light into these four names. */
+
+.world {
+  --lx: 50%;
+  --ly: 420px;
+  --lw: 760px;
+  --lh: 560px;
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh / var(--z));
+  overflow-x: clip;
+}
+
+.sky {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  background:
+    radial-gradient(var(--lw) var(--lh) at var(--lx) var(--ly),
+      var(--light-1) 0, var(--light-2) 40%, var(--light-3) 68%, transparent 100%),
+    var(--ground);
+}
+
+.field {
+  --near: radial-gradient(calc(var(--lw) * 1.9) calc(var(--lh) * 1.8) at var(--lx) var(--ly),
+    rgb(0 0 0) 0, rgb(0 0 0 / .8) 34%, rgb(0 0 0 / .33) 66%, transparent 100%);
+  --below: linear-gradient(rgb(0 0 0) 62%, transparent);
+
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  max-height: 1500px;
+  pointer-events: none;
+  -webkit-mask: var(--near), var(--below);
+  -webkit-mask-composite: source-in;
+  mask: var(--near), var(--below);
+  mask-composite: intersect;
+}
+
+/* Anchor both layers to the document floor. Keep the canvas bounded on long lists. */
+.world.rise > .sky {
+  background: linear-gradient(0deg, var(--rise-1) 0, var(--rise-2) 24%, transparent 58%)
+    bottom / 100% min(100%, 1500px) no-repeat var(--ground);
+}
+
+.world.rise > .field {
+  top: auto;
+  -webkit-mask: linear-gradient(transparent 20%, rgb(0 0 0 / .6) 70%);
+  mask: linear-gradient(transparent 20%, rgb(0 0 0 / .6) 70%);
+}
+
+/* ---- paper and glass ---- */
+
+.paper {
+  background: linear-gradient(180deg, rgb(255 255 255), rgb(244 247 245));
+  border-radius: var(--r-paper);
+  box-shadow: var(--shadow-paper);
+}
+
+.glass,
+.pane {
+  background: var(--frost);
+  -webkit-backdrop-filter: blur(26px) saturate(var(--sat));
+  backdrop-filter: blur(26px) saturate(var(--sat));
+  border: 1px solid var(--frost-edge);
+  border-radius: var(--r-card);
+  box-shadow: inset 0 1px 0 var(--lip);
+}
+
+/* A pane is glass that stands in front of the page. */
+.pane {
+  border-radius: var(--r-sheet);
+  box-shadow: inset 0 1px 0 var(--lip), var(--shadow);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass,
+  .pane {
+    background: var(--solid);
+  }
+}
+
+/* ---- buttons: one green button on a page, for the next step ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 21px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: var(--btn);
+  font-weight: 600;
+  line-height: 1.15;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--in), border-color var(--t-fast), transform var(--t-fast);
+}
+
+.btn:hover {
+  border-color: var(--ink-3);
+  background: var(--hover);
+}
+
+.btn:active {
+  transform: scale(.985);
+}
+
+/* On a light ground the bright green alone has no edge that weak eyes can see, so it gets one of a deeper green. */
+.btn.go {
+  border-color: var(--mark-2);
+  background: var(--lume);
+  color: var(--on-lume);
+}
+
+.btn.go:hover {
+  background: var(--lume-hi);
+}
+
+.btn.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-2);
+}
+
+.btn.quiet:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* A press that takes longer than a moment says that AMC works. A short one shows nothing. */
+[data-act][aria-busy=true] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button[data-act][aria-busy=true],
+  form[data-act][aria-busy=true] button[type=submit] {
+    animation: amc-works .9s ease-in-out .35s infinite alternate;
+  }
+
+  @keyframes amc-works {
+    to {
+      opacity: .4;
+    }
+  }
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-2);
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* A small choice that stands with others: ideas, filters. */
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: var(--btn);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.pill:hover {
+  border-color: var(--ink-3);
+}
+
+/* One out of a few. */
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: var(--sunk);
+}
+
+.seg button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.seg button:hover {
+  color: var(--ink);
+}
+
+.seg button[aria-pressed=true] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+/* The detail switch: .pro shows only with "Pro", .simple-only only with "Simple". A code beside its plain words is for Pro too. */
+.pro, .code-note {
+  display: none !important;
+}
+
+[data-depth=pro] :is(.pro, .code-note) {
+  display: revert !important;
+}
+
+[data-depth=pro] .simple-only {
+  display: none !important;
+}
+
+/* A command for the terminal. */
+.cmd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--sunk);
+}
+
+[data-depth=pro] .cmd.pro {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto 44px;
+}
+
+.cmd code {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- what a person asked the system for ---- */
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .pane {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-color: var(--line-2);
+  }
+}
+
+@media (prefers-contrast: more) {
+  .glass,
+  .pane {
+    background: var(--solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .field {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Windows high contrast takes our colours away, so the chosen one keeps an edge. */
+@media (forced-colors: active) {
+  [aria-current],
+  [aria-pressed=true],
+  [aria-selected=true] {
+    border: 2px solid Highlight !important;
+  }
+
+  .btn.go {
+    border: 2px solid ButtonText;
+  }
+
+  select:not([multiple], [size]) {
+    appearance: auto;
+    background-image: none !important;
+  }
+}
+
+/* ---- phones ---- */
+
+@media (max-width: 860px) {
+  html {
+    scroll-padding: 76px 0 110px;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-depth=pro] .cmd.pro {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    padding: 10px 6px 10px 16px;
+  }
+
+  .cmd .tiny {
+    grid-row: 2;
+  }
+}
+
+/* Settings can also reduce movement and transparency. */
+[data-solid] :is(.glass, .pane, .pop-in, .y-badge, .y-find) {
+  background: var(--solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+[data-calm] *, [data-calm] *::before, [data-calm] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* The line of an organisation: on Home, in the settings and before the sign-in. */
+.org-line { max-width: 620px; margin-block: 22px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.h-calm + .org-line { margin-inline: auto; text-align: center; }
+.org-line strong { color: var(--ink); font-weight: 600; }

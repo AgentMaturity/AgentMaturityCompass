@@ -1,3 +1,4 @@
+import { stamp } from "../home/facts.js";
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -12,13 +13,13 @@ export function renderWaiverBanner(waiver) {
     return "";
   }
   const expiresTs = Number(waiver.expiresTs || 0);
-  const expiresIso = expiresTs > 0 ? new Date(expiresTs).toISOString() : "unknown";
+  const expiresIso = expiresTs > 0 ? stamp(expiresTs) : "unknown";
   return `
     <div class="card status-warn">
-      <strong>Waiver Active</strong>
-      <div class="muted">ASSURANCE_WAIVER_ACTIVE: <code>${escapeHtml(waiver.waiverId || "unknown")}</code></div>
-      <div class="muted">expires: ${escapeHtml(expiresIso)}</div>
-      <div class="muted">reason: ${escapeHtml(waiver.reason || "n/a")}</div>
+      <strong>An exception is in effect</strong>
+      <div class="muted">Exception ID <code>${escapeHtml(waiver.waiverId || "unknown")}</code></div>
+      <div class="muted">Ends ${escapeHtml(expiresIso)}</div>
+      <div class="muted">Reason ${escapeHtml(waiver.reason || "not given")}</div>
     </div>
   `;
 }

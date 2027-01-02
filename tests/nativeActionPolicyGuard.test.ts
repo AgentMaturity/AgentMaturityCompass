@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { agentToolset, checkToolsetReadiness } from "../src/agent/agentToolset.js";
+import { loadActionPolicy } from "../src/governor/actionPolicyEngine.js";
+import { actionPolicyRuleSchema } from "../src/governor/actionPolicySchema.js";
+import { APPROVAL_MODES } from "../src/approvals/approvalModes.js";
+import { actionPolicyOutcomes } from "../src/tools/guards/actionPolicyGuard.js";
 import { initBudgets } from "../src/budgets/budgets.js";
 import { actionPolicyPath, actionPolicySigPath, defaultActionPolicy, initActionPolicy, initActionPolicyAsync, prepareActionPolicyPair,
   signActionPolicy, signActionPolicyWithLockHeld } from "../src/governor/actionPolicyEngine.js";
@@ -175,6 +179,35 @@ describe("native calls and the signed Action Policy", () => {
     expect(outcome.ok, outcome.denied?.reason).toBe(true);
     expect(written(dir)).toBe(true);
   });
+
+  it("rejects misspelled sensitivity flags before signing an ordinary rule", () => {
+    expect(actionPolicyRuleSchema.safeParse({ actionClass: "READ_ONLY", sensitive: true }).success).toBe(true);
+    expect(actionPolicyRuleSchema.safeParse({ actionClass: "READ_ONLY", sensative: true }).success).toBe(false);
+  });
+
+  it("a sensitive class never reaches the tool body on its own, including simulated reads and otherwise permitted writes", async () => {
+    const dir = workspace();
+    permitAgentActions(dir, "default");
+    const policy = loadActionPolicy(dir);
+    for (const rule of policy.actions) {
+      if (rule.actionClass === "READ_ONLY" || rule.actionClass === "WRITE_LOW") Object.assign(rule, { sensitive: true });
+    }
+    initActionPolicy(dir, policy);
+    for (const approvalMode of [...APPROVAL_MODES, undefined]) {
+      const tools = agentToolset({ workspace: dir, agentId: "default", sessionId: SESSION, approvalMode });
+      try {
+        for (const requestedMode of ["EXECUTE", "SIMULATE"] as const) {
+          const read = await tools.pipeline.execute({ name: "fs.read", agentId: "default", arguments: { path: "workspace/x" }, requestedMode });
+          expect(read.denied?.reason).toMatch(/sensitive/i);
+        }
+        const outcome = await tools.pipeline.execute({ name: "fs.write", agentId: "default",
+          arguments: { path: "workspace/output/out.txt", content: "x" }, requestedMode: "EXECUTE" });
+        expect(outcome.denied?.reason).toMatch(/sensitive/i);
+        expect(written(dir)).toBe(false);
+      } finally { tools.close(); }
+    }
+    expect(actionPolicyOutcomes(dir, "default", ["WRITE_LOW"])[0]?.outcome).toBe("asks a person");
+  }, 90000);
 
   it("signed, under a freeze: EXECUTE is refused, never run as SIMULATE", async () => {
     const dir = workspace();

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { vaultStatus } from "../vault/vault.js";
-import { lstatSync, readdirSync, writeFileSync, type Stats } from "node:fs";
+import { lstatSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getSigningKey, getPublicKeyHistory } from "../crypto/keys.js";
 import { publicKeyFromPrivate } from "../crypto/keyHistoryEnvelope.js";
 import { assertOwnerMode } from "../mode/mode.js";
-import { readContainedOrNull } from "../utils/containedFs.js";
+import { listContainedDir, readContainedOrNull, writeContained } from "../utils/containedFs.js";
 import { parseDelegation, verifyDelegation } from "../keys/delegation.js";
 import { DELEGATION_REL, getPurposeKeyHistory, getSigningPublicKeyPem, keyFile, readHistory } from "../keys/signingKeys.js";
 import { assertPolicySignerCurrent, describePolicySigner } from "../crypto/signing/signer.js";
@@ -14,6 +14,9 @@ import { loadTrustConfig } from "../trust/trustConfig.js";
 import { assertPurposePublicationCurrent, capturePurposePublication } from "../keys/purposePublication.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { hashBinaryOrPath, openLedger, verifyEvidenceEventIntegrity } from "../ledger/ledger.js";
+import { checkpointComparisonErrors, compareLedgerWithCheckpoints, ledgerHeadPosition, readCheckpointFilesForComparison } from "../ledger/sealRefusals.js";
+import { completeSqliteSessionSealBoundary } from "../session/sessionSealBoundary.js";
+import { recordLedgerHead } from "../session/ledgerHeadAnchor.js";
 import { EgressBlocked } from "../residency/checkEgress.js";
 import { boundedFile } from "../standard/externalEvidenceFiles.js";
 import {
@@ -37,14 +40,15 @@ import { KeyProviderError } from "../keys/provider.js";
 import { signingKeyId } from "../keys/algorithmPolicy.js";
 import { assertKeyNotRevoked } from "../keys/keyRevocations.js";
 import { builtInDistrust } from "../trust/builtInDistrust.js";
+import { admitKey } from "../trust/admission.js";
 import { distrustAt } from "../trust/admissionRule.js";
 import { withDelegationUseLock } from "../keys/delegationUsage.js";
 import type { TimestampAuthority } from "../trust/trustList.js";
 import type { EvidenceEvent } from "../types.js";
-import { ensureDir, pathExists } from "../utils/fs.js";
+import { pathExists } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
-import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
+import { isWorkspaceId, workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { evaluateTime, type AttestedTime, type TimeEvidence, type TimeFinding } from "./timeEvidence.js";
 import { loadTimeConfig, timestampDigest, type TimeConfig } from "./tsaClient.js";
 import { TIMESTAMP_TOKEN_MAX_BYTES, verifyTimestampToken } from "./verifyTimestamp.js";
@@ -71,7 +75,11 @@ const checkpointSchema = z.strictObject({
 const checkpointFileSchema = z.strictObject({ checkpoint: checkpointSchema, sha256, signature: z.string().min(1), providerKeyId: sha256.optional() });
 export type LedgerCheckpointV1 = z.infer<typeof checkpointSchema>;
 
-export const checkpointsDir = (workspace: string): string => join(workspace, ".amc", "time", "checkpoints");
+const CHECKPOINT_DIR = ".amc/time/checkpoints";
+export const checkpointsDir = (workspace: string): string => join(workspace, CHECKPOINT_DIR);
+export function checkpointSequences(workspace: string): number[] {
+  return listContainedDir(workspace, CHECKPOINT_DIR).flatMap(name => /^([1-9][0-9]*)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
+}
 const tokenPath = (workspace: string, sequence: number): string => join(checkpointsDir(workspace), `${sequence}.tsr`);
 
 interface VerifiedCheckpoint { checkpoint: LedgerCheckpointV1; sha256: string }
@@ -80,16 +88,16 @@ interface VerifiedCheckpoint { checkpoint: LedgerCheckpointV1; sha256: string }
  * Every checkpoint, verified whole: contiguous sequences, digests, monitor signatures and previous links. Throws when
  * broken. ponytail: O(checkpoints) signature checks per call; cache the verified prefix if years of checkpoints pile up.
  */
-function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; authority: DelegationCheckpoint[] } {
+function readCheckpointFiles(workspace: string, workspaceId = workspaceIdFromDirectory(workspace)): { chain: VerifiedCheckpoint[]; authority: DelegationCheckpoint[] } {
   const dir = checkpointsDir(workspace);
-  const sequences = (pathExists(dir) ? readdirSync(dir) : []).flatMap(name => /^([1-9][0-9]*)\.json$/.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b);
+  const sequences = checkpointSequences(workspace);
   const authority: DelegationCheckpoint[] = [];
   const chain: VerifiedCheckpoint[] = [];
   for (const [index, sequence] of sequences.entries()) {
     const file = checkpointFileSchema.parse(JSON.parse(boundedFile(join(dir, `${sequence}.json`), 64 * 1024).toString("utf8")) as unknown);
     const digest = sha256Hex(canonicalize(file.checkpoint));
     const broken = sequence !== index + 1 || file.checkpoint.sequence !== sequence ? "sequence gap or mismatch"
-      : file.checkpoint.workspaceId !== workspaceIdFromDirectory(workspace) ? "workspace mismatch"
+      : file.checkpoint.workspaceId !== workspaceId ? "workspace mismatch"
         : digest !== file.sha256 ? "digest invalid"
         : file.checkpoint.previousCheckpointSha256 !== (chain[index - 1]?.sha256 ?? null) ? "previous checkpoint link broken" : null;
     if (broken) throw new Error(`ledger checkpoint ${sequence}: ${broken}`);
@@ -101,11 +109,34 @@ function readCheckpointFiles(workspace: string): { chain: VerifiedCheckpoint[]; 
 }
 
 export function readCheckpointChain(workspace: string, trust?: TrustContext): VerifiedCheckpoint[] {
-  const state = readOperationalDelegationState(workspace);
-  const { chain, authority } = readCheckpointFiles(workspace);
+  return readBoundChain(workspace, trust, workspaceIdFromDirectory(workspace));
+}
+
+/** A different binding is useful only for a refusal message. Never accept it for the current path. */
+export function diagnoseMovedCheckpoints(workspace: string, trust?: TrustContext): VerifiedCheckpoint | undefined {
+  try {
+    const bytes = readContainedOrNull(workspace, CHECKPOINT_DIR + "/1.json", 64 * 1024);
+    if (!bytes) return;
+    const named = checkpointFileSchema.parse(JSON.parse(bytes.toString("utf8"))).checkpoint.workspaceId;
+    if (named === workspaceIdFromDirectory(workspace) || !isWorkspaceId(named)) return;
+    // A file can suggest a name, never its own trust roots. Preserve a caller's pins.
+    return readBoundChain(workspace, trust ?? workspaceSelfTrust(workspace, new Date(), named), named).at(-1);
+  } catch {
+    return;
+  }
+}
+
+function readBoundChain(workspace: string, trust: TrustContext | undefined, workspaceId: string): VerifiedCheckpoint[] {
+  const state = readOperationalDelegationState(workspace, workspaceId);
+  const { chain, authority } = readCheckpointFiles(workspace, workspaceId);
   if (chain.length === 0 && state === null) return [];
-  const errors = verifyOperationalCheckpoints(state?.chain ?? [], authority,
-    localLedgerRowKeys(workspace), trust ?? loadTrustContext({}));
+  const context = trust ?? loadTrustContext({});
+  const legacy = localLedgerRowKeys(workspace);
+  // The regular chain keeps its historical rotation rules. A recovery hint
+  // about a different path needs an admitted signer as well as a valid signature.
+  const candidates = workspaceId === workspaceIdFromDirectory(workspace) ? legacy : legacy.filter(publicKeyPem =>
+    admitKey({ publicKeyPem, purpose: "ledger-row", signature: "checkpoint:origin", context }).status === "admitted");
+  const errors = verifyOperationalCheckpoints(state?.chain ?? [], authority, candidates, context);
   if (errors.length) throw new Error(`ledger checkpoint authority invalid: ${errors.slice(0, 3).join("; ")}`);
   return chain;
 }
@@ -134,33 +165,58 @@ export function readLegacyCheckpointPrefixForKeyMigration(workspace: string, cap
   return chain;
 }
 
-function appendCheckpointEvent(workspace: string, meta: { checkpointSequence: number; checkpointSha256: string; tokenSha256: string }): void {
-  const ledger = openLedger(workspace);
+function appendCheckpointEvent(workspace: string, requested: ReturnType<typeof verifiedLedgerHead>,
+  meta: { checkpointSequence: number; checkpointSha256: string; tokenSha256: string }): void {
+  // The time authority may answer long after this checkpoint was issued. The original signed chain and
+  // verified prefix must still be present when writing the event, including on a retry after a restart.
+  const trust = workspaceSelfTrust(workspace);
+  const chain = readCheckpointChain(workspace, trust);
+  if (chain[meta.checkpointSequence - 1]?.sha256 !== meta.checkpointSha256) {
+    throw new CheckpointRefused("The pending checkpoint changed while waiting for the timestamp.");
+  }
+  const ledger = openLedger(workspace, { existingOnly: true });
   try {
-    const sessionId = randomUUID();
-    ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-time-checkpoint", binarySha256: hashBinaryOrPath("amc-time-checkpoint", "1") });
-    ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "time/checkpoint", payload: canonicalize(meta), payloadExt: "json", inline: true, meta });
-    ledger.sealSession(sessionId);
+    ledger.db.transaction(() => {
+      verifiedHeadInTransaction(workspace, ledger, trust, { latest: chain.at(-1) });
+      if (ledgerHeadPosition(ledger.db, requested.hash)?.position !== requested.count) {
+        throw new CheckpointRefused("The ledger lost events that were present when the timestamp was requested.");
+      }
+      const sessionId = randomUUID();
+      ledger.startSession({ sessionId, runtime: "unknown", binaryPath: "amc-time-checkpoint", binarySha256: hashBinaryOrPath("amc-time-checkpoint", "1") });
+      ledger.appendEvidence({ sessionId, runtime: "unknown", eventType: "time/checkpoint", payload: canonicalize(meta), payloadExt: "json", inline: true, meta });
+      ledger.sealSession(sessionId);
+    }).immediate();
+    completeSqliteSessionSealBoundary(workspace);
+    recordLedgerHead(workspace, "sqlite");
   } finally {
     ledger.close();
   }
 }
 
 /**
- * The head (count and hash, read in one statement) after the ledger prefix up to it verifies.
+ * The head (count and hash, read in one statement) after the ledger prefix up to it verifies, read in the same view of
+ * the ledger as the check that the ledger holds the checkpoints before it, so rows removed between the two are not signed over.
  * ponytail: re-verifies from genesis each checkpoint (O(events)); start from the previous checkpoint's head if large
  * ledgers make the scheduler tick slow.
  */
+function verifiedHeadInTransaction(workspace: string, ledger: ReturnType<typeof openLedger>, trust: TrustContext,
+  files: ReturnType<typeof readCheckpointFilesForComparison>): { count: number; hash: string } {
+  assertLedgerHoldsCheckpoints(checkpointComparisonErrors(compareLedgerWithCheckpoints(workspace, ledger.db, trust, files)));
+  const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
+    (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
+    (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
+  if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
+  const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
+  if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
+  return { count: head.count, hash: head.hash };
+}
+
 function verifiedLedgerHead(workspace: string, trust: TrustContext): { count: number; hash: string } {
-  const ledger = openLedger(workspace);
+  // Read before the view below begins (ledger/sealRefusals.ts says why).
+  const files = readCheckpointFilesForComparison(workspace, trust);
+  const ledger = openLedger(workspace, { readonly: true, existingOnly: true });
   try {
-    const head = ledger.db.prepare(`SELECT (SELECT COUNT(*) FROM evidence_events) AS count,
-      (SELECT id FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS id,
-      (SELECT event_hash FROM evidence_events ORDER BY rowid DESC LIMIT 1) AS hash`).get() as { count: number; id: string | null; hash: string | null };
-    if (head.id === null || head.hash === null) throw new Error("the ledger is empty; there is nothing to checkpoint");
-    const verified = verifyEvidenceEventIntegrity({ ledger, eventId: head.id, trust });
-    if (!verified.ok) throw new Error(`the ledger does not verify up to its head: ${verified.errors.slice(0, 3).join("; ")}`);
-    return { count: head.count, hash: head.hash };
+    return ledger.db.transaction(() => verifiedHeadInTransaction(workspace, ledger, trust, files))();
   } finally {
     ledger.close();
   }
@@ -173,14 +229,31 @@ function assertCheckpointSigning(): void {
 
 export interface CheckpointResult { sequence: number; status: "timestamped" | "pending"; failures: string[] }
 
+/** The ledger contradicts its newest signed checkpoint, so no further checkpoint is signed over it. */
+class CheckpointRefused extends Error {}
+
+/**
+ * A checkpoint written over a ledger that lost rows below the previous checkpoint's head would become the newest one,
+ * and the comparison every verify command makes (ledger/sealRefusals.ts) reads only the newest. So none is signed until
+ * the rows are back or the ledger is archived with its checkpoints. Evidence rows are still written meanwhile.
+ */
+function assertLedgerHoldsCheckpoints(findings: readonly string[]): void {
+  if (findings.length > 0) {
+    throw new CheckpointRefused(`no ledger checkpoint is signed over this history. A previously signed checkpoint awaiting a timestamp stays pending. ${findings.join("; ")}. Either restore the missing rows from a backup, `
+      + "or run amc verify --repair to archive this ledger together with its checkpoints.");
+  }
+}
+
 async function stampCheckpoint(workspace: string, entry: VerifiedCheckpoint, trust?: TrustContext): Promise<CheckpointResult> {
   const { sequence } = entry.checkpoint;
+  // The checkpoint can predate this attempt by days. Bind the wait to all events visible at request time.
+  const requested = verifiedLedgerHead(workspace, workspaceSelfTrust(workspace));
   const { grant, failures } = await timestampDigest(workspace, entry.sha256, trust);
   if (!grant) return { sequence, status: "pending", failures };
   // Event first: if the token file then fails to land, the checkpoint stays pending and a later tick retries; an
   // event naming a token nobody stored only bounds nothing.
-  appendCheckpointEvent(workspace, { checkpointSequence: sequence, checkpointSha256: entry.sha256, tokenSha256: sha256Hex(grant.tokenDer) });
-  writeFileSync(tokenPath(workspace, sequence), grant.tokenDer, { flag: "wx", mode: 0o644 });
+  appendCheckpointEvent(workspace, requested, { checkpointSequence: sequence, checkpointSha256: entry.sha256, tokenSha256: sha256Hex(grant.tokenDer) });
+  writeContained(workspace, `${CHECKPOINT_DIR}/${sequence}.tsr`, grant.tokenDer, 0o644, "create");
   return { sequence, status: "timestamped", failures };
 }
 
@@ -231,12 +304,11 @@ export async function checkpointLedger(workspace: string, trust?: TrustContext):
     if ((latest?.sha256 ?? null) !== checkpoint.previousCheckpointSha256 || (latest?.checkpoint.sequence ?? 0) + 1 !== checkpoint.sequence) {
       throw new Error("the checkpoint head changed while the next checkpoint was signed; retry");
     }
-    ensureDir(checkpointsDir(workspace));
     // Omit the optional member for the file provider, preserving existing unbound JSON bytes/order.
-    writeFileSync(join(checkpointsDir(workspace), `${checkpoint.sequence}.json`),
+    writeContained(workspace, `${CHECKPOINT_DIR}/${checkpoint.sequence}.json`,
       `${JSON.stringify({ checkpoint, sha256: digest, signature: signed.signature.toString("base64"),
         ...(signed.provider === "file" ? {} : { providerKeyId: signed.keyId }) }, null, 2)}\n`,
-      { flag: "wx", mode: 0o644 });
+      0o644, "create");
   });
   const result = await stampCheckpoint(workspace, { checkpoint, sha256: digest }, trust);
   if (result.status === "pending" && config.required) {
@@ -439,6 +511,8 @@ export async function anchorCheckpoints(workspace: string, trust?: TrustContext,
 }
 
 const inFlight = new Set<string>();
+/** Refusals already reported by this process, so a tick every minute says each one once and not as a stream. */
+const reportedRefusals = new Set<string>();
 
 /**
  * One scheduler tick: a no-op unless TSAs are configured; completes pending tokens, checkpoints when due, then
@@ -454,6 +528,14 @@ export async function timeCheckpointTick(workspace: string, now = Date.now()): P
     if (due) await checkpointLedger(workspace);
     return { ran: due, anchors: await anchorCheckpoints(workspace, undefined, now) };
   } catch (error) {
+    if (error instanceof CheckpointRefused) {
+      // No checkpoint covers the altered history. A tick with no checkpoint due still anchors the existing ones
+      // without the comparison. The next tick asks again and stays silent while the finding is the same.
+      const key = `${workspace}\0${error.message}`;
+      if (!reportedRefusals.has(key)) console.error(error.message);
+      reportedRefusals.add(key);
+      return { ran: false, anchors: [] };
+    }
     if (!(error instanceof EgressBlocked)) throw error;
     console.error(error.message);
     return { ran: false, anchors: [] };

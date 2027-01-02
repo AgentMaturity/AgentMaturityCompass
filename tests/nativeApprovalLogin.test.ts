@@ -1,3 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { beginEnrollment } from "../src/auth/ownerFactor.js";
+import { authenticatorCode } from "../src/auth/totp.js";
+import { listVerifiedUsers } from "../src/auth/authApi.js";
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,9 +10,10 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { addUser, initUsersConfig, revokeUser, usersConfigPath, usersConfigSigPath, verifyTrackedSessionToken } from "../src/auth/authApi.js";
-import { loginNativeApprovals } from "../src/approvals/nativeApprovalLogin.js";
+import { loginNativeApprovals, signInToAnswer } from "../src/approvals/nativeApprovalLogin.js";
 import { readNativeApprovalPasswordFromStdin, registerNativeApprovalLoginCommands } from "../src/approvals/nativeApprovalLoginCli.js";
 import { readNativeApprovalActor } from "../src/setup/nativeApprovalIdentity.js";
+import { UNANSWERED, unanswered } from "./helpers/terminalAnswers.js";
 
 // Authored for the deferred combined run. Authentication, signing, session
 // tracking and filesystem operations remain real; only final output-sync faults
@@ -39,6 +45,61 @@ function sessionRecords(workspace: string): Array<{ revoked: boolean; userId: st
 async function* chunks(...values: Array<Buffer | string>) { yield* values; }
 
 describe("native approval login preserves existing authenticated authority", () => {
+  it("a terminal reviewer can answer only while the in-memory sign-in lasts", async () => {
+    const { workspace, user, tokenFile } = fixture();
+    await expect(signInToAnswer(workspace, user.username, async () => "")).rejects.toMatchObject({ code: "PASSWORD_INVALID" });
+    const signed = await signInToAnswer(workspace, user.username, async () => password);
+    expect(signed.actor()).toEqual({ userId: user.userId, username: "reviewer", roles: ["APPROVER"] });
+    expect(existsSync(tokenFile)).toBe(false);
+    signed.end();
+    expect(() => signed.actor()).toThrow(/sign-in is over/);
+    expect(sessionRecords(workspace)).toContainEqual(expect.objectContaining({ userId: user.userId, revoked: true }));
+  });
+
+  it("a vaultless MCP process can verify a scoped owner session until recovery", async () => {
+    const f = fixture(), user = listVerifiedUsers(f.workspace).users.find(record => record.username === "administrator")!;
+    const account = { kind: "workspace" as const, root: f.workspace, username: user.username, userId: user.userId };
+    const setup = beginEnrollment(account);
+    expect(setup.confirm(authenticatorCode(setup.view.manualKey, Date.now() - 30000))).toBeTruthy();
+    await loginNativeApprovals({ ...f, username: user.username, a4CommentOnly: true }, async () => "admin-fixture-password",
+      async () => authenticatorCode(setup.view.manualKey, Date.now()));
+    const verify = () => spawnSync(process.execPath, ["--input-type=module", "--eval", `
+      import { readNativeApprovalSession } from "./dist/setup/nativeApprovalIdentity.js";
+      import { vaultStatus } from "./dist/vault/vault.js";
+      const [workspace, file] = process.argv.slice(1);
+      try {
+        const { payload } = readNativeApprovalSession(workspace, file, "a4_comment");
+        process.exitCode = !vaultStatus(workspace).unlocked && payload.scope === "a4_comment" ? 0 : 2;
+      } catch { process.exitCode = 1; }
+    `, f.workspace, f.tokenFile], { env: { AMC_VAULT_REMEMBER: "0", HOME: f.workspace } }).status;
+    expect(verify()).toBe(0);
+    beginEnrollment(account, setup.view.recoveryCodes[0]);
+    expect(verify()).toBe(1);
+  }, 30000);
+
+  it("requires a fresh owner code before it creates an approval credential", async () => {
+    const f = fixture(), opts = { ...f, username: "administrator" };
+    const password = async () => "admin-fixture-password";
+    await expect(loginNativeApprovals(opts, password)).rejects.toThrow(/authenticator/i);
+    expect(existsSync(f.tokenFile)).toBe(false);
+    const code = fixtureLogin(f.workspace, opts.username).oneTimeCode!;
+    const receipt = await loginNativeApprovals(opts, password, async () => code);
+    expect(receipt.roles).toContain("OWNER");
+    const token = readFileSync(f.tokenFile, "utf8").trim();
+    expect(verifyTrackedSessionToken({ workspace: f.workspace, token }).payload?.authentication).toBe("totp");
+  });
+
+  it("a password or a code without an answer ends the sign-in as that, and no file is left", async () => {
+    const f = fixture(), username = "administrator", stopped = { name: "ExitPromptError" };
+    const noAnswer = () => Promise.reject(unanswered()), itsPassword = async () => "admin-fixture-password";
+    fixtureLogin(f.workspace, username); // from now on AMC asks for a code too
+    for (const [first, second] of [[noAnswer, undefined], [itsPassword, noAnswer]] as const) {
+      await expect(signInToAnswer(f.workspace, username, first, second)).rejects.toMatchObject(stopped);
+      await expect(loginNativeApprovals({ ...f, username }, first, second)).rejects.toMatchObject(stopped);
+    }
+    expect(existsSync(f.tokenFile)).toBe(false);
+  });
+
   it("creates a private tracked local session usable by the real approval helper, without returning its token", async () => {
     const f = fixture();
     const receipt = await loginNativeApprovals({ ...f, username: "reviewer" }, async () => password);
@@ -143,6 +204,12 @@ describe("approval login CLI and explicit password input", () => {
     expect(JSON.parse(c.output.join(""))).toMatchObject({ ok: false, code: "LOGIN_REFUSED" });
     expect(c.output.join("\n")).not.toContain("wrong-secret-canary"); expect(existsSync(f.tokenFile)).toBe(false);
   });
+  it("says that its question got no answer, and nothing about a failed login", async () => {
+    const f = fixture(), c = cli(f.workspace);
+    c.reader.mockRejectedValueOnce(unanswered());
+    await c.program.parseAsync(["approvals", "login", "--username", "reviewer", "--token-file", f.tokenFile], { from: "user" });
+    expect([c.output, c.fail.mock.calls.length, existsSync(f.tokenFile)]).toEqual([[UNANSWERED], 1, false]);
+  });
   it("rejects password arguments before invoking the password reader", async () => {
     const f = fixture(), c = cli(f.workspace);
     await expect(c.program.parseAsync(["approvals", "login", "--username", "reviewer", "--token-file", f.tokenFile, "--password", "argv-secret-canary"], { from: "user" })).rejects.toMatchObject({ code: "commander.unknownOption" });
@@ -161,4 +228,49 @@ describe("approval login CLI and explicit password input", () => {
     await expect(readNativeApprovalPasswordFromStdin(oversized())).rejects.toMatchObject({ code: "PASSWORD_LIMIT" });
     expect(requested).toBe(1);
   });
+});
+
+it("approvals login sends a reviewer with a given password to choose their own", async () => {
+  const { workspace, user, tokenFile } = fixture();
+  const { setUserPasswordAsync } = await import("../src/auth/authApi.js");
+  const owner = listVerifiedUsers(workspace).users.find(row => row.username === "administrator")!;
+  const given = "a-given-password-today";
+  await setUserPasswordAsync({ workspace, username: user.username, password: given },
+    { actor: { kind: "session", username: owner.username, userId: owner.userId } });
+  const before = sessionRecords(workspace);
+  await expect(loginNativeApprovals({ workspace, username: user.username, tokenFile }, async () => given)).rejects.toMatchObject({
+    code: "OWN_PASSWORD_FIRST",
+    message: "Choose a password of your own first. administrator knows this one, so it does not count as yours. Sign in on the page of AMC, or type: amc user password reviewer"
+  });
+  expect(existsSync(tokenFile)).toBe(false);
+  expect(sessionRecords(workspace)).toEqual(before);
+});
+
+it("a session file asks for an own password before the reviewer may use it", async () => {
+  const { workspace, user, tokenFile } = fixture();
+  const { createPasswordSession, setUserPasswordAsync } = await import("../src/auth/authApi.js");
+  const admin = listVerifiedUsers(workspace).users.find(row => row.username === "administrator")!;
+  const changed = await setUserPasswordAsync({ workspace, username: user.username, password: "a-new-password-from-someone" },
+    { actor: { kind: "session", username: admin.username, userId: admin.userId } });
+  const { token } = await createPasswordSession({ workspace, user: changed });
+  writeFileSync(tokenFile, token, { mode: 0o600 });
+  expect(() => readNativeApprovalActor(workspace, tokenFile)).toThrow("Choose a password of your own first. administrator knows this one");
+});
+
+it("a request for audit records needs a private sign-in file from an auditor", async () => {
+  const { workspace, tokenFile, user } = fixture();
+  const { auditRequestCreateCliAsync } = await import("../src/audit/auditCli.js");
+  const ask = (sessionTokenFile?: string, requester?: string) =>
+    auditRequestCreateCliAsync({ workspace, sessionTokenFile, requester, scope: "workspace", items: "policy" });
+  await expect(ask()).rejects.toThrow("audit request create requires --session-token-file");
+  writeFileSync(tokenFile, "", { mode: 0o600 });
+  await expect(ask(tokenFile)).rejects.toThrow("file is empty or exceeds its size limit");
+  writeFileSync(tokenFile, "no active sign-in");
+  await expect(ask(tokenFile)).rejects.toThrow("An active tracked workspace login is required");
+  const file = join(workspace, "signed.session");
+  await loginNativeApprovals({ workspace, username: user.username, tokenFile: file }, async () => password);
+  await expect(ask(file, "administrator")).rejects.toThrow("--requester does not match the signed-in user");
+  for (const who of [user.username, user.userId, undefined]) {
+    await expect(ask(file, who)).rejects.toThrow("audit request create requires the AUDITOR role");
+  }
 });

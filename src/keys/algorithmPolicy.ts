@@ -95,8 +95,7 @@ export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array
   // Verification is a pure function of exactly these four inputs, and readers re-verify the same signed rows many
   // times (a budget read, a ledger check at every session start). The answer is memoized by the inputs themselves.
   // The memo key is a SHA-256 over the four inputs with their lengths, so an entry costs 64 characters whatever the message size.
-  const memoKey = message.byteLength <= MAX_MEMO_MESSAGE
-    ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
+  const memoKey = memoKeyOf(algorithm, message, publicKeyPem, signature);
   const memo = memoKey === null ? undefined : verified.get(memoKey);
   if (memo !== undefined) return memo;
   let result: boolean;
@@ -108,17 +107,36 @@ export function verifyCanonical(algorithm: SigningAlgorithm, message: Uint8Array
   } catch {
     result = false;
   }
-  if (memoKey !== null) {
-    if (verified.size >= MAX_MEMO_ENTRIES) verified.clear();
-    verified.set(memoKey, result);
-  }
+  remember(memoKey, result);
   return result;
 }
 
+const memoKeyOf = (algorithm: SigningAlgorithm, message: Uint8Array, publicKeyPem: string, signature: Uint8Array): string | null => message.byteLength <= MAX_MEMO_MESSAGE
+  ? createHash("sha256").update(`${algorithm}\0${publicKeyPem.length}\0${publicKeyPem}\0${message.byteLength}\0`).update(message).update(signature).digest("hex") : null;
+
+function remember(memoKey: string | null, result: boolean): void {
+  if (memoKey === null || verified.size >= MAX_MEMO_ENTRIES) return;
+  verified.set(memoKey, result);
+}
+
+/**
+ * Starts the same check on another core, so that verifyCanonical finds its answer when it is asked. It decides nothing:
+ * whoever needs the answer still asks verifyCanonical, which checks by itself when this one has not ended or failed.
+ * Null when there is nothing to start; otherwise the promise ends with the check and never fails.
+ */
+export function verifyAhead(message: Uint8Array, publicKeyPem: string, signature: Uint8Array): Promise<void> | null {
+  if (verified.size >= MAX_MEMO_ENTRIES) return null;
+  const parsed = parsedKey(publicKeyPem);
+  if (parsed?.algorithm !== "ed25519" || !canonicalEncoding("ed25519", signature)) return null;
+  const memoKey = memoKeyOf("ed25519", message, publicKeyPem, signature);
+  if (memoKey === null || verified.has(memoKey)) return null;
+  return new Promise(ended => { verify(null, message, parsed.key, signature, (error, result) => { if (error === null) remember(memoKey, result); ended(); }); });
+}
+
 const MAX_MEMO_MESSAGE = 4096;
-const MAX_MEMO_ENTRIES = 100_000;
+// Room for 300,000 rows plus receipts and seals. About 97 MiB at capacity on Node 22, retained across scans.
+const MAX_MEMO_ENTRIES = 900_000;
 const verified = new Map<string, boolean>();
-// ponytail: unbounded churn is cut by clearing at MAX entries; an LRU if a workload ever cycles past it.
 const parsedKeys = new Map<string, { algorithm: SigningAlgorithm; key: KeyObject } | null>();
 /** The key object for a PEM text, parsed once: identity and DER are pure functions of the text. */
 function parsedKey(publicKeyPem: string): { algorithm: SigningAlgorithm; key: KeyObject } | null {

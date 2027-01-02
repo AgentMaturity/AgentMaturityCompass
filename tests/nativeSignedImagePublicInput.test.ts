@@ -107,7 +107,7 @@ describe("native image public input and durable admission", () => {
     const outcome = await runComposedTurn({ workspace: path, agentId: "default", systemPrompt: "Fixture prompt", prompt: "Describe",
       images: loadNativeImageFiles([file]), route, routes: [{ providerId: "fixture", adapter: anthropicAdapter,
         baseUrl: "https://image.invalid", credentialRef: null, models: ["fixture-model"] }], transport: upstream.transport,
-      credentials: { homeDir: join(path, "no-credentials"), projectDir: null, includeDotenv: false, watch: false } });
+      credentials: { homeDir: join(path, "no-credentials"), projectDir: null, workspace: null, includeDotenv: false, watch: false } });
     expect(upstream.sent).toHaveLength(1); expect(upstream.sent[0]!.body.toString("utf8")).toContain(PNG.toString("base64"));
     rmSync(file); // The original path is not a reconstruction input.
     const reader = openSessionEventStore(path, undefined, { readOnly: true });
@@ -122,4 +122,10 @@ describe("native image public input and durable admission", () => {
     const rows = JSON.parse(result.stdout); expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "reconstructed", bytes: upstream.sent[0]!.body.toString("base64") });
   });
+});
+
+test("file errors identify a missing image without exposing its parent directory", () => {
+  const missing = join(tmpdir(), "private-folder", "missing.jpg");
+  expect(() => loadNativeImageFiles([missing])).toThrow('There is no picture "missing.jpg". Nothing was sent.');
+  expect(() => loadNativeImageFiles(Array.from({ length: 21 }, () => missing))).toThrow(/Too many/);
 });

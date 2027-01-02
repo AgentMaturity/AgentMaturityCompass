@@ -1,0 +1,582 @@
+/* What a4.js and its files draw into #app, in the new look: the list of agents, the first approval rules, the trial, and
+   the cards under the plan. Their classes come from the old pages, whose sheets (styles.css, a4.css) are not loaded here. */
+
+.m-title {
+  margin-bottom: 24px;
+  font-size: clamp(32px, calc(3.6vw / var(--z)), 52px);
+}
+
+.m-told:not(:empty) {
+  margin-bottom: 16px;
+  padding: 12px 18px;
+  border-radius: var(--r-ctl);
+  background: var(--solid);
+  box-shadow: 0 0 0 1px var(--line);
+  overflow-wrap: anywhere;
+}
+
+.m-told button {
+  min-height: 44px;
+  margin-inline-start: 8px;
+  padding: 0 18px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+#app {
+  overflow-wrap: anywhere;
+}
+
+#app [hidden] {
+  display: none !important;
+}
+
+/* A press that only leads to another place on the page ([data-a4-go]) works while AMC reads or saves. */
+#app[aria-busy=true] :is([data-a4-action], [data-a4-chain]) {
+  opacity: .55;
+  pointer-events: none;
+}
+
+#app .card,
+#app .a4-draft-review,
+#app .a4-storage-review {
+  margin-top: 20px;
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card, var(--solid));
+}
+
+#app .card .card {
+  padding: 18px 20px;
+}
+
+#app :is(h3, h4, h5) {
+  margin: 22px 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#app .m-says h3 {
+  margin: 4px 0 6px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+#app :is(h4, h5) {
+  font-size: 16px;
+}
+
+#app .card > :first-child {
+  margin-top: 0;
+}
+
+#app p + p {
+  margin-top: 8px;
+}
+
+#app :is(ul, ol):not([class]) {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+
+#app .muted,
+#app .a4-code,
+#app small {
+  color: var(--ink-2);
+}
+
+#app .a4-code {
+  font-size: 13px;
+}
+
+#app .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+#app :is(.status-bad, .status-warn, [role=alert]) {
+  color: var(--wait);
+}
+
+#app .status-good {
+  color: var(--mark-2);
+}
+
+/* ---- presses. One of them is green: the step that the page asks for, or the yes of a person ---- */
+
+#app :is(button:not([class]), button.secondary, button.danger, a.button, button.a4-primary:not(.btn)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 8px 20px;
+  border: 1px solid var(--btn-edge);
+  border-radius: 24px;
+  background: var(--btn);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+#app :is(button.secondary, button:not([class]), a.button):hover {
+  background: var(--hover);
+}
+
+/* As exact as the rule above, or that one would take the green away. */
+#app :is(button.a4-primary:not(.btn), a.a4-primary:not(.btn)) {
+  border-color: transparent;
+  background: var(--lume);
+  color: var(--on-lume);
+}
+
+#app button:disabled {
+  opacity: .55;
+}
+
+#app button.danger {
+  color: var(--stop);
+}
+
+#app .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+/* ---- fields ---- */
+
+#app label:not(.pill, .btn, .picture-card) {
+  display: block;
+  margin: 14px 0;
+  font-weight: 600;
+}
+
+#app :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-ctl);
+  background: var(--btn);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+#app :is(input[type=checkbox], input[type=radio]) {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--mark-2);
+}
+
+#app label:has(> :is(input[type=checkbox], input[type=radio])):not(.picture-card) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+}
+
+#app :is(fieldset) {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 0;
+  border: 0;
+}
+
+#app legend {
+  padding: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* ---- folds ---- */
+
+#app summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#app .m-q details {
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+#app .a4-more {
+  margin-top: 40px;
+}
+
+#app .a4-record[open] {
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+
+#app pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: var(--r-ctl);
+  background: var(--hover);
+  font-size: 14px;
+}
+
+#app table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+#app :is(th, td) {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line-2);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* ---- the box where a person says yes or no ---- */
+
+#app .m-q .a4-approvals {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#app .m-q :is(.a4-count, .a4-approvals > :is(h4, p)) {
+  display: none;
+}
+
+#app .m-votes button:first-child {
+  border-color: transparent;
+  background: var(--lume);
+  color: var(--on-lume);
+}
+
+/* ---- the route of the old pages, and people ---- */
+
+#app .route {
+  display: flex;
+  gap: 6px;
+  margin: 18px 0;
+  padding: 0;
+  list-style: none;
+}
+
+#app .route-step {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+#app .route-dot {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+}
+
+#app .route-step.is-done .route-dot {
+  border-color: var(--mark-2);
+  color: var(--mark-2);
+}
+
+#app .route-step.is-now {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+#app .route-step.is-now .route-dot {
+  border-width: 7px;
+  border-color: var(--mark-2);
+}
+
+#app .route-step.is-wait .route-dot {
+  border-color: var(--wait);
+  border-style: dashed;
+}
+
+#app .route-step.is-stop .route-dot {
+  border-color: var(--stop);
+}
+
+#app .route-link {
+  color: inherit;
+}
+
+#app .route-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+#app :is(.a4-people-route, .a4-persons) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#app .a4-person {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+  list-style: none;
+}
+
+#app .a4-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px dashed var(--wait);
+  border-radius: 50%;
+}
+
+#app .a4-person.is-done .a4-avatar {
+  border: 2px solid var(--mark-2);
+}
+
+#app .a4-person-words {
+  display: grid;
+}
+
+#app :is(.chip, .a4-state) {
+  display: inline-block;
+  padding: 1px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  font-size: 13px;
+}
+
+/* ---- the list, the start choices and the lanes ---- */
+
+#app .a4-project-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#app .a4-project-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px;
+  align-items: center;
+  padding: 18px 0;
+  border-top: 1px solid var(--line-2);
+}
+
+#app .a4-project-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+#app :is(.a4-lane-grid, .picture-grid, .try-stations, .try-options) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px;
+}
+
+#app :is(.picture-card, .try-station, .try-option) {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: start;
+  width: 100%;
+  min-height: 72px;
+  padding: 18px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-card);
+  background: var(--btn);
+  color: var(--ink);
+  text-align: left;
+}
+
+#app .picture-card input {
+  position: absolute;
+  opacity: 0;
+}
+
+#app .picture-card:has(:checked) {
+  box-shadow: inset 0 0 0 2px var(--mark-2);
+}
+
+#app .picture-card:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+#app .a4-not-now li,
+#app .a4-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+@media (max-width: 1000px) {
+  #app .a4-project-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #app .card {
+    padding: 20px;
+  }
+}
+
+#app .notice-chip {
+  display: inline-block;
+  max-width: 100%;
+}
+
+#app .notice-chip summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#claimStrip {
+  margin-top: 20px;
+}
+
+.claim-strip-empty {
+  display: none;
+}
+
+/* ---- find an agent or a task: a4Finder.js puts its button here, and its box in front of the page ---- */
+
+.m-find {
+  position: relative;
+  z-index: 2;
+  height: 0;
+}
+
+.m-find > button {
+  position: absolute;
+  top: -6px;
+  right: 0;
+}
+
+/* The title leaves room for the button. On a phone only its sign stands there; its aria-label says the name. */
+@media (max-width: 1000px) {
+  .m-title {
+    padding-inline-end: 170px;
+  }
+}
+
+@media (max-width: 540px) {
+  .m-title {
+    padding-inline-end: 60px;
+  }
+
+  .m-find > button {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .m-find > button > span {
+    display: none;
+  }
+}
+
+#a4Finder {
+  width: min(580px, 100vw / var(--z) - 28px);
+  max-height: calc(100dvh / var(--z) - 28px);
+  margin: auto;
+  padding: 28px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sheet);
+  overflow: auto;
+  background: var(--solid);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.a4-find-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.a4-find-head button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+#a4Finder :is(p, small) {
+  color: var(--ink-2);
+}
+
+#a4FindInput {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 6px 0 12px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-ctl);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+#a4FindOptions {
+  max-height: min(46vh, 460px);
+  margin: 4px -4px 10px;
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#a4FindOptions a {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 16px;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+#a4FindOptions a:is(:focus, :hover) {
+  background: var(--hover);
+}
+
+#a4FindOptions small {
+  display: block;
+}

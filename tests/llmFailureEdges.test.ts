@@ -151,3 +151,20 @@ describe("failure normalization", () => {
     expect(normalizeLlmFailure(empty).message).toBe("LLM adapter failed");
   });
 });
+
+import { programAwayWords, unknownAiWords } from "../src/llm/programAway.js";
+
+it.each([{ code: 400, message: "desk/unknown is not a valid model ID." }, { message: "Model Not Exist" }])("a provider names an unavailable model in a 400 response (%s)", error => {
+  expect(httpFailureCode(400, JSON.stringify({ error }))).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
+  expect(httpFailureCode(400, JSON.stringify({ error: { ...error, message: "Invalid option" } }))).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
+});
+
+it.each(["ollama", "openai-compatible"])("a plain 404 identifies the address or model for %s", provider => {
+  const guidance = { code: httpFailureCode(404, "Not found") };
+  expect(unknownAiWords({ asked: { provider, model: "desk" }, guidance })).toContain(provider === "ollama" ? "amc models address" : "does not have desk");
+});
+
+it.each([false, true])("the local program notice accounts for a request already begun (%s)", begun => {
+  const line = programAwayWords({ programAway: "ollama", origin: "http://127.0.0.1:50123/api", begun });
+  expect(line).toContain(begun ? "50123 now." : "50123, so nothing was sent.");
+});

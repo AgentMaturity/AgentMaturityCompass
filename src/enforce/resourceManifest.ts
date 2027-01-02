@@ -15,7 +15,9 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname, basename, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
+import { verifyGatePolicySignature } from "../ci/gatePolicyPublication.js";
 import { getAgentPaths, normalizeAgentId } from "../fleet/paths.js";
+import { verifyAgentConfigSignature } from "../fleet/registry.js";
 import {
   artifactSigPath,
   signArtifactFile,
@@ -29,6 +31,7 @@ import { agentTypedMultiAgentGraphPath, typedMultiAgentGraphDigest, typedMultiAg
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { pathWithin, workspaceRelative } from "./resourceProjection.js";
 
 export type EnforceResourceKind =
   | "prompt"
@@ -507,31 +510,7 @@ function enforceResourceLifecycleReceiptsDir(workspace: string, agentId: string)
   return join(enforceResourceDir(workspace, agentId), "lifecycle-receipts");
 }
 
-function workspaceRelative(workspace: string, path: string): string {
-  const rel = relative(resolve(workspace), resolve(path)).replaceAll("\\", "/");
-  return rel.length === 0 ? "." : rel;
-}
-
-export function projectEnforceResourcePublicValue(value: unknown, workspace: string): unknown {
-  const root = resolve(workspace);
-  const project = (current: unknown): unknown => {
-    if (typeof current === "string" && isAbsolute(current)) {
-      return pathWithin(root, current) ? workspaceRelative(root, current) : "[redacted-path]";
-    }
-    if (Array.isArray(current)) {
-      return current.map((entry) => project(entry));
-    }
-    if (current && typeof current === "object") {
-      const output: Record<string, unknown> = {};
-      for (const [key, nested] of Object.entries(current as Record<string, unknown>)) {
-        output[key] = key === "workspace" ? "." : project(nested);
-      }
-      return output;
-    }
-    return current;
-  };
-  return project(value);
-}
+export { projectEnforceResourcePublicValue } from "./resourceProjection.js";
 
 function resourceId(kind: EnforceResourceKind, relativePath: string): string {
   return `${kind}:${relativePath.replace(/[^A-Za-z0-9._/-]+/g, "-")}`;
@@ -557,11 +536,6 @@ function resolveWorkspaceResource(workspace: string, relativePath: string): stri
     integrityError("MANIFEST_PATH_INVALID");
   }
   return full;
-}
-
-function pathWithin(root: string, path: string): boolean {
-  const rel = relative(resolve(root), resolve(path));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 function canonicalExistingPath(path: string): string {
@@ -615,8 +589,6 @@ function selectEnforceResourceManifest(input: {
   const latest = latestEnforceResourceManifestPath(workspace, agentId);
   const snapshots = join(root, "snapshots");
   const candidate = resolve(workspace, input.manifestPath ?? latest);
-  if (!existsSync(candidate)) integrityError("MANIFEST_MISSING");
-
   if (!pathWithin(root, candidate)) {
     const defaultRoot = enforceResourceDir(workspace, "default");
     const agentsRoot = join(workspace, ".amc", "agents");
@@ -625,6 +597,7 @@ function selectEnforceResourceManifest(input: {
     }
     integrityError("MANIFEST_PATH_INVALID");
   }
+  if (!existsSync(candidate)) integrityError("MANIFEST_MISSING");
   if (lstatSync(candidate).isSymbolicLink()) integrityError("MANIFEST_PATH_INVALID");
   const rootPhysical = existsSync(root) ? realpathSync(root) : resolve(root);
   const workspacePhysical = canonicalExistingPath(workspace);
@@ -777,6 +750,8 @@ function writeEnforceResourceManifestUnlocked(input: {
   agentId?: string;
   manifest?: EnforceResourceManifest;
   requireSignature?: boolean;
+  /** A caller's final receipt belongs inside the same rollback boundary as the active manifest. */
+  finish?: (ref: EnforceResourceManifestRef) => void;
 }): WriteEnforceResourceManifestResult {
   const manifest = input.manifest ?? buildEnforceResourceManifest(input);
   const manifestPath = latestEnforceResourceManifestPath(input.workspace, manifest.agentId);
@@ -842,6 +817,7 @@ function writeEnforceResourceManifestUnlocked(input: {
       } else {
         rmSync(manifestSigPath, { force: true });
       }
+      input.finish?.(enforceResourceManifestRef({ manifest, manifestPath }));
     } catch (error) {
       try {
         if (hadBundle && existsSync(previousBundlePath)) {
@@ -871,7 +847,9 @@ function writeEnforceResourceManifestUnlocked(input: {
       snapshotSigPath: stagedSnapshotSignature ? snapshotSigPath : null,
     };
   } finally {
-    rmSync(transactionRoot, { recursive: true, force: true });
+    // Cleanup cannot undo the signed publication or replace its original failure.
+    try { rmSync(transactionRoot, { recursive: true, force: true }); }
+    catch { process.emitWarning("Manifest staging data remains in the workspace.", { code: "AMC_MANIFEST_TEMP_RETAINED" }); }
   }
 }
 
@@ -886,7 +864,21 @@ export function writeEnforceResourceManifest(input: { workspace: string; agentId
   });
 }
 
-export function enforceResourceManifestRef(result: WriteEnforceResourceManifestResult): EnforceResourceManifestRef {
+/** Serialize a route edit with manifest capture. The hook can only publish a signed manifest for this agent. */
+export function withSignedResourceEdit<T>(workspace: string, agentId: string,
+  edit: (publish: (finish: (ref: EnforceResourceManifestRef) => T) => T) => T): T {
+  const scope = { workspace: resolve(workspace), agentId: normalizeAgentId(agentId) };
+  return withEnforceResourceLifecycleLock({
+    ...scope,
+    operation: () => edit(finish => {
+      let result!: T;
+      writeEnforceResourceManifestUnlocked({ ...scope, requireSignature: true, finish: ref => { result = finish(ref); } });
+      return result;
+    })
+  });
+}
+
+export function enforceResourceManifestRef(result: Pick<WriteEnforceResourceManifestResult, "manifest" | "manifestPath">): EnforceResourceManifestRef {
   return {
     manifestId: result.manifest.manifestId,
     path: result.manifestPath,
@@ -1026,11 +1018,14 @@ export function validateEnforceResourceLifecycle(input: {
   const expected = selected.manifest;
   const verification = verifyEnforceResourceManifest({ workspace: input.workspace, agentId: expected.agentId, manifestPath });
   const current = buildEnforceResourceManifest({ workspace: input.workspace, agentId: expected.agentId });
-  const changedImmutableIds = new Set([
-    ...verification.diff.changed.map((entry) => entry.id),
-    ...verification.diff.removed.map((entry) => entry.id)
-  ]);
-  const immutableChanged = expected.resources.filter((resource) => !resource.mutable && changedImmutableIds.has(resource.id));
+  // A signed file and its signature are one pair: when one of the two changed, both must verify. A person reviews such a change like any other.
+  const paths = getAgentPaths(input.workspace, expected.agentId);
+  const invalid = new Set([
+    ...(verifyAgentConfigSignature(input.workspace, expected.agentId).valid ? [] : [paths.agentConfig, paths.agentConfigSig]),
+    ...(verifyGatePolicySignature({ workspace: input.workspace, policyPath: paths.gatePolicy }).valid ? [] : [paths.gatePolicy, paths.gatePolicySig])
+  ].map((path) => workspaceRelative(input.workspace, path)));
+  const { added, changed: altered, removed } = verification.diff;
+  const immutableChanged = [...added, ...altered, ...removed].filter(({ path }) => invalid.has(path));
   const missingOwner = current.resources.filter((resource) => !resource.owner);
   const unsafePaths = current.resources.filter((resource) => resource.path.startsWith("../") || resource.path.includes("/../") || resource.path.startsWith("/"));
   const snapshotFilesPath = enforceResourceSnapshotFilesPath(input.workspace, expected.agentId, expected.manifestId);
@@ -1075,8 +1070,8 @@ export function validateEnforceResourceLifecycle(input: {
       "immutable-resources-protected",
       immutableChanged.length === 0 ? "passed" : "failed",
       immutableChanged.length === 0
-        ? "Immutable signature resources were not changed or removed."
-        : `${immutableChanged.length} immutable resource(s) changed or were removed.`,
+        ? "Every signed file that changed has a valid signature."
+        : `${immutableChanged.length} file(s) changed and have no valid signature now.`,
       immutableChanged.map((resource) => resource.id)
     ),
     gate(
@@ -1182,9 +1177,7 @@ export function evaluateEnforceResourceLifecycle(input: {
     reasons,
     gates: proposal.validation.gates,
     diff: proposal.diff,
-    nextCommand: decision === "block"
-      ? "amc resource rollback --dry-run"
-      : "amc resource apply --yes"
+    nextCommand: `amc resource ${decision === "block" ? "rollback" : "apply --yes"}${proposal.agentId === "default" ? "" : ` --agent ${proposal.agentId}`}`
   };
 }
 

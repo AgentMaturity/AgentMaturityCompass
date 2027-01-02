@@ -64,6 +64,12 @@ h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.5rem}h3{font-size:0.95rem;m
 .digest{color:#666;font-size:.8rem;word-break:break-all}pre.content{white-space:pre-wrap;word-break:break-word;background:#f4f4f4;padding:.5rem;max-height:30rem;overflow:auto}
 .note,.unavailable{color:#a33;font-size:.85rem}`;
 
+/** Where the questions went. The page of the version before did not say it. */
+const HOSTS_LINE = `
+  var places = [];
+  doc.rows.forEach(function (row) { var r = row.event_type === "request/header" ? meta(row).physicalRoute : null; if (r && r.baseUrl && places.indexOf(r.baseUrl) < 0) places.push(r.baseUrl); });
+  if (places.length) el("p", null, "The questions went to " + places.join(", "), head);`;
+
 /**
  * The viewer (UX-05): a readable timeline first (who asked, what the agent did, what was asked of a person and who
  * answered, the results), then the signed rows with their hashes behind a "Show the record" control. Every node is
@@ -91,7 +97,7 @@ const VIEWER_SCRIPT = `(function () {
   var head = el("header", "head");
   el("h1", null, "What happened in this agent session", head);
   var sealed = doc.record && doc.record.ended_ts !== null && doc.record.ended_ts !== undefined;
-  el("p", null, "Session " + doc.sessionId + " · " + doc.rows.length + " recorded events · " + (sealed ? "sealed: the record was closed and signed at its end" : "not sealed: the session was left open (a chat closed with /exit can be continued), so later events would not be noticed"), head);
+  el("p", null, "Session " + doc.sessionId + " · " + doc.rows.length + " recorded events · " + (sealed ? "sealed: the record was closed and signed at its end" : "not sealed: the session was left open (a chat closed with /exit can be continued), so later events would not be noticed"), head);${HOSTS_LINE}
   el("p", "warn", "This page shows the signed record and does not check it. To check it, run: amc session verify-export <this file> --expect-monitor <fingerprint you were given>, or amc-verify verify <this file> with your trust list.", head);
   var list = el("ol", "timeline");
   var pending = {};
@@ -164,6 +170,11 @@ ${notice === null ? "" : `<p class="warn">Workspace note at export time (unsigne
 `;
 }
 
+/** Every page AMC has ever written for this document, today's first. A new look is added in front; none is taken out. */
+export function sessionExportRenderings(doc: SessionExportDocument): readonly string[] {
+  return [renderWith(doc, VIEWER_SCRIPT, STYLE), renderWith(doc, VIEWER_SCRIPT.replace(HOSTS_LINE, ""), STYLE), renderWith(doc, LEGACY_VIEWER_SCRIPT, LEGACY_STYLE)];
+}
+
 export function renderSessionExportHtml(doc: SessionExportDocument): string {
   return renderWith(doc, VIEWER_SCRIPT, STYLE);
 }
@@ -184,7 +195,7 @@ export function extractSessionExportJson(html: string): ExtractedSessionExport {
   let doc: unknown;
   try { doc = JSON.parse(html.slice(start + open.length, end)); } catch { return { doc: null, error: "the embedded session export is not valid JSON" }; }
   if (!doc || typeof doc !== "object" || typeof (doc as { sessionId?: unknown }).sessionId !== "string") return { doc: null, error: "the embedded JSON is not a session export document" };
-  if (renderSessionExportHtml(doc as SessionExportDocument) !== html && renderWith(doc as SessionExportDocument, LEGACY_VIEWER_SCRIPT, LEGACY_STYLE) !== html) {
+  if (!sessionExportRenderings(doc as SessionExportDocument).includes(html)) {
     return { doc: null, error: "the file is not the canonical rendering of its embedded document: it was edited or carries extra content" };
   }
   return { doc, error: null };

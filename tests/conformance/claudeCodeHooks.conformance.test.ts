@@ -24,6 +24,7 @@ import { openLedger, verifyEvidenceEventIntegrity } from "../../src/ledger/ledge
 import { verifyReceipt } from "../../src/receipts/receipt.js";
 import { inspectHookActionLifecycle } from "../../src/watch/hookActionLifecycle.js";
 import { controlledWorkspace, freePort, removeFixtureWorkspaces } from "../helpers/piHookFixtures.js";
+import { inspectClaude, scriptedPrompt, usesScriptedModel, type ClientRequest } from "../helpers/claudeAdmission.js";
 
 const enabled = process.env.AMC_CLAUDE_CODE_CONFORMANCE === "1";
 const agentId = "claude-conformance-agent";
@@ -74,8 +75,8 @@ function sse(block: { type: "tool_use"; id: string; name: string; input: unknown
 }
 
 /** The text of the tool result Claude Code sent back to the model for `id`. */
-function toolResult(requests: Array<Record<string, unknown>>, id: string): string {
-  for (const request of requests) {
+function toolResult(requests: ClientRequest[], id: string): string {
+  for (const { body: request } of requests) {
     for (const message of (request.messages ?? []) as Array<{ content?: unknown }>) {
       for (const block of Array.isArray(message.content) ? message.content as Array<Record<string, unknown>> : []) {
         if (block.type === "tool_result" && block.tool_use_id === id) return JSON.stringify(block.content);
@@ -97,7 +98,7 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
   let model: Server | undefined;
   let modelBase = "";
   let steps: Array<Step & { id: string }> = [];
-  let requests: Array<Record<string, unknown>> = [];
+  let requests: ClientRequest[] = [];
 
   beforeAll(async () => {
     binary = claudeBinary();
@@ -111,8 +112,8 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
       req.on("data", (chunk) => { body += String(chunk); });
       req.on("end", () => {
         const parsed = JSON.parse(body || "{}") as Record<string, unknown>;
-        requests.push(parsed);
-        if (!req.url?.startsWith("/v1/messages") || req.url.startsWith("/v1/messages/count_tokens")) {
+        requests.push({ url: req.url ?? "", body: parsed });
+        if (!usesScriptedModel(req.url ?? "")) {
           res.writeHead(200, { "content-type": "application/json" }).end('{"input_tokens":1}');
           return;
         }
@@ -151,25 +152,29 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
     for (const [key, value] of Object.entries(process.env)) if (value !== undefined && !/^(CLAUDE|ANTHROPIC)/.test(key)) env[key] = value;
     Object.assign(env, { HOME: scratch, ANTHROPIC_BASE_URL: modelBase, ANTHROPIC_API_KEY: "sk-ant-scripted-not-a-key", DISABLE_AUTOUPDATER: "1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" });
-    const args = ["-p", "Run the scripted step.", "--output-format", "json", "--model", "claude-sonnet-4-5", "--mcp-config", join(scratch, "mcp.json")];
+    const args = ["-p", scriptedPrompt, "--output-format", "json", "--model", "claude-sonnet-4-5", "--mcp-config", join(scratch, "mcp.json")];
     const sandboxed = process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
     const profile = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))';
     const child = sandboxed ? spawn("/usr/bin/sandbox-exec", ["-p", profile, binary, ...args], { cwd: workspace, env })
       : spawn(binary, args, { cwd: workspace, env });
+    // The entire input is in argv. Signal EOF so the noninteractive client never waits on this pipe.
+    child.stdin.end();
     let stdout = "";
     child.stdout.on("data", (chunk) => { stdout += String(chunk); });
     child.stderr.resume();
-    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, 120_000);
     const status = await new Promise<number | null>((done) => child.on("close", (code) => done(code)));
     clearTimeout(timer);
-    let sessionId: string | null = null;
-    try {
-      sessionId = (JSON.parse(stdout) as { session_id?: string }).session_id ?? null;
-    } catch {
-      sessionId = null;
-    }
-    return { status, sessionId, requests, result: (id: number) => toolResult(requests, `toolu_01Amc${tag}${id}`) };
+    const { sessionId, admission } = inspectClaude({ stdout, status, signal: child.signalCode, timedOut }, requests);
+    return { status, sessionId, admission, result: (id: number) => toolResult(requests, `toolu_01Amc${tag}${id}`) };
   }
+
+  // A quiet model endpoint alone is also consistent with a broken client or a timeout.
+  const blockedPrompt = { exit: 0, signal: null, timedOut: false, blocked: true, modelRequests: 0 };
 
   function decisions(): Array<Record<string, unknown>> {
     const ledger = openLedger(workspace);
@@ -244,9 +249,8 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
       deltas: { overallDrop: 1, integrityDrop: 0, correlationDrop: 0, maxLayerDrop: 1 }, actionClasses: ["WRITE_LOW"], reason: "P1-23 conformance" });
     try {
       const run = await runClaude([{ name: "Read", input: { file_path: join(realpathSync.native(workspace), "workspace", "public.txt") } }], "Frozen");
-      const mainRequests = run.requests.filter((request) => (request.tools as unknown[] | undefined)?.length).length;
-      cases.admissionFreeze = { exit: run.status, modelRequests: mainRequests };
-      expect(mainRequests).toBe(0);
+      cases.admissionFreeze = run.admission(`AMC admission denied: a freeze is active (${incident.incidentId})`);
+      expect(cases.admissionFreeze).toMatchObject(blockedPrompt);
     } finally {
       // Lifting needs a person: drop the agent markers of the harness running this test for the lift only.
       const saved = AGENT_ENV_MARKERS.map((name) => [name, process.env[name]] as const);
@@ -299,7 +303,10 @@ describe.runIf(enabled)(`Claude Code ${version} hook conformance (P1-23) (opt-in
     await bridge?.close();
     bridge = null;
     const run = await runClaude([{ name: "Read", input: { file_path: join(realpathSync.native(workspace), "workspace", "public.txt") } }], "Down");
-    cases.bridgeStopped = { exit: run.status, ranTool: run.result(0).includes("public fixture"), modelRequests: run.requests.length, reason: run.result(0).slice(0, 200) };
+    const reason = "AMC admission unavailable; prompt blocked.";
+    const result = run.admission(reason);
+    cases.bridgeStopped = { ...result, ranTool: run.result(0).includes("public fixture"), reason: result.blocked ? reason : "" };
+    expect(cases.bridgeStopped).toMatchObject(blockedPrompt);
     expect(run.result(0)).not.toContain("public fixture");
   });
 });

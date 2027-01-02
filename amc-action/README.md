@@ -6,6 +6,8 @@ Run AMC eval suites with a signed evidence gate, or score a workspace's maturity
 
 The composite Action in `amc-action/` is the entry point for suites and maturity scoring. The root Action keeps the original grade threshold and fix plan inputs for existing callers.
 
+With a CLI that supplies assessment details, the score heading includes the number of questions left out and the method version. Mark at most 20% of questions as not applicable and keep at least one question in each layer. If either condition fails, AMC counts all questions for review and reports an incomplete grade. The target gate fails even at zero, and the action issues no score badge. Use `amc explain <questionId> --applicable` to restore a question. Self-assessment points describe the answers given and do not verify agent behavior.
+
 ## Run suites on pull requests
 
 Put a suite in your checkout, for example `evals/smoke.yaml`. Use an AMC Action commit you reviewed that includes suite support. `local` builds that exact checkout with its frozen pnpm lockfile.
@@ -41,7 +43,7 @@ Use `pull_request` for forks, a fresh workspace, and the default stand-in model 
 | `fail-on` | `required-criterion` | Fail if any configured grader or attempt fails or errors. Use `regression` to apply AMC's signed baseline comparison, or `verification` to gate on evidence alone. Every mode fails on a verification error. |
 | `baseline` | Empty | Signed baseline paths in suite order. Required for `regression`. |
 | `attempts` | Four for regression, one otherwise | Attempts per case, from 1 to 10. |
-| `amc-version` | `local` | Builds the reviewed source pin from its lockfile. A release pin must include the suite and verification commands. |
+| `amc-version` | `local` | Builds the reviewed source pin from its lockfile. A release pin must include the suite and verification commands; 1.1.1 does not. |
 | `node-version` | `22` | Node.js runtime used by the suite runner. |
 | `provider` | `stub` | Provider ID. A live provider requires `model`, explicit secret opt-in, and a key from the caller. |
 | `model` | Empty | Model name for a live provider. |
@@ -51,6 +53,8 @@ Use `pull_request` for forks, a fresh workspace, and the default stand-in model 
 | `upload-artifacts` | `true` | Upload verified results for download from the workflow run. |
 
 For regression, prepare a baseline in the same signed workspace with `amc eval suite baseline`. Keep the baseline's source run in that workspace's ledger. Supply the workspace pin, opted-in vault passphrase, and `trust-existing-workspace: 'true'` after review. AMC checks both files against the ledger. A regression or an inconclusive comparison fails the job. See the [suite guide](../docs/EVAL_SUITES.md) for the sample counts and comparison rules.
+
+Before asking the model to do any work, the Action records the suite file and the names and contents of the starting files for each task and its graders. It passes this fingerprint to AMC. The run stops if those inputs have changed. The Action checks the same fingerprint in the signed run record before publishing results. Use a CLI with `eval suite run --expect-inputs` support.
 
 The summary lists every case and attempt, grader verdicts, evidence status, and recorded harness digests when available. The artifact includes the byte-exact results JSON, the signed ledger row binding its digest, and one sealed session JSON per verified attempt. The job withholds the artifact when evidence fails verification or a supplied secret appears in the artifact bytes. A criterion or baseline gate can fail and still publish verified evidence. A fresh job's monitor fingerprint anchors the run inside that job. For independent review of an existing workspace, use the monitor fingerprint recorded before the job.
 
@@ -90,12 +94,12 @@ Set `comment: 'false'` and keep only `contents: read` when the job does not post
 | Input | Default | Description |
 |-------|---------|-------------|
 | `agent-id` | `default` | Agent identifier to evaluate |
-| `target-level` | `0` | Minimum AMC level (0–5). Build fails if below. |
+| `target-level` | `0` | Minimum AMC level (0–5). Survey answers can reach L1 at most. An `answers-file` with a target of L2 or higher always fails. Use recorded evidence for those targets. |
 | `fail-on-drop` | `false` | Fail if score drops vs base branch |
 | `comment` | `true` | Post/update PR comment with results |
 | `upload-artifacts` | `true` | Upload result JSON + badge as artifacts |
 | `node-version` | `20` | Node.js version |
-| `amc-version` | `1.2.0` | Verified GitHub Release version; `local` builds the action checkout. npm is not a live channel. |
+| `amc-version` | `1.1.1` | Verified GitHub Release version; `local` builds the action checkout. npm is not a live channel. |
 | `working-directory` | `.` | Directory to run AMC in |
 | `answers-file` | (none) | JSON answers file: scores self-reported survey answers (`amc quickscore --rapid --answers`) instead of ledger evidence |
 
@@ -127,7 +131,7 @@ A fresh workspace has no evidence yet. The action reports that as a result, not 
 summary and the PR comment say "AMC: no evidence yet", the badge reads "no evidence yet", `score` and `level` are empty,
 and the gate fails when `target-level` is above 0, naming that reason. With `fail-on-drop`, the base branch is still
 scored: a measured base with no evidence on this branch fails the gate as "evidence removed", and the comparison is skipped
-only when neither branch has evidence. Capture evidence first (`amc wrap <runtime> -- <your-agent-command>`), or score self-reported survey answers with `answers-file`.
+only when neither branch has evidence. Capture evidence first (`amc adapters run --agent default --adapter generic-cli -- <your-agent-command>`), or score self-reported survey answers with `answers-file`.
 
 ## Advanced: Use Outputs in Downstream Steps
 

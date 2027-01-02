@@ -1,9 +1,12 @@
+/** Reserved destination for the built-in, entirely in-process A4 rehearsal. */
+export const OFFLINE_REHEARSAL = "a4-offline-check";
 export const EGRESS_CHANNELS = ["provider", "mcp-http", "bridge", "network-tool", "callback", "storage"] as const;
 export type EgressChannel = typeof EGRESS_CHANNELS[number];
 
 export interface DestinationRecordV1 {
   readonly destinationId: string;
-  readonly match: { readonly hosts: readonly string[]; readonly pathPrefixes?: readonly string[] };
+  /** Without `pathPrefixes` every path of these hosts counts, without `port` every port. */
+  readonly match: { readonly hosts: readonly string[]; readonly pathPrefixes?: readonly string[]; readonly port?: number };
   readonly channels: readonly EgressChannel[];
   readonly region: { readonly jurisdiction: string; readonly code: string } | null;
   /** An operator declaration, never proof of a lawful transfer or independent legal approval. */
@@ -50,6 +53,8 @@ export interface CheckEgressInput {
   readonly agentId?: string;
   /** P2-26: the model provider a "provider" call goes to, so a provider-scoped kill switch can match it. */
   readonly providerId?: string;
+  /** Without a `providerId`: the company that is asked, only for the other address an owner may have named (src/llm/workspaceAis.ts). */
+  readonly company?: string;
 }
 
 export const DELETION_TARGET_KINDS = ["evidence-payloads", "blobs", "spills", "guard-events", "logs", "caches", "token-vault"] as const;
@@ -78,7 +83,7 @@ export interface LegalHoldV1 {
 export type HoldVerdict =
   | { readonly verdict: "clear"; readonly registryDigest: string; readonly holdsChecked: number; readonly warning?: "head_missing_unregulated" }
   | { readonly verdict: "held"; readonly holdIds: readonly string[] }
-  | { readonly verdict: "unknown"; readonly reason: "registry_unreadable" | "record_corrupt" | "signature_invalid" | "head_missing" | "tenant_unmapped"
+  | { readonly verdict: "unknown"; readonly reason: "registry_unreadable" | "store_busy" | "record_corrupt" | "signature_invalid" | "head_missing" | "tenant_unmapped"
       | "control_checkpoint_root_in_workspace" };
 export interface DeletionRequest {
   readonly workspace: string;

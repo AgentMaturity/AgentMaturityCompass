@@ -1,5 +1,7 @@
 /** Blob-only local publication. Provider Sign never occurs in this module or its short final lock. */
 import { sign } from "node:crypto";
+import { checkLedgerReferences } from "./blobIndexContinuity.js";
+import type { PostgresReferences } from "./alternateReferences.js";
 import { resolve } from "node:path";
 import { canonicalize } from "../../utils/json.js";
 import { readContainedOrNull } from "../../utils/containedFs.js";
@@ -23,15 +25,17 @@ export function requirePreparedBlobMetadata(workspace: string) {
     .some(pem => verifyWithKey(Buffer.from(signature.digestSha256, "hex"), pem, Buffer.from(signature.signature, "base64")))) throw new Error("blob-key metadata is not authenticated for config-signature");
   return { metadata, body, sidecar };
 }
-function currentAuthority(workspace: string, state: BlobAuthorityState): void {
+function currentAuthority(workspace: string, state: BlobAuthorityState): number {
   if (process.env.AMC_NO_SIGN === "1") throw new Error("provider-bound blobs are unavailable in no-sign mode");
-  const binding = state.binding.binding, body = state.current.signed.authority, now = Date.now();
+  const binding = state.binding.binding, body = state.current.signed.authority;
   checkedDescription({ ref: { provider: binding.provider, id: binding.id, ...(binding.version === undefined ? {} : { version: binding.version }) },
     algorithm: binding.algorithm, publicKeyPem: state.binding.publicKeyPem, keyId: binding.keyId, protection: binding.protection,
     protectionBasis: binding.protectionBasis, exportable: false }, keyPolicy(loadKeysConfig(workspace)));
   assertSigningKeyUsable(workspace, "artifact-seal", state.binding.publicKeyPem, binding.provider);
   assertKeyUsableNow(workspace, "artifact-seal", body.childKeyId, binding.provider);
+  const now = Date.now();
   if (now < Date.parse(body.notBefore) || now >= Date.parse(body.notAfter)) throw new Error("blob-index authority expired or not yet valid; prepare a current child before writing");
+  return now;
 }
 export interface PreparedBlobAppend {
   workspace: string; state: BlobAuthorityState; keyset: string; config: string;
@@ -45,18 +49,22 @@ export function prepareBlobAppend(workspace: string): PreparedBlobAppend | null 
   return { workspace: root, state, metadata, keyset, config: canonicalize(loadKeysConfig(root)) };
 }
 /** Called only under the shared blob-index lock, before payload/index/sidecar writes. No initialization or remote I/O. */
-export function finishBlobAppend(plan: PreparedBlobAppend, row: Omit<BlobIndexRow, "v" | "prev" | "hash">, encryptionKey: Buffer) {
+export function finishBlobAppend(plan: PreparedBlobAppend, row: Omit<BlobIndexRow, "v" | "prev" | "hash">, encryptionKey: Buffer, postgres: PostgresReferences) {
   const current = readBlobAuthorityState(plan.workspace);
   if (current === null || current.current.sha256 !== plan.state.current.sha256 || canonicalize(current.binding.binding) !== canonicalize(plan.state.binding.binding)
     || canonicalize(assertKeysetComplete(plan.workspace)) !== plan.keyset || canonicalize(loadKeysConfig(plan.workspace)) !== plan.config) throw new Error("blob-index authority changed while write was prepared; retry");
   currentAuthority(plan.workspace, current);
   // Local signing occurs under the common lock: chain to the actual current valid head, including another legitimate append.
   const snapshot = snapshotBlobIndex(plan.workspace); verifyBlobAuthorityIndex(plan.workspace, current, snapshot);
+  checkLedgerReferences(plan.workspace, new Map(snapshot.rows.map(entry => [entry.blobId, entry])), postgres);
   const metadata = requirePreparedBlobMetadata(plan.workspace);
   if (!metadata.body.equals(plan.metadata.body) || !metadata.sidecar.equals(plan.metadata.sidecar)) throw new Error("blob-key metadata changed while write was prepared; retry");
   const child = getBlobIndexChildKey(plan.workspace); // rechecks the live vault/session and committed ciphertext, including cached keys
   if (!readBlobKeyMaterial(plan.workspace, row.keyVersion).equals(encryptionKey)) throw new Error("blob encryption key changed while write was prepared; retry");
-  const unsigned = { v: 2 as const, ...row, prev: blobPrefix(snapshot).head, authoritySha256: current.current.sha256 };
+  const prev = blobPrefix(snapshot).head;
+  postgres?.assertCurrent();
+  const ts = currentAuthority(plan.workspace, current);
+  const unsigned = { v: 2 as const, ...row, ts, prev, authoritySha256: current.current.sha256 };
   const full = blobIndexRowSchema.parse({ ...unsigned, hash: blobRowHash({ ...unsigned, hash: "0".repeat(64) }) });
   const signature = blobIndexSignatureSchema.parse({ v: 2, ts: full.ts, lastHash: full.hash,
     signature: sign(null, Buffer.from(full.hash, "hex"), child).toString("base64"), signer: "auditor", authoritySha256: current.current.sha256 });

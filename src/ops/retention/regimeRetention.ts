@@ -143,6 +143,18 @@ export function regimeFloor(workspace: string | undefined, cls: RetentionClass):
   return effectiveRetention(workspaceRules(workspace)).minimums[cls] ?? null;
 }
 
+/**
+ * What a law or the organisation asks for one number of the ops policy, in words for the owner who sets it: the largest
+ * minimum of all record classes that this number deletes. Null when nobody asks. Refuses when the plan cannot be read.
+ */
+export function retentionFloorOf(workspace: string, key: keyof OpsPolicy["opsPolicy"]["retention"]): { days: number; why: string[] } | null {
+  const rules = workspaceRules(workspace).filter((rule) => KNOBS[rule.appliesTo].some((knob) => knob.section === "retention" && knob.key === key));
+  const days = Math.max(0, ...rules.map((rule) => rule.minimumDays));
+  const why = rules.filter((rule) => rule.minimumDays === days).map((rule) =>
+    rule.regimeId.startsWith(MANAGED_RETENTION_PREFIX) ? "Your organisation set this" : rule.basis.split(/ \(|;/)[0]!);
+  return days === 0 ? null : { days, why: [...new Set(why)] };
+}
+
 export function assertRetentionMeetsRegimes(workspace: string, policy: OpsPolicy): void {
   const violations = retentionFloorViolations(policy, workspaceRules(workspace));
   if (violations.length > 0) throw new RegimeRetentionRefused(violations);

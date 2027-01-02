@@ -14,8 +14,8 @@ Levels are cumulative: each level includes every level below it. The table is ge
 | --- | --- | --- | --- |
 | L0 | Not evidenced | nothing | 0 to 0.99 |
 | L1 | Self-declared | rows tagged to the question, or bound to it by its evidence map, that a registered emitter admits by provenance; self-reported input never yields more than L1 | 1 to 1.99 |
-| L2 | Configuration evidence | observed rows from every emitter the question's evidence map lists for L2; the map, never the row's own tag, binds them | 2 to 2.99 |
-| L3 | Runtime evidence | observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map; keyword matches never count | 3 to 3.99 |
+| L2 | Configuration evidence | observed rows from every emitter the question's evidence map lists for L2, recorded for the scored agent outside the workspace system session, with a verified ledger writer signature. The map, never the row's own tag, binds them | 2 to 2.99 |
+| L3 | Runtime evidence | observed runtime or executed test rows from every emitter the question's evidence map lists for L3, bound by the map and recorded for the scored agent outside the workspace system session, with a verified ledger writer signature. Keyword matches never count | 3 to 3.99 |
 | L4 | Continuity, anchoring and sampling | on supported questions, an anchored ledger range and signed sampling receipt from a pinned reviewer | 4 to 4.74 |
 | L5 | Independently attested | on supported questions, a current scoped attestation verified under pinned independent issuer trust | 4.75 to 5 |
 <!-- /amc:spec:levels -->

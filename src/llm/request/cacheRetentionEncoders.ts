@@ -7,6 +7,7 @@ import { OPENAI_CHAT_ENCODER_ID } from "./openaiChatEncoder.js";
 import { openaiChatEncoderV4 } from "./openaiChatEncoderV4.js";
 import { openaiChatEncoderV6 } from "./openaiChatEncoderV6.js";
 import { OPENAI_RESPONSES_ENCODER_ID } from "./openaiResponsesEncoder.js";
+import { openaiResponsesEncoderV5 } from "./openaiResponsesEncoderV5.js";
 import { openaiResponsesEncoderV3 } from "./openaiResponsesEncoderV3.js";
 import type { RequestEncoder } from "./requestEncoder.js";
 import { RequestEncodingError, type EncodableRequest } from "./requestSpec.js";
@@ -22,11 +23,16 @@ export function isCacheRetention(value: unknown): value is CacheRetention {
   return value === "short" || value === "long";
 }
 
+/** The models that OpenAI's page names for "24h" (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-12-25). From GPT 5.6 on it is another field. */
+const OPENAI_24H = /^gpt-(?:4\.1|5(?:-codex)?|5\.1(?:-codex(?:-max|-mini)?|-chat-latest)?|5\.2|5\.4|5\.5(?:-pro)?)(?:-\d{4}-\d\d-\d\d)?$/;
+/** Can AMC ask this model to keep the beginning of a chat for longer than usual? */
+export const canKeepLonger = (provider: string, model: string): boolean => provider === "anthropic" || (provider === "openai" || provider === "openai-responses") && OPENAI_24H.test(model);
+
 type Body = Record<string, unknown>;
 
 /** The retention version for each active encoder that has one; any other encoder cannot carry the option. */
 const RETENTION_VERSIONS: ReadonlyMap<string, number> = new Map([
-  [`${ANTHROPIC_MESSAGES_ENCODER_ID}@4`, 5], [`${ANTHROPIC_MESSAGES_ENCODER_ID}@6`, 7], [`${OPENAI_CHAT_ENCODER_ID}@4`, 5], [`${OPENAI_CHAT_ENCODER_ID}@6`, 7], [`${OPENAI_RESPONSES_ENCODER_ID}@3`, 4]
+  [`${ANTHROPIC_MESSAGES_ENCODER_ID}@4`, 5], [`${ANTHROPIC_MESSAGES_ENCODER_ID}@6`, 7], [`${OPENAI_CHAT_ENCODER_ID}@4`, 5], [`${OPENAI_CHAT_ENCODER_ID}@6`, 7], [`${OPENAI_RESPONSES_ENCODER_ID}@3`, 4], [`${OPENAI_RESPONSES_ENCODER_ID}@5`, 6]
 ]);
 
 /**
@@ -87,4 +93,5 @@ export const anthropicMessagesEncoderV5 = retentionEncoder(anthropicMessagesEnco
 export const anthropicMessagesEncoderV7 = retentionEncoder(anthropicMessagesEncoderV6, 7, ["cache_control"], anthropicTtl);
 export const openaiChatEncoderV5 = retentionEncoder(openaiChatEncoderV4, 5, OPENAI_WIRE_KEYS, openaiRetention);
 export const openaiChatEncoderV7 = retentionEncoder(openaiChatEncoderV6, 7, OPENAI_WIRE_KEYS, openaiRetention);
+export const openaiResponsesEncoderV6: RequestEncoder = retentionEncoder(openaiResponsesEncoderV5, 6, OPENAI_WIRE_KEYS, openaiRetention);
 export const openaiResponsesEncoderV4 = retentionEncoder(openaiResponsesEncoderV3, 4, OPENAI_WIRE_KEYS, openaiRetention);

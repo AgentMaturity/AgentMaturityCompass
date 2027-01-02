@@ -57,7 +57,7 @@ export const QUESTIONS: A4Question[] = [
 ];
 
 /** The values a choice question takes. */
-const CHOICES: Readonly<Record<string, readonly string[]>> = { target: ["compose", "helm"], updateApproval: ["required", "not_required"] };
+export const CHOICES: Readonly<Record<string, readonly string[]>> = { target: ["compose", "helm"], updateApproval: ["required", "not_required"] };
 
 export const ACTIVATE_SPEC_SCHEMA = "amc.a4-activate-spec/v1";
 export const ACTIVATE_CLAIM_BOUNDARY = "Deployment is recorded from the operator's receipt; AMC did not execute it. Recorded: what the operator stated. Checked: what AMC's own probe found.";
@@ -421,13 +421,19 @@ function amcCheckItem(state: A4ReadinessState, releaseId: string | null): A4Read
 
 /** Backups cover a4-releases/ and a4-projects/ only when the signed ops policy's includePaths list them (Understand reads it). */
 function backupItem(facts: Record<string, unknown> | null): A4ReadinessItem {
-  const backup = (facts?.backup ?? null) as { missing?: unknown; reason?: unknown } | null;
+  const backup = (facts?.backup ?? null) as { missing?: unknown; reason?: unknown; checkedExclusions?: unknown; includePaths?: unknown } | null;
   if (backup === null) return waiting("backup.include_paths", ["PRODUCED_AT_UNDERSTAND"], { mandatory: false, section: "governance" });
   const missing = Array.isArray(backup.missing) ? backup.missing.map(String) : [];
+  if (!missing.length && (backup.checkedExclusions !== true || !Array.isArray(backup.missing) ||
+      !Array.isArray(backup.includePaths) || backup.includePaths.length === 0 || backup.reason !== null)) {
+    return waiting("backup.include_paths", ["BACKUP_SELECTION_UNCHECKED"], { mandatory: false, section: "governance",
+      nextAction: { label: "Repeat Understand so AMC can check the signed backup settings and exclusions." } });
+  }
   return missing.length === 0 ? item("backup.include_paths", "READY", { mandatory: false, section: "governance" })
     : waiting("backup.include_paths", [...(typeof backup.reason === "string" ? [backup.reason] : []), ...missing.map((path) => `BACKUP_PATH_MISSING:${path}`)],
-      { mandatory: false, section: "governance", nextAction: { label: "Add a4-releases/ and a4-projects/ to the ops policy's backups.includePaths and re-sign it: "
-        + "a restore without a4-projects/ orphans every blob ref. Do it before proposing, since the release binds the signed ops policy." } });
+      { mandatory: false, section: "governance", nextAction: { label: "Ask the owner to check the signed backup settings before release. "
+        + "Include .amc, a4-projects and a4-releases. Check exclusions for the vault, keys, project files and releases. "
+        + "Sign any changes, repeat Understand and test a restore into a separate folder." } });
 }
 
 /** The lifecycle bridge to production as it stands (src/a4/a4Lifecycle.ts): the controls not evaluated keep the agent at staging. */
@@ -528,7 +534,7 @@ const REQUEST_CLOSED = new Set(["DENIED", "EXPIRED", "CANCELLED"]);
  * unread): WAITING while its approvers decide it or once it is closed undecided, so the page names who acts next.
  */
 function effectRequestItem(id: string, opened: A4ChainLink | undefined, done: boolean, label: string,
-  engine: Readonly<Record<string, string>> | null | undefined, what: string): A4ReadinessItem {
+  engine: Readonly<Record<string, string>> | null | undefined, what: string, issue?: A4ReadinessQuery["live"]["deploymentAssuranceIssue"]): A4ReadinessItem {
   const fields = { section: "governance", mandatory: false } as const;
   if (done) return item(id, "READY", { ...fields, reasonCodes: ["EFFECT_RECORDED"] });
   if (opened === undefined || typeof opened.body.requestDigestSha256 !== "string") return waiting(id, ["EFFECT_GATE_NOT_OPEN"], { ...fields, kind: "review_pending", nextAction: { label } });
@@ -538,6 +544,15 @@ function effectRequestItem(id: string, opened: A4ChainLink | undefined, done: bo
   if (status === "PENDING") return waiting(id, codes, { ...fields, kind: "review_pending", nextAction: { label: `The project's approvers decide ${what}` } });
   if (status !== undefined && REQUEST_CLOSED.has(status)) {
     return waiting(id, codes, { ...fields, kind: "review_pending", nextAction: { label: `${what[0]!.toUpperCase()}${what.slice(1)} was not approved (${status}): an owner opens a new one` } });
+  }
+  if (status !== "QUORUM_MET") return waiting(id, codes, { ...fields, kind: "review_pending",
+    nextAction: { label: "Check the current approval request before continuing." } });
+  if (issue) {
+    const failed = issue === "ASSURANCE_THRESHOLD_FAILED";
+    const label = issue === "ASSURANCE_POLICY_UNAVAILABLE" ? "Ask an owner to verify the deployment policy and its signature."
+      : failed ? "Review the failed safety checks. Fix the cause and run them again." : "Run the required safety checks and a signed diagnostic for this agent.";
+    return item(id, failed ? "BLOCKED" : "NOT_EVALUATED", { ...fields, kind: failed ? "evidence_contradictory" : "not_evaluated",
+      reasonCodes: [...codes, "ASSURANCE_REQUIRED", issue], nextAction: { label } });
   }
   return item(id, "READY", { ...fields, reasonCodes: codes });
 }
@@ -602,10 +617,10 @@ export function activateItems(state: A4ReadinessState, query: A4ReadinessQuery):
     effectRequestItem("release_effect", direction === null ? undefined
       : newestOpened(state, (link) => link.body.effect === RELEASE_EFFECT_ID && link.body.gateId === direction.gate_id), release !== null,
     `Once the release approval has its quorum, an owner opens ${RELEASE_EFFECT_ID}: a second, separately decided DEPLOY request`, query.live.engineRequests,
-    "the release request on the Release card"),
+    "the release request on the Release card", query.live.deploymentAssuranceIssue),
     effectRequestItem("rollback_effect", newestOpened(state, (link) => link.body.effect === ROLLBACK_EFFECT_ID
       && (link.body.intent as { releaseId?: unknown } | undefined)?.releaseId === releaseId),
     cycleLinks(state.chain, "ROLLBACK").some((link) => link.body.releaseId === releaseId), "An owner previews the rollback, which opens its DEPLOY request",
-    query.live.engineRequests, "the rollback request")
+    query.live.engineRequests, "the rollback request", query.live.deploymentAssuranceIssue)
   ];
 }

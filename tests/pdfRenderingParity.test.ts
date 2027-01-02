@@ -183,12 +183,30 @@ describe("actual public evidence and passport rendering", () => {
     const lines = [
       "AMC Passport Share Certificate", `Generated: ${new Date().toISOString()}`, "Agent: default",
       `Passport ID: ${passport.passportId}`, `Status: ${passportStatusWords(passport.status.label)}`, `Evidence mix: ${passportEvidenceMixWords(passport)}`,
-      "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.", `Maturity Overall: ${passport.maturity.overall ?? "UNKNOWN"}`,
-      `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "UNKNOWN"}`, `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "UNKNOWN"}`,
-      `Culture: ${passport.maturity.byFiveLayers.culture ?? "UNKNOWN"}`, `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "UNKNOWN"}`,
-      `Skills: ${passport.maturity.byFiveLayers.skills ?? "UNKNOWN"}`, `Public URL: ${shared.publicUrl}`, `Verify URL: ${shared.verificationUrl}`, `QR URL: ${shared.qrCodeUrl}`,
+      "Self-issued: the workspace signed this about its own agent. The signature shows who wrote it and that it is unchanged, not that it is true.", `Maturity Overall: ${passport.maturity.overall ?? "No level yet"}`,
+      `Strategic Ops: ${passport.maturity.byFiveLayers.strategicOps ?? "No level yet"}`, `Leadership: ${passport.maturity.byFiveLayers.leadership ?? "No level yet"}`,
+      `Culture: ${passport.maturity.byFiveLayers.culture ?? "No level yet"}`, `Resilience: ${passport.maturity.byFiveLayers.resilience ?? "No level yet"}`,
+      `Skills: ${passport.maturity.byFiveLayers.skills ?? "No level yet"}`, `Public URL: ${shared.publicUrl}`, `Verify URL: ${shared.verificationUrl}`, `QR URL: ${shared.qrCodeUrl}`,
     ];
     const expected = originals.find(row => row.originalPath === "src/passport/passportCli.ts")!.functions.renderPdfFromLines(lines);
     const actual = readFileSync(shared.file!); expect(actual.equals(expected)).toBe(true); byteStructure(actual);
   });
+});
+
+test("a passport without measured work leaves the level open in the signed file, badges and PDF", () => {
+  const ws = workspace();
+  passportInitCli(ws);
+  const { outFile } = passportCreateCli({ workspace: ws, scope: "agent", id: "default", outFile: join(ws, "first.amcpass") });
+  const file = { file: outFile };
+  expect(passportVerifyCli({ workspace: ws, ...file, trust: workspaceKeyTrust(ws) }).ok).toBe(true);
+  expect(passportShowCli({ ...file, format: "json" })).toMatchObject({ passport: { maturity: {
+    overall: null, byFiveLayers: { strategicOps: null, leadership: null, culture: null, resilience: null, skills: null }
+  } } });
+  expect(passportShowCli({ ...file, format: "badge" })).toContain("maturity=no level yet");
+  expect(passportBadgeCli({ workspace: ws, agentId: "default" }).badge).toContain("maturity=no level yet");
+  const pdf = passportShareCli({ workspace: ws, agentId: "default", format: "pdf", outFile: join(ws, "first.pdf") });
+  const content = readFileSync(pdf.file!, "utf8");
+  for (const field of ["Maturity Overall", "Strategic Ops", "Leadership", "Culture", "Resilience", "Skills"]) {
+    expect(content).toContain(`(${field}: No level yet) Tj`);
+  }
 });

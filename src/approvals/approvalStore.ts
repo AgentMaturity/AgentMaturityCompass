@@ -7,6 +7,7 @@ import type { ActionClass, ExecutionMode } from "../types.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { childPath } from "../utils/pathSafety.js";
 import {
   approvalConsumedSchema,
   approvalSchema,
@@ -59,7 +60,7 @@ function approvalsDir(workspace: string, agentId?: string): string {
 }
 
 function approvalPath(workspace: string, agentId: string, approvalId: string): string {
-  return join(approvalsDir(workspace, agentId), `${approvalId}.json`);
+  return childPath(approvalsDir(workspace, agentId), "the approvals folder", `${approvalId}.json`);
 }
 
 function approvalSigPath(file: string): string {
@@ -67,7 +68,7 @@ function approvalSigPath(file: string): string {
 }
 
 function approvalConsumedPath(workspace: string, agentId: string, approvalId: string): string {
-  return join(approvalsDir(workspace, agentId), `${approvalId}.consumed.json`);
+  return childPath(approvalsDir(workspace, agentId), "the approvals folder", `${approvalId}.consumed.json`);
 }
 
 function signFile(workspace: string, file: string): string {
@@ -111,6 +112,12 @@ function verifyFileSignature(workspace: string, file: string): { valid: boolean;
       signatureExists: true
     };
   }
+}
+
+/** The record, if it names the agent and the approval it was read for. */
+function bound<T extends { agentId: string; approvalId: string }>(record: T, agentId: string, approvalId: string): T {
+  if (record.agentId !== agentId || record.approvalId !== approvalId) throw new Error("invalid approval binding");
+  return record;
 }
 
 export function approvalDigest(approval: ApprovalArtifact): string {
@@ -198,7 +205,7 @@ export function loadApproval(params: {
   const agentId = resolveAgentId(params.workspace, params.agentId);
   const filePath = approvalPath(params.workspace, agentId, params.approvalId);
   if (!pathExists(filePath)) {
-    throw new Error(`Approval not found: ${filePath}`);
+    throw new Error(`Approval not found: ${params.approvalId}`);
   }
   if (params.requireValidSignature !== false) {
     const verification = verifyFileSignature(params.workspace, filePath);
@@ -206,7 +213,7 @@ export function loadApproval(params: {
       throw new Error(`Invalid approval signature: ${verification.reason ?? "unknown reason"}`);
     }
   }
-  return approvalSchema.parse(JSON.parse(readUtf8(filePath)) as unknown);
+  return bound(approvalSchema.parse(JSON.parse(readUtf8(filePath)) as unknown), agentId, params.approvalId);
 }
 
 export function listApprovals(params: {
@@ -326,7 +333,7 @@ export function loadApprovalConsumed(params: {
   if (!verification.valid) {
     throw new Error(`Invalid approval consumed signature: ${verification.reason ?? "unknown reason"}`);
   }
-  return approvalConsumedSchema.parse(JSON.parse(readUtf8(file)) as unknown);
+  return bound(approvalConsumedSchema.parse(JSON.parse(readUtf8(file)) as unknown), agentId, params.approvalId);
 }
 
 export function approvalStatus(params: {

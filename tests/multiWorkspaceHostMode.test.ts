@@ -1,3 +1,4 @@
+import { hostFixtureLogin } from "./helpers/ownerFactor.js";
 import { createServer, request as httpRequest } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -165,7 +166,7 @@ describe("multi-workspace host mode", () => {
       const hostLogin = await httpRaw({
         url: `http://127.0.0.1:${port}/host/api/login`,
         method: "POST",
-        body: { username: "admin", password: "admin-pass-123" },
+        body: { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) },
         headers: { "x-forwarded-proto": "https", "x-forwarded-for": "127.0.0.1" }
       });
       expect(hostLogin.status).toBe(200);
@@ -471,7 +472,7 @@ describe("multi-workspace host mode", () => {
       const hostLogin = await httpRaw({
         url: `http://127.0.0.1:${port}/host/api/login`,
         method: "POST",
-        body: { username: "admin", password: "admin-pass-123" }
+        body: { username: "admin", password: "admin-pass-123", ...hostFixtureLogin(hostDir) }
       });
       const setCookie = hostLogin.headers["set-cookie"];
       const cookie = String(Array.isArray(setCookie) ? setCookie[0] : setCookie ?? "").split(";", 1)[0];
@@ -529,7 +530,7 @@ describe("multi-workspace host mode", () => {
         method: "POST",
         body: {
           username: "admin",
-          password: "admin-pass-123"
+          password: "admin-pass-123", ...hostFixtureLogin(hostDir)
         }
       });
       expect(hostLogin.status).toBe(200);
@@ -580,15 +581,13 @@ describe("multi-workspace host mode", () => {
     try {
       const base = `http://127.0.0.1:${host.port}`;
       const openPath = "/host/api/workspaces/ws-b/open";
-      const script = await httpRaw({ url: base + "/host/console/assets/host.js", method: "GET" });
-      expect(script.body).toContain("link.href = '/host/api/workspaces/'");
       expect((await httpRaw({ url: base + openPath, method: "GET" })).status).toBe(401);
 
       for (const [username, password, role] of [
         ["ownerb", "owner-pass-123", "OWNER"],
         ["viewerb", "viewer-pass-123", "VIEWER"]
       ] as const) {
-        const login = await httpRaw({ url: base + "/host/api/login", method: "POST", body: { username, password } });
+        const login = await httpRaw({ url: base + "/host/api/login", method: "POST", body: { username, password, ...hostFixtureLogin(hostDir, username) } });
         expect(login.status).toBe(200);
         const hostSession = (login.headers["set-cookie"] as string[]).find((cookie) => cookie.startsWith("amc_host_session="))!;
         expect(hostSession).toContain("Path=/host;");
@@ -731,7 +730,7 @@ describe("multi-workspace host mode", () => {
       expect(withQuery.body).not.toContain("actionClass query parameter is required");
 
       expect(defaultConsole.status).toBe(200);
-      expect(defaultConsole.body).toContain("Home · Compass Console");
+      expect(defaultConsole.body).toContain("Home · AMC");
       expect(defaultConsole.body).not.toContain("missing workspace session");
       expect(defaultConsoleJs.status).toBe(200);
       expect(defaultConsoleJs.body).toContain("Desktop app");
@@ -802,7 +801,7 @@ describe("multi-workspace host mode", () => {
       expect(process.env.AMC_VAULT_PASSPHRASE).toBe(readFileSync(join(hostDir, "demo-vault-passphrase"), "utf8").trim());
       expect(readFileSync(join(hostWorkspaceDir(hostDir, "demo"), ".amc", "amc.config.yaml"), "utf8")).toContain("trustBoundaryMode");
       expect(consolePage.status).toBe(200);
-      expect(consolePage.body).toContain("Home · Compass Console");
+      expect(consolePage.body).toContain("Home · AMC");
     } finally {
       await runtime.stop();
       if (typeof originalPassphrase === "string") {

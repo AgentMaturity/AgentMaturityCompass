@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { credentialRef } from "../src/credentials/credentialRef.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
 import * as credentialWatcher from "../src/credentials/credentialsWatcher.js";
 import { trustFolderForTest } from "./helpers/trustFolder.js";
@@ -58,6 +59,21 @@ describe("native first-use local inspection", () => {
     expect(result.agentId).toBe("default");
     return result;
   }
+
+  it("the first chat uses an environment key even when this folder cannot open the saved one", async () => {
+    workspaceMarker();
+    const store = new LocalCredentialsService({ homeDir: home, env: { AMC_VAULT_PASSPHRASE: "passphrase-for-the-first-folder" },
+      projectDir: null, workspace: null, includeDotenv: false, watch: false });
+    await store.set(credentialRef("OPENAI_API_KEY"), SECRET);
+    await store.close();
+    const env = { AMC_VAULT_PASSPHRASE: "passphrase-for-the-second-folder" };
+    const closed = await inspect({ env });
+    expect(closed).toMatchObject({ status: "blocked", code: "CREDENTIAL_LOCKED", nextAction: null });
+    expect(closed.message).toContain("where the first key was saved");
+    const ready = await inspect({ env: { ...env, OPENAI_API_KEY: SECRET } });
+    expect(ready.status).toBe("ready");
+    expect(ready.credential).toMatchObject({ ref: "OPENAI_API_KEY", configured: true });
+  });
 
   it("pins a custom provider origin through every real-provider action without contacting it", async () => {
     workspaceMarker(); ownedStore();
@@ -281,7 +297,19 @@ describe("native first-use local inspection", () => {
     expect(result.code).toBe("AMC_CREDENTIAL_FILE_PERMISSIONS");
     expect(result.nextAction?.argv).toEqual(["chmod", "700", home]);
   });
-  it("labels a stub recipe as a recording demonstration and still checks its store", async () => {
+  it("refuses a key named for another company before offering a run or a setup command", async () => {
+    const guide = await inspect({ credential: "ANTHROPIC_API_KEY" });
+    expect(guide).toMatchObject({ status: "blocked", code: "CREDENTIAL_OF_ANOTHER_COMPANY", nextAction: null });
+    expect(guide.message).toContain("Leave out --credential to use OPENAI_API_KEY");
+  });
+
+  it("rejects live provider settings for the local recording demonstration", async () => {
+    const guide = await inspect({ provider: "stub", model: undefined, credential: "OPENAI_API_KEY" });
+    expect(guide).toMatchObject({ status: "blocked", code: "STUB_OPTIONS_UNUSED", nextAction: null });
+    expect(guide.message).toContain("Omit --base-url, --credential and --model");
+  });
+
+  it("labels a stub recipe as a recording demonstration and needs no key store", async () => {
     workspaceMarker();
     const demo = await inspect({ provider: "stub", model: undefined });
     expect(demo.status).toBe("ready");
@@ -289,7 +317,7 @@ describe("native first-use local inspection", () => {
     expect(demo.message).toContain("not a real model answer");
     expect(demo.nextAction?.argv).toEqual(expect.arrayContaining(["--provider", "stub", "--model", "amc-stub-1", "--tools", "echo", "--max-steps", "2"]));
     ownedStore(`OPENAI_API_KEY: [${SECRET}\n`);
-    expect((await inspect({ provider: "stub", model: undefined })).status).toBe("blocked");
+    expect((await inspect({ provider: "stub", model: undefined })).status).toBe("ready");
   });
   it("withholds an invalid credential input and never falls back from an unsupported provider", async () => {
     expect((await inspect({ credential: SECRET })).code).toBe("AMC_CREDENTIAL_REF_INVALID");

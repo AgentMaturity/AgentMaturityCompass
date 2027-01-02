@@ -8,7 +8,10 @@ export const openaiChatEncoderV2: RequestEncoder = {
   id: OPENAI_CHAT_ENCODER_ID,
   version: 2,
   encode(request): Buffer {
-    assertRequestCapabilities(OPENAI_CHAT_TEXT_CAPABILITIES, request);
+    // How hard the AI thinks changes nothing that AMC has to send back. Before that every request with it was refused, so
+    // no recorded one changes.
+    const { reasoning_effort: _effort, reasoning: _reasoning, ...params } = request.params;
+    assertRequestCapabilities(OPENAI_CHAT_TEXT_CAPABILITIES, { ...request, params });
     return openaiChatEncoder.encode({ ...request, messages: request.messages.map(message => ({ ...message,
       parts: message.parts.map(part => part.kind === "tool_result" ? { ...part, text: toolResultTextEnvelope(part) } : part)
     })) });

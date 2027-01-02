@@ -2,6 +2,8 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openSessionEventStore } from "../persistence/openSessionEventStore.js";
 import type { SessionStoreBackendId } from "../persistence/sessionEventStore.js";
+import { SqliteSessionEventStore } from "../persistence/sqliteSessionEventStore.js";
+import type { EvidenceEvent } from "../types.js";
 import { readContained } from "../utils/containedFs.js";
 
 export type SessionHistoryRefusal = "INVALID_INPUT" | "MISSING" | "UNSUPPORTED_FORMAT" | "BACKEND_MISMATCH" | "UNSAFE_PATH" | "UNREADABLE" | "TAMPERED" | "CHANGED" | "UNSEALED" | "IDENTITY_MISMATCH";
@@ -108,7 +110,8 @@ export function openHistoryReader(workspacePath: string, expectedCanonicalWorksp
   const before = snapshot();
   try {
     const store = openSessionEventStore(workspace, backend, { readOnly: true });
-    return { workspace, backend, store, assertUnchanged: () => {
+    const changed = (): never => historyRefuse("CHANGED", "History or trust changed during loading; quiesce writers and explicitly load a new snapshot.");
+    const assertUnchanged = () => {
       const after = snapshot();
       const unchanged = before.every((prior, index) => {
         const current = after[index]!;
@@ -120,8 +123,26 @@ export function openHistoryReader(workspacePath: string, expectedCanonicalWorksp
           && prior.identity === null && current.identity?.size === 0) return true;
         return JSON.stringify(current) === JSON.stringify(prior);
       });
-      if (!unchanged) historyRefuse("CHANGED", "History or trust changed during loading; quiesce writers and explicitly load a new snapshot.");
-    } };
+      if (!unchanged) changed();
+    };
+    /**
+     * Other chats may have added to the store since these rows were read. A SQLite read sees one commit, so nothing added
+     * later is mixed into it. It must still be the same store: marker, trust and rollback journal untouched, the same
+     * database and WAL files (they cannot be reused while this reader holds them open), and these rows at its beginning.
+     * The JSONL files are read one after the other, so there everything has to stand still.
+     */
+    const assertOnlyAdded = (rows: readonly Pick<EvidenceEvent, "event_hash">[]) => {
+      if (!(store instanceof SqliteSessionEventStore)) { assertUnchanged(); return; }
+      const after = snapshot(), database = join(amc, "evidence.sqlite");
+      const same = before.every(({ path, identity }, index) => {
+        const current = after[index]!.identity;
+        if (path === `${database}-wal` && identity === null) return true;
+        return path === database || path === `${database}-wal` ? current?.dev === identity?.dev && current?.ino === identity?.ino
+          : JSON.stringify(current) === JSON.stringify(identity);
+      });
+      if (!same || !store.beginsWith(rows)) changed();
+    };
+    return { workspace, backend, store, assertUnchanged, assertOnlyAdded };
   } catch (error) {
     if (error instanceof SessionHistoryRefused) throw error;
     return historyRefuse("UNREADABLE", "The selected persisted store could not be opened read-only; no other backend was tried.");

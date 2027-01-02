@@ -55,13 +55,18 @@ test("a later signed config disable closes the previous generation before either
   expect(() => resealed.assertConnectorCurrent()).not.toThrow();
 });
 
-test("initializing an older workspace removes the previous connector generation", async () => {
+test("starting again after the file was moved away removes the previous connector generation", async () => {
   const { workspace, restore } = await signedConnector();
+  const moveAway = () => { rmSync(integrationsConfigPath(workspace)); rmSync(integrationsConfigSigPath(workspace)); };
+  await expect(initIntegrationsConfigAsync(workspace)).rejects.toThrow("so AMC left it as it is.");
+  moveAway();
   await initIntegrationsConfigAsync(workspace);
+  await initIntegrationsConfigAsync(workspace); // its own text again
   restore();
   expect(() => captureIntegrationConfiguration(workspace).assertConnectorCurrent()).toThrow("DELIVERY_CONFIGURATION_ROLLBACK");
   await signIntegrationsConfigAsync(workspace);
   const later = { body: readFileSync(integrationsConfigPath(workspace)), signature: readFileSync(integrationsConfigSigPath(workspace)) };
+  moveAway();
   initIntegrationsConfig(workspace);
   writeFileSync(integrationsConfigPath(workspace), later.body);
   writeFileSync(integrationsConfigSigPath(workspace), later.signature);

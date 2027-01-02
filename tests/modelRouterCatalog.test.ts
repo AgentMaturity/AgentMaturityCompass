@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { ModelRouter } from "../src/ops/modelRouter.js";
 import { createModelMetadataSnapshot, createReviewedModelMetadataSnapshot, parseModelMetadataSnapshot } from "../src/llm/modelCatalog.js";
 import { lookupProviderCatalog } from "../src/llm/providerCatalog.js";
+import { decemberPriceFixtures } from "./helpers/pricingClock.js";
+
+decemberPriceFixtures();
 
 const reviewed = { providerId: "custom", protocol: "openai-chat-completions", model: "reviewed-model", source: "operator review of advisory snapshot", asOf: "2026-10-30", contextWindowTokens: 64000, maxOutputTokens: 8000, modalities: null, reasoning: null } as const;
 

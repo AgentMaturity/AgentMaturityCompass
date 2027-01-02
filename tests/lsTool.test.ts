@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
+import { fsTools } from "../src/tools/builtin/fsTools.js";
+import { ReadBeforeEditLedger } from "../src/tools/builtin/readBeforeEdit.js";
+import { copyPlace } from "../src/toolhub/copyPlaces.js";
 import { lsTool } from "../src/tools/builtin/lsTool.js";
 
 /** ls (SH-TOOLS-02): one level, sorted, ignore-aware, capped and honest, never inside .git/.amc or outside the workspace. */
@@ -25,10 +28,31 @@ function harness() {
   writeFileSync(join(workspace, ".gitignore"), "*.log\nbuild/\n");
   symlinkSync(join(workspace, "src/a.ts"), join(workspace, "src/link.ts"));
   const run = (args: Record<string, unknown>) => pipeline.execute({ name: "ls", agentId: "a", arguments: args, requestedMode: "EXECUTE" });
-  return { workspace, run };
+  for (const tool of fsTools({ ledger: new ReadBeforeEditLedger() })) registry.define(tool);
+  const read = (path: string) => pipeline.execute({ name: "fs.read", agentId: "a", arguments: { path }, requestedMode: "EXECUTE" });
+  return { workspace, run, read };
 }
 
 describe("ls", () => {
+  it("lists only the chat's copy and uses its own ignore rules", async () => {
+    const { workspace } = harness();
+    const path = copyPlace("red"), other = copyPlace("blue");
+    for (const name of [path, other]) mkdirSync(join(workspace, name), { recursive: true });
+    writeFileSync(join(workspace, path, "note.log"), "red");
+    writeFileSync(join(workspace, path, "secret.txt"), "private");
+    writeFileSync(join(workspace, path, ".gitignore"), "secret.txt\n");
+    writeFileSync(join(workspace, other, "blue.txt"), "blue");
+    const registry = new ToolRegistry();
+    registry.define(lsTool("red"));
+    const pipeline = new ToolPipeline({ registry, workspace });
+    const list = (dir: string) => pipeline.execute({ name: "ls", agentId: "a", arguments: { path: dir }, requestedMode: "EXECUTE" });
+    expect((await list(path)).output.split("\n")).toEqual(["f .gitignore  11", "f note.log  3",
+      "[amc: 1 entries hidden by ignore rules; pass includeIgnored to see them]"]);
+    const refused = await list(other);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).not.toContain("blue.txt");
+  });
+
   it("lists the root with no arguments and a subdirectory by path, applying ignore rules", async () => {
     const h = harness();
     const root = await h.run({});
@@ -90,4 +114,17 @@ describe("ls", () => {
     expect((await h.run({ path: "src/a.ts" })).output).toContain("is not a directory");
     expect((await h.run({ path: "src/nested" })).output).toContain("has no entries to show");
   });
+});
+
+it("keeps system paths out of missing file, folder and permission errors", async () => {
+  const h = harness();
+  for (const [name, result] of [["workspace", await h.run({ path: "workspace" })], ["notes.txt", await h.read("notes.txt")]] as const) {
+    expect(result.output.includes(h.workspace)).toBe(false);
+    expect(result).toMatchObject({ ok: false, output: `There is no file or folder named ${name}.` });
+    expect(result.refusal, "a missing file is no refused edit in the record").toBeUndefined();
+  }
+  chmodSync(join(h.workspace, "src/a.ts"), 0);
+  const denied = await h.read("src/a.ts");
+  expect(denied.output.includes(h.workspace)).toBe(false);
+  expect(denied).toMatchObject({ ok: false, output: "AMC cannot read src/a.ts. Check its permissions." });
 });

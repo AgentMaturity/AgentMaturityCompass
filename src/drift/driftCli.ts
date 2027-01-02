@@ -1,14 +1,17 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveAgentId } from "../fleet/paths.js";
-import { activeFreezeStatus, assertPersonLifts, liftFreeze, liftFreezeAsync, liftFreezeForAuthority } from "./freezeEngine.js";
+import { activeFreezeStatus, assertPersonLifts, liftFreeze } from "./freezeEngine.js";
 import { dispatchAlert } from "./alerts.js";
-import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError, driftNotEvaluated,
+import { noteDrop } from "./driftLimits.js";
+import { runDriftCheck, runDriftCheckAsync, runDriftCheckForAuthority, writeDriftCheckReport, driftPostPublicationError,
   driftNotEvaluatedAlert, type DriftCheckResult } from "./driftDetector.js";
 
 /** Drift that could not be evaluated alerts the owner; an alert that cannot be delivered is said in the result, never swallowed. */
 async function alertWhenNotEvaluated<T extends DriftCheckResult>(workspace: string, result: T): Promise<T> {
-  if (!driftNotEvaluated(result)) return result;
+  noteDrop(workspace, result);
+  // An empty history is expected on first use. Unverified rules cannot authorize an outbound alert.
+  if (result.comparison !== "EVIDENCE_UNAVAILABLE") return result;
   try {
     await dispatchAlert(workspace, driftNotEvaluatedAlert(result));
     return result;
@@ -24,6 +27,8 @@ export async function driftCheckCli(params: {
   against?: "previous";
 }): Promise<{
   agentId: string;
+  comparison: DriftCheckResult["comparison"];
+  confirmation?: DriftCheckResult["confirmation"];
   triggered: boolean;
   incidentId: string | null;
   reasons: string[];
@@ -35,6 +40,8 @@ export async function driftCheckCli(params: {
   }));
   return {
     agentId,
+    comparison: result.comparison,
+    ...(result.confirmation === undefined ? {} : { confirmation: result.confirmation }),
     triggered: result.triggered,
     incidentId: result.incidentId,
     reasons: result.reasons
@@ -114,12 +121,9 @@ export async function driftReportCliAsync(input: Parameters<typeof driftReportCl
     return { markdown, outFile: writeDriftCheckReport({ workspace: params.workspace, agentId, outFile: params.outFile, result }) };
   } catch (error) { throw driftPostPublicationError(params.workspace, result, "report-output", error); }
 }
-export async function freezeLiftCliAsync(params: Parameters<typeof freezeLiftCli>[0]): Promise<{ liftPath: string }> {
+export async function freezeLiftCliAsync(params: Parameters<typeof freezeLiftCli>[0]): Promise<{ liftPath: string; liftedIds: string[] }> {
   assertPersonLifts(params.workspace);
-  return liftFreezeAsync({ ...params });
-}
-/** Internal trusted router handoff, not a root SDK actor option. */
-export async function freezeLiftCliForAuthority(params: Parameters<typeof freezeLiftCli>[0], beforePublish: () => void): Promise<{ liftPath: string }> {
-  return liftFreezeForAuthority({ ...params }, beforePublish);
+  const { liftAgentStops } = await import("../fleet/fleetActions.js");
+  return liftAgentStops({ ...params, via: "cli" }, () => {});
 }
 export { driftNotEvaluated } from "./driftDetector.js";

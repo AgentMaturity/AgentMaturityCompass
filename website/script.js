@@ -87,7 +87,7 @@ var PRODUCTS=[
     {label:'evidence',value:'transparency + ledger receipt'}
   ]},
   {name:'amc vault',title:'Vault',headline:'Show what happened, with signatures',summary:'Signs each record and links it to the one before. A reviewer can see if anything was changed or removed.',badges:['signed records','linked records','ready for review'],info:[{label:'what it does',title:'Makes records anyone can check',text:'Every record can be signed, linked to the one before, and checked by someone else.'},{label:'why it matters',title:'Because “trust me” is not evidence',text:'Teams need records that survive handoffs, audits and disputes. A signature shows who wrote a record and that nobody changed it. It does not show that the record is true.'},{label:'output',title:'A signed chain of records',text:'An ordered log, with what a reviewer needs to check it.'}],lines:[
-    {type:'code',label:'$ amc vault verify --chain .amc/evidence/'},
+    {type:'code',label:'$ amc verify all'},
     {label:'chain length',value:'23 artifacts'},
     {label:'root hash',value:'a7f3c2d1...e890b4'},
     {label:'signatures',value:'23/23 valid'},
@@ -97,7 +97,7 @@ var PRODUCTS=[
     {label:'status',value:'auditor-ready'}
   ]},
   {name:'amc watch',title:'Watch',headline:'See change before it hurts you',summary:'Keeps watching after launch. It tells you about odd behaviour, lower scores, missed service targets and risky changes.',badges:['change alerts','session records','target review'],info:[{label:'what it does',title:'Compares today with before',text:'Compares today with earlier runs and with your limits for risk, cost and speed.'},{label:'why it matters',title:'Most failures are things that used to work',text:'A good launch can quietly get worse after a few small changes.'},{label:'output',title:'A timeline of what changed',text:'Shows what got worse, when it changed, and which session shows it.'}],lines:[
-    {type:'code',label:'$ amc watch --agent prod-agent-01 --since 7d'},
+    {type:'code',label:'$ amc watch alerts --agent prod-agent-01'},
     {label:'score trend',value:'L3.2 → L2.9'},
     {label:'session correlation',value:'complete · 18 signed refs'},
     {label:'risk/cost/latency SLO',value:'WARN · p95 latency breached'},
@@ -109,7 +109,7 @@ var PRODUCTS=[
     {label:'report',value:'.amc/watch/drift-7d.md'}
   ]},
   {name:'amc comply',title:'Comply',headline:'Line your records up with real frameworks',summary:'Turns records into documents a reviewer can read. AMC does not certify compliance.',badges:['EU AI Act','ISO 42001','NIST AI RMF'],info:[{label:'what it does',title:'Builds a review folder (a binder)',text:'Matches your records to the frameworks that buyers and regulators ask about.'},{label:'why it matters',title:'Most compliance work is gathering records',text:'AMC shortens the time between running a test and having the record to show for it.'},{label:'output',title:'A binder and a list of gaps',text:'Exports each requirement, the records that support it, and what is still missing.'}],lines:[
-    {type:'code',label:'$ amc comply --framework eu-ai-act,nist-rmf --output binder/'},
+    {type:'code',label:'$ amc comply matrix --frameworks EU_AI_ACT NIST_AI_RMF --out binder/matrix.md'},
     {label:'EU AI Act',value:'34/41 requirements mapped'},
     {label:'NIST AI RMF',value:'28/28 covered'},
     {label:'identified gaps',value:'7 unresolved controls'},
@@ -132,7 +132,7 @@ var PRODUCTS=[
     {label:'report',value:'.amc/fleet/acme-corp.md'}
   ]},
   {name:'amc passport',title:'Passport',headline:'Take a score with you',summary:'Issues a signed file with the agent score. The file can move between tools, teams and systems.',badges:['one file','score you can check','expiry date'],info:[{label:'what it does',title:'Packs the score to travel',text:'Bundles the score, the records behind it, how long it is valid, and a signature into one file.'},{label:'why it matters',title:'A score should travel with the agent',text:'Handoffs break when records get lost between systems.'},{label:'output',title:'A signed passport file',text:'Exports a file a program can read, with an expiry date and what is needed to verify it.'}],lines:[
-    {type:'code',label:'$ amc passport issue --agent prod-agent-01'},
+    {type:'code',label:'$ amc passport create --scope agent --id prod-agent-01 --out prod-agent-01.amcpass'},
     {label:'agent',value:'prod-agent-01'},
     {label:'verified score',value:'L3.2'},
     {label:'evidence set',value:'23 chained artifacts'},

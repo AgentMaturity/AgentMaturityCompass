@@ -1,12 +1,30 @@
 # ACP delegates and cross-vendor review
 
-AMC can also be the *client* side of the Agent Client Protocol (ACP). It starts another agent program that speaks ACP
-(a "delegate"), gives it one task, reads its reply, and stops it. This page covers how to set that up, what AMC
-controls and what it does not, and the cross-vendor review that can use a delegate or a model from another vendor.
+## A helper in a personal chat
 
-For AMC as an ACP *agent* that an editor starts, see [ACP](ACP.md).
+On macOS, Studio can ask Codex from the ChatGPT app in Applications. Sign in to a local AMC account with the Owner or Operator role. If more than one account is active, only an Owner can start a helper. The workspace must be trusted. Managed rules, folder command hooks, freezes and blocking firewall rules prevent this handoff. AMC checks the signed budget before starting Codex. A hard dollar limit blocks helper chats because Codex gives AMC no price ceiling.
 
-**Status.** This is new and has not been run against any real external ACP agent. It was checked only by compiling it.
+The program runs with your computer rights. It may read files, run commands or go online without asking AMC. Its own account may be charged. **Codex uses your ChatGPT plan or your key, as you set it in Codex.** Check that account before you send a question. AMC verifies the installed program and asks it for its sign-in method. AMC cannot tell which person owns that account.
+
+Each question starts a fresh read-only Codex run in an empty temporary folder. AMC gives it your home folder setting, the system command path and a language setting. AMC sends this chat’s questions and finished answers as text. It adds no folder, attachments, skills or notes about you. A changed program needs a new review. Other installed programs, including Claude Code, are off for chat.
+
+AMC records the program identity, the questions and the finished answers. It cannot see what Codex did in between. It refuses a reply that reports a tool action. When you stop a reply, AMC asks the local process group to exit and tries to end it by force after two seconds. A separate process that left that group may continue. Check your usage before asking again. An answer ends two minutes after the last page that follows it is closed.
+
+The Studio API starts at `/api/v1/program-chats`. Review the program before checking its sign-in, opening sign-in or starting a chat. Each decision covers one action and lasts five minutes. Read the chat again after the answer ends. A stopped chat needs a new review to continue. After an interruption, check your usage and allow a minute for recovery. Closing seals the record.
+
+## Give an agent one task
+
+Use an ACP delegate when you want another agent program to answer one question. AMC launches a program you reviewed and signed, hands it one task, and presents the reply as untrusted text. To use AMC as the agent an editor starts, see [ACP](ACP.md).
+
+## What we ran
+
+On 14 December 2026 UTC, the installed Agent Maturity Compass 1.2.0 client at `20e478fd5` completed one local task with **OpenCode 1.19.6** over standard input and output. OpenCode used Qwen3 4B Instruct 2507 through llama.cpp b13171. It answered a fictional library question correctly and returned `end_turn`.
+
+We ran `amc acp sign-hosts --json` and `amc acp delegate independent-local --prompt … --json` with the OpenCode binary pinned directly. The two apps ran in an isolated local test with no cloud credentials. We disabled tools in the other app and restricted network access separately. A delegation can still involve more than one model request. AMC recorded the signed host review, start and stop. We verified the local ledger. AMC cannot verify the other program’s internal actions from these records.
+
+The summary is in `docs/checks/acp-opencode-2026-12-14.json`. It records one configuration on Apple Silicon. This run did not test remote providers, delegated tools, or the cross-vendor review workflow. For program-specific behavior, consult [OpenCode’s ACP guide](https://opencode.ai/docs/acp/) and its [1.19.6 startup code](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts).
+
+For a repeatable check without another vendor, build AMC and run `pnpm exec vitest run tests/acpDelegateClient.test.ts -t "built AMC ACP agent"`. This runs the Agent Maturity Compass 1.2.0 ACP agent in a separate workspace with a stub model. Set `AMC_ACP_RECEIPT` to a new file to save the version, time and result without the prompt or response.
 
 ## What AMC controls, and what it does not
 
@@ -91,7 +109,8 @@ approval is bound to the delegate it was given for:
 It runs only with a person's signed approval (an approval through AMC's approval engine; a plain yes with no signed
 approval behind it is not enough). To let a delegate's
 permission requests reach a person, also list `acp_delegate_permission` with class `WRITE_HIGH`; without it every
-request is answered no. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
+request is answered no. A chat in the browser answers every such request with no, because the page cannot show what the
+other program asks. To use file or terminal access, list `fs.read`, `fs.write` or `bash` as well.
 
 **From the command line.** For a one-off task:
 

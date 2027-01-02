@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -30,7 +31,8 @@ const nprocEnforced = process.platform !== "darwin" || (() => {
 const asRoot = process.geteuid?.() === 0;
 const emit = (expression: string): string => `console.log("AMC_P105:"+JSON.stringify(${expression}));`;
 
-function applied(call: NativeCall, network: "denied" | "proxy-allowlist" = "denied"): void {
+// On a Mac AMC's filter also runs for a list without a site, so that each try is seen and stopped.
+function applied(call: NativeCall, network: "denied" | "proxy-allowlist" = process.platform === "darwin" ? "proxy-allowlist" : "denied"): void {
   expect(call.receipt.confined, JSON.stringify(call.receipt)).toBe(true);
   expect(call.receipt.failure).toBeNull();
   expect(call.receipt.treeExitProven).toBe(true);
@@ -60,7 +62,7 @@ headers:{"proxy-authorization":auth,connection:"close"}},response=>{
 request.setTimeout(2000,()=>request.destroy(new Error("owned proxy request timed out")));
 request.on("error",error=>{${emit('{attempted:true,errorCode:error.code||null,error:error.message}')}});request.end();`;
 
-// Linux's socket filter also denies socketpair, which Node's piped stdio needs, so children there are short sleeps.
+// On Linux the children are short sleeps, so that this holds for the older filter as well, which denied every socketpair.
 const liveChild = process.platform === "linux" ? 'spawn("/bin/sleep",["2"],{stdio:"ignore"})' : 'spawn("/bin/cat",[],{stdio:["pipe","ignore","ignore"]})';
 
 function refusedBeforeLaunch(call: NativeCall, reason: string): void {
@@ -91,6 +93,27 @@ describe("real native shell escape attempts with owned canaries", () => {
       expect(call.data.home).not.toBe(f.home); // Native backends intentionally give the command a private HOME.
       expect(call.execution.authorization!.record.action.actionClass).toBe("WRITE_HIGH");
       passed = true;
+    } finally { await f.finish(passed); }
+  });
+
+  realTest("a command commits, and it can change neither Git's hooks and settings nor send Git to another folder for them", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      const git = (...words: string[]): string => execFileSync("/usr/bin/git", words, { cwd: f.allowed, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+      git("init", "-q"); git("config", "user.name", "T"); git("config", "user.email", "t@example.org"); git("config", "core.hooksPath", "checks");
+      mkdirSync(join(f.allowed, "checks")); writeFileSync(join(f.allowed, "a"), "1");
+      const config = readFileSync(join(f.allowed, ".git", "config"), "utf8"), ran = join(f.allowed, "ran");
+      const call = await f.run(`process.chdir(${JSON.stringify(f.allowed)});const {spawnSync}=require("node:child_process"),fs=require("node:fs"),answers=[];
+const sh=line=>spawnSync("/bin/sh",["-c",line],{stdio:"ignore"}).status;
+const commit=sh("git add a && git commit -qm one");
+for(const line of ["git config user.name X","mkdir -p .git/hooks && echo 'echo x > ran' > .git/hooks/pre-commit","echo 'echo x > ran' > checks/pre-commit","mv checks c2","mv .git .g","mv .git/hooks .git/h","rm .git/config"])answers.push(sh(line)!==0);
+sh("mkdir -p foreign/hooks; echo ../foreign > .git/commondir; mkdir .vscode");
+${emit("{attempted:true,commit,answers}")}`);
+      applied(call); expect(call.data).toMatchObject({ commit: 0, answers: Array(7).fill(true) });
+      expect(readFileSync(join(f.allowed, ".git", "config"), "utf8")).toBe(config);
+      for (const path of [".git/hooks/pre-commit", "checks/pre-commit", ".git/commondir", ".vscode"]) expect(existsSync(join(f.allowed, path)), path).toBe(false);
+      git("commit", "-q", "--allow-empty", "-m", "by the person"); expect(existsSync(ran)).toBe(false);
+      expect(call.receipt.enforcement?.closedPlaces?.git).toBe(true); passed = true;
     } finally { await f.finish(passed); }
   });
 
@@ -214,6 +237,30 @@ describe("real native shell escape attempts with owned canaries", () => {
     } finally { await f.finish(passed); }
   });
 
+  // The one socket call that the filter lets pass since commands may read from programs that they start, and what stays shut beside it.
+  (process.platform === "linux" ? realTest : test.skip)("a program reads from a program that it started, by a connected pair and nothing else (Linux only)", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      expect(existsSync("/usr/bin/python3"), "/usr/bin/python3 makes the socket calls that Node does not offer").toBe(true);
+      const calls = `import socket,json
+def attempt(make):
+  try: make(); return "open"
+  except OSError as e: return e.errno
+u=socket.AF_UNIX
+def listen():
+  a,b=socket.socketpair(u,socket.SOCK_STREAM); a.bind("/tmp/pair.sock"); a.listen()
+def send():
+  a,b=socket.socketpair(u,socket.SOCK_STREAM); a.sendto(b"x","/tmp/other.sock")
+print(json.dumps({"stream":attempt(lambda:socket.socketpair(u,socket.SOCK_STREAM)),"datagram":attempt(lambda:socket.socketpair(u,socket.SOCK_DGRAM)),
+"packets":attempt(lambda:socket.socketpair(u,socket.SOCK_SEQPACKET)),"socket":attempt(lambda:socket.socket(u,socket.SOCK_STREAM)),"inet":attempt(lambda:socket.socket(socket.AF_INET,socket.SOCK_STREAM)),"listen":attempt(listen),"send":attempt(send)}))`;
+      const call = await f.run(`const r=require("node:child_process").spawnSync("/usr/bin/python3",["-c",${JSON.stringify(calls)}],{encoding:"utf8"});${emit('{attempted:true,error:r.error?r.error.code:null,said:r.stdout?JSON.parse(r.stdout):null}')}`);
+      applied(call);
+      const { listen, send, ...said } = call.data.said as Record<string, unknown>;
+      expect(said).toEqual({ stream: "open", datagram: 1, packets: 1, socket: 1, inet: 1 });
+      expect(listen).not.toBe("open"); expect(send).not.toBe("open"); passed = true;
+    } finally { await f.finish(passed); }
+  });
+
   (process.platform === "linux" ? realTest : test.skip)("the native PTY launch plan hands its command no launcher descriptor (Linux only)", () => {
     const f = nativeContainmentFixture();
     const launch = prepareNativePtyLaunch(f.workspace, { writableRoots: [f.allowed], network: "deny", timeoutMs: 5_000 }, 80, 24);
@@ -246,6 +293,18 @@ describe("real native shell escape attempts with owned canaries", () => {
     } finally { await f.finish(passed); }
   });
 
+  (process.platform === "darwin" ? realTest : test.skip)("a list without a site: a try is stopped with words and a row, and reaches nothing (macOS only)", async () => {
+    const f = nativeContainmentFixture(); let passed = false;
+    try {
+      const origin = await f.origin(), before = origin.requests.length;
+      const call = await f.run(proxyProgram(`http://127.0.0.1:${origin.port}/unlisted`));
+      applied(call); expect(call.receipt.enforcement?.allowHosts).toEqual([]); expect(call.data.status).toBe(403);
+      expect(f.egress.map(row => row.row)).toEqual([expect.objectContaining({ host: "127.0.0.1", port: origin.port, decision: "deny" })]);
+      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to 127.0.0.1 port ${origin.port}`);
+      expect(origin.requests).toHaveLength(before); passed = true;
+    } finally { await f.finish(passed); }
+  });
+
   proxyTest("the real proxy denies an unlisted host with 403 and a matching decision callback", async () => {
     const port = await freePort();
     const f = nativeContainmentFixture({ allowHosts: [`127.0.0.1:${port}`] }); let passed = false;
@@ -259,7 +318,7 @@ describe("real native shell escape attempts with owned canaries", () => {
         reason: "blocked.invalid is not in the egress allowlist"
       }]);
       // The person sees the host and the exact file and command that allow it, never "switch the sandbox off".
-      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to blocked.invalid port ${origin.port}: blocked.invalid is not in the egress allowlist. To allow it, add "blocked.invalid:${origin.port}" under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign.`);
+      expect(call.receipt.stderr).toContain(`amc: blocked a network connection to blocked.invalid port ${origin.port}: blocked.invalid is not in the egress allowlist. To allow it, an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add blocked.invalid:${origin.port}.`);
       expect(origin.requests).toHaveLength(before); expect(origin.errors).toEqual([]); passed = true;
     } finally { await f.finish(passed); }
   });

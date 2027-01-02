@@ -41,6 +41,13 @@ onlyBuiltDependencies:
   - esbuild
   - pkcs11js
 
+# Keep these hooks disabled. At the pinned versions @google/genai prints a
+# preinstall message and protobufjs checks a version convention. Neither
+# prepares an artifact used by AMC. Recheck the decision with each upgrade.
+ignoredBuiltDependencies:
+  - "@google/genai"
+  - protobufjs
+
 # Flat node_modules, as npm produces.
 #
 # AMC's own release tooling — releaseSbom.ts and releaseLicenses.ts — walks

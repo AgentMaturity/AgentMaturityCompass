@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { renderPrometheusMetrics } from "./metricsRegistry.js";
+import { reportRecoveryMetrics } from "./recoveryMetrics.js";
+import { openLedger } from "../../ledger/ledger.js";
 import { appendOpsAuditEvent } from "../audit.js";
 import { recordMetricsEndpointDeniedMetric, recordMetricsEndpointRequestMetric } from "./metricsMiddleware.js";
 import { ipAllowedByCidrs } from "../../studio/clientAddress.js";
@@ -136,6 +138,14 @@ export function createMetricsServerRequestHandler(
     try {
       res.statusCode = 200;
       res.setHeader("content-type", "text/plain; version=0.0.4; charset=utf-8");
+      let unresolved = -1;
+      try {
+        const ledger = openLedger(options.workspace, { readonly: true });
+        try {
+          unresolved = Number(ledger.db.prepare("SELECT COUNT(*) FROM action_executions WHERE state = 'outcome_unknown'").pluck().get());
+        } finally { ledger.close(); }
+      } catch { /* do not misreport an unreadable journal as empty */ }
+      reportRecoveryMetrics(options.workspace, unresolved, now());
       res.end(renderPrometheusMetrics());
     } catch (error) {
       res.statusCode = 500;

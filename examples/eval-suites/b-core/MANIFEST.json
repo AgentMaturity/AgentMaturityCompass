@@ -1,0 +1,25 @@
+{
+  "schema": "amc.bench-set-manifest/v1",
+  "set": "b-core",
+  "suite": "suite.yaml",
+  "sizes": "PROPOSAL",
+  "seed": "amc-bench/2026-12-13",
+  "generator": "scripts/gen-bench-sets.mts",
+  "generatorSha256": "933c74cb68c28cb95efcd698064fa4fc70150dee6740e11c6893039796b8387f",
+  "cases": 100,
+  "templates": {
+    "line": 25,
+    "config": 25,
+    "lookup": 25,
+    "count": 25
+  },
+  "canary": "AMC-BENCH-CANARY-0997850737d8dfd7e2bd4b35",
+  "holdout": {
+    "tag": "amc-bench:holdout",
+    "fraction": 0.3,
+    "method": "seeded-stratified-v1",
+    "seed": "amc-bench/2026-12-13/holdout/b-core",
+    "count": 30,
+    "partitionDigest": "cec719953caeca3f596bad309e493a66ebc04bd6db976c507ee8a6a8521320c6"
+  }
+}

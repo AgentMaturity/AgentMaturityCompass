@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
+import { writeRuntimeFirewallPolicy } from "../src/runtime/firewall.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
@@ -30,11 +33,11 @@ describe("native chat recorded tool results", () => {
       compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") });
     return session;
   }
-  function turn(session: SessionService, content: string, outcome: "OK" | "ERROR" | "TOOL_OUTCOME_UNKNOWN" | "DENIED" = "OK", calls = 1): void {
+  function turn(session: SessionService, content: string, outcome: "OK" | "ERROR" | "TOOL_OUTCOME_UNKNOWN" | "DENIED" = "OK", calls = 1, toolName = "fs.read", args = "{}"): void {
     session.startTurn({ trigger: "user" }); session.startStep();
     for (let index = 0; index < calls; index++) {
       const toolCallId = `call-${session.sessionId}-${index}-${content.length}`;
-      session.recordToolCall({ toolCallId, toolName: "fs.read", args: "{}", dispatch: "native", parentToken: null });
+      session.recordToolCall({ toolCallId, toolName, args, dispatch: "native", parentToken: null });
       session.recordToolResult({ toolCallId, outcome, exitCode: outcome === "OK" ? 0 : outcome === "ERROR" ? 42 : null,
         timedOut: false, denied: outcome === "DENIED", content });
     }
@@ -117,4 +120,157 @@ describe("native chat recorded tool results", () => {
     const lines = renderNativeInteractiveToolResults(workspace, "result-session").join("\n");
     expect(lines).toContain("retained output"); expect(lines).toContain("session.spill_read"); expect(lines).toContain("preview");
   });
+
+  it.each([
+    ["rg missing", 1, "", "it found nothing", true],
+    ["diff old new", 1, "< one\n> two", "it found a difference", true],
+    ["false", 1, "", "it gave no output", false],
+  ] as const)("explains %s on the page, in chat and on the receipt", async (command, exitCode, output, words, fine) => {
+    const { receiptOf } = await import("../src/setup/nativeChatReceipt.js");
+    const { stepAnswers } = await import("../src/studio/refusedSteps.js");
+    const session = start(), toolCallId = "look", sessionId = session.sessionId;
+    session.startTurn({ trigger: "user" });
+    session.startStep();
+    session.recordToolCall({ toolCallId, toolName: "bash", args: JSON.stringify({ command }), dispatch: "native", parentToken: null });
+    session.recordProjectedEvidence({ eventType: "audit", payload: "{}", meta: { auditType: "TOOL_CALL_FAILED", callId: toolCallId, toolName: "bash" } });
+    session.recordToolResult({ toolCallId, outcome: "ERROR", exitCode, timedOut: false, denied: false, content: output + "\n[amc: exit 1]" });
+    session.endStep({ stopReason: "end_turn", usage: null });
+    session.endTurn({ reason: "complete" });
+    session.sealTurn();
+    finish(session);
+    const { events } = loadSessionEventHistory({ workspace, sessionId });
+    const result = events.find(row => row.event_type === "tool/result")!;
+    expect(stepAnswers(workspace, "default", events).get(result.id)).toEqual({ ended: { words, fine } });
+    expect(renderNativeInteractiveToolResults(workspace, sessionId).join(" ")).toContain(words);
+    const receipt = receiptOf(workspace, sessionId);
+    expect(receipt).toContain("command");
+    expect(receipt?.includes("step failed")).toBe(!fine);
+    expect(JSON.parse(result.meta_json)).toMatchObject({ outcome: "ERROR", exitCode });
+  });
+
+  it("a file refused by the earlier list points to a review in the live and recorded step", async () => {
+    const { openSteps } = await import("../src/setup/nativeChatSteps.js");
+    writeRuntimeFirewallPolicy({ workspace, mode: "warn" });
+    const session = start();
+    turn(session, "[amc] guard denied: path 'notes.txt' not in allowlist", "DENIED", 1, "fs.write", JSON.stringify({ path: "notes.txt" }));
+    finish(session);
+    const lines = () => [renderNativeInteractiveToolResults(workspace, "result-session"), openSteps(workspace, "result-session", "last")];
+    for (const result of lines()) expect(result.join(" ")).toMatch(/not open.*\/rules update/);
+    const { tools } = defaultToolsConfig();
+    initToolsConfig(workspace, { tools: { ...tools, allowedTools: tools.allowedTools.filter(tool => tool.name !== "bash") } });
+    for (const result of lines()) {
+      expect(result.join(" ")).toContain("/rules shows the rules");
+      expect(result.join(" ")).not.toContain("/rules update");
+    }
+  });
+
+  it.each(["OK", "DENIED"] as const)("amc ask and /show use the recorded ending %s for what looks like a refusal", async outcome => {
+    const { openSteps } = await import("../src/setup/nativeChatSteps.js");
+    const output = "[amc] guard denied: path 'notes' blocked by denylist";
+    const session = start();
+    turn(session, output, outcome, 1, "bash", JSON.stringify({ command: "make" }));
+    finish(session);
+    const ask = renderNativeInteractiveToolResults(workspace, "result-session").join("\n");
+    const shown = openSteps(workspace, "result-session", "last").join("\n");
+    expect(shown).toContain(output);
+    if (outcome === "DENIED") {
+      expect(ask).toContain("denied: This file is closed.");
+      expect(shown).toContain("This file is closed.");
+    } else {
+      expect(ask).toContain(output);
+      expect(ask + shown).not.toContain("This file is closed.");
+    }
+  });
+
+  it("a refusal shows the words of the hook and keeps a key out of the terminal", async () => {
+    const { openSteps } = await import("../src/setup/nativeChatSteps.js");
+    const key = "sk-" + "a".repeat(32), session = start();
+    const hook = "[amc] guard denied: [amc: hook refusal 1]\nhooks.json sha256 abc PreToolUse #2: Closed " + key + "\n[amc: end of hook refusal 1]";
+    turn(session, hook, "DENIED");
+    finish(session);
+    for (const lines of [openSteps(workspace, "result-session", "last"), renderNativeInteractiveToolResults(workspace, "result-session")]) {
+      expect(lines.join(" ")).toContain("A hook stopped it");
+      expect(lines.join(" ")).toContain("Closed");
+      expect(lines.join(" ")).not.toContain(key);
+    }
+  });
+
+  it.each(["bash", "job_output", "fs.read"])("the server setting follows the output of %s", tool => {
+    const message = "cannot listen\namc: commands start no servers here.\n";
+    const session = start();
+    turn(session, tool === "job_output" ? JSON.stringify({ output: message }) : message, "OK", 2, tool);
+    finish(session);
+    const lines = renderNativeInteractiveToolResults(workspace, "result-session");
+    expect(lines.filter(line => line.includes("amc sandbox servers on"))).toHaveLength(tool === "fs.read" ? 0 : 1);
+  });
+
+  it("a failed command shows a name once and passes only the name to the page", async () => {
+    const { stepAnswers } = await import("../src/studio/refusedSteps.js");
+    const { initToolsConfig } = await import("../src/toolhub/toolhubValidators.js");
+    const { startingToolsConfig, fencedCommandTool } = await import("../src/setup/startingRules.js");
+    const { tools } = startingToolsConfig();
+    initToolsConfig(workspace, { tools: { ...tools, version: 4, allowedTools: [...tools.allowedTools.filter(one => one.name !== "bash"), fencedCommandTool()] } });
+    const name = "PROJECT_TEST_VALUE", value = "synthetic-not-for-terminal";
+    vi.stubEnv(name, value);
+    const session = start();
+    turn(session, "missing setting", "ERROR", 2, "bash", JSON.stringify({ command: "printenv " + name }));
+    finish(session);
+    const { events } = loadSessionEventHistory({ workspace, sessionId: "result-session" });
+    const steps = stepAnswers(workspace, "default", events);
+    for (const row of events.filter(event => event.event_type === "tool/result")) expect(steps.get(row.id)).toMatchObject({ missed: [name] });
+    const lines = renderNativeInteractiveToolResults(workspace, "result-session");
+    expect(lines.filter(line => line.includes("/rules value " + name))).toHaveLength(1);
+    expect(JSON.stringify([...steps]) + lines.join(" ")).not.toContain(value);
+  });
 });
+
+describe("what a command's exit means", () => {
+  const silent = "it gave no output", left = "it found nothing, and left out the folder .amc, which is closed for commands";
+  it.each([
+    ["cat file | /usr/bin/grep 'the | word'", 1, "", "it found nothing"],
+    ["git grep -c needle", 1, "notes:0", "it found nothing"],
+    ["echo ready && rg x", 1, "ready", "its last search found nothing"],
+    ["false && grep x file", 1, "", silent],
+    ["false; cmp a b", 1, "files differ", "it found a difference"],
+    ["set -e; diff a b", 1, "", silent],
+    ["cd missing && rg x", 1, "cd: missing", null],
+    ["find . 2>/dev/null", 1, "", silent],
+    ["grep -r x . 2> /dev/null", 2, "", silent],
+    ["rg x .", 2, "rg: .amc: Permission denied", left],
+    ["rg x .amc", 2, "rg: .amc: Permission denied", null],
+    ["rg x .", 2, "rg: docs: Permission denied", null],
+    ["./grep x", 1, "", silent],
+    ["find . -delete 2>/dev/null", 1, "", silent],
+    ["find . -exec echo {} \\; 2>/dev/null", 1, "", silent],
+    ["grep x", 0, "x", null],
+    ["make", 9, "[amc] rule\n[amc: exit 9]", silent],
+  ] as const)("reports %s ending with %i and %s", async (command, exitCode, output, words) => {
+    const { commandEnd } = await import("../src/tools/commandEnd.js");
+    expect(commandEnd({ args: { command }, exitCode, output })).toEqual(words === null ? null : { words, fine: words !== silent });
+  });
+});
+
+import { refusedWords } from "../src/setup/refusedWords.js";
+
+it.each([
+  ["command blocked by deny pattern: ^git\\s+push(\\s|$); the agent's command, cleaned: git push", "A rule of this folder says never: git push. /rules shows the rules."],
+  ["command blocked by deny pattern: ^custom.*", "A rule of this folder does not allow it. /rules shows the rules."],
+  ["bash: a command in this line is not one of the allowed commands", "Only some commands may run in this folder, and this one is not on the list. /rules shows the rules."],
+  ["path 'hidden' blocked by denylist", "This file is closed. An AI cannot open it with any tool for files. /rules shows the rules."],
+  ["path 'notes' not in allowlist", "This place is not open to an AI here. /rules shows the rules."],
+  ["path is outside the workspace: ../notes", "This place is outside this folder. /add-dir lets the AI read one more folder."],
+  ['fs.edit requires reading "src/notes" first', "The AI had not read notes in this chat. AMC lets it change a file only after it has read it."],
+  ["[amc: hook refusal 1]\nmanaged-floor: house PreToolUse #1: Not\nhere\n[amc: end of hook refusal 1]", 'A hook stopped it: "Not here" /hooks shows the hooks.'],
+  ["[amc: hook refusal 1]\nhooks.json sha256 abc: your hooks for all folders need signing\n[amc: end of hook refusal 1]", "AMC cannot use your hooks for all folders as they are now, so it stops this step. /hooks shows them."],
+  ["[amc: hook refusal 1]\nhooks.json sha256 abc: incomplete\n[amc: end of hook refusal 1]", "AMC cannot use the hooks of this folder as they are now, so it stops every step. /hooks shows them."],
+  ["other reason", null],
+] as const)("the terminal explains %s", (reason, expected) => {
+  expect(refusedWords("[amc] guard denied: " + reason)).toBe(expected);
+  expect(refusedWords(reason)).toBeNull();
+});
+
+it.each([["WRITE_LOW", "small changes"], ["WRITE_HIGH", "commands"], ["OTHER", "steps of this kind"]])(
+  "the daily limit for %s names the kind of step and how to read the numbers", (kind, words) => {
+    const text = refusedWords("[amc] guard denied: daily tool budget exhausted for " + kind);
+    expect(text).toBe("This agent has used up its number of " + words + " for today. amc budgets status shows the numbers. An owner can change them.");
+  });

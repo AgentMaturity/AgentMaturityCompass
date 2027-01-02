@@ -14,7 +14,7 @@ async function requestedRoles(pathname: string, method: string): Promise<string[
     clientIp: "127.0.0.1",
     workspace: process.cwd(),
     token: "admin-token",
-    req: {} as IncomingMessage,
+    req: { headers: {} } as IncomingMessage,
     res: {} as ServerResponse,
     authenticate: () => ({
       isAdmin: false,

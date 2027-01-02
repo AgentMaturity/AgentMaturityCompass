@@ -13,6 +13,7 @@
  * Failures are KeyProviderError: a code and a fixed message, never the provider's own error text, which can carry
  * endpoints, paths, account ids or PINs.
  */
+import { incCounter } from "../ops/metrics/metricsRegistry.js";
 import { canonicalSigningKey, lowS, SIGNING_ALGORITHMS, signingKeyId, verifyCanonical, type SigningAlgorithm } from "./algorithmPolicy.js";
 
 export const KEY_PROVIDER_IDS = ["file", "aws-kms", "gcp-kms", "azure-kv", "pkcs11"] as const;
@@ -111,6 +112,7 @@ export async function attempt<T>(provider: KeyProviderId, action: string, call: 
   try {
     return await call();
   } catch (error) {
+    incCounter("amc_key_provider_errors_total", "Key provider request errors");
     if (provider === "file") throw error;
     throw providerFailure(provider, error, action);
   }

@@ -48,6 +48,15 @@ async function createClaim(dir: string, body: Record<string, unknown>): Promise<
 }
 
 describe("create-claim states the agent's trusted score, never the caller's", () => {
+  test("an authenticated incomplete assessment never becomes a numeric identity claim", async () => {
+    const dir = workspace(), report = observedRunReport("default");
+    report.questionApplicability = { status: "over_limit", notApplicable: [], requestedCount: 49, incompleteReason: "Grade incomplete." };
+    writeSealedRun(dir, report);
+    const result = await createClaim(dir, {});
+    expect(result.status).toBe(409);
+    expect(result.data).toBeUndefined();
+  });
+
   test("a body claiming amcScore 100 for an agent with no trusted run is refused", async () => {
     const result = await createClaim(workspace(), { amcScore: 100, amcLevel: "L5" });
     expect(result.status).toBe(409);

@@ -1,10 +1,10 @@
 import { parseWindowToMs } from "../utils/time.js";
 import { canonicalize } from "../utils/json.js";
 import { openLedger, verifyEvidenceEventIntegrity, type Ledger } from "../ledger/ledger.js";
-import { readdirSync } from "node:fs";
-import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { pathExists, readUtf8 } from "../utils/fs.js";
-import { measuredUsage } from "../budgets/nativeBudgetUsage.js";
+import { resolveAgentId } from "../fleet/paths.js";
+import { latestRunFile, readRunReportBytes } from "../diagnostic/runReportResolution.js";
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
+import { isBridgeReceipt, measuredUsage } from "../budgets/measuredUsage.js";
 import { collectTrialReceipts } from "../experiments/trialReceipts.js";
 import { finalAssistantText } from "../eval/evaluatorChecks.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -64,12 +64,10 @@ function parseMeta(event: EvidenceEvent): Record<string, unknown> | null {
 
 /** The latest diagnostic correlation ratio, or null when it is missing, unreadable or out of range. */
 function latestCorrelationRatio(workspace: string, agentId: string): number | null {
-  const paths = getAgentPaths(workspace, agentId);
-  if (!pathExists(paths.runsDir)) return null;
-  const files = readdirSync(paths.runsDir).filter((name) => name.endsWith(".json")).sort((a, b) => a.localeCompare(b));
-  if (files.length === 0) return null;
+  const file = latestRunFile(workspace, agentId);
+  if (!file) return null;
   try {
-    const latest = JSON.parse(readUtf8(`${paths.runsDir}/${files[files.length - 1]}`)) as { correlationRatio?: unknown };
+    const latest = JSON.parse(readRunReportBytes(workspace, file).toString("utf8")) as { correlationRatio?: unknown };
     const ratio = latest.correlationRatio;
     return typeof ratio === "number" && Number.isFinite(ratio) && ratio >= 0 && ratio <= 1 ? ratio : null;
   } catch {
@@ -91,7 +89,8 @@ const NATIVE_REQUEST_OUTCOMES = new Set(["request/response", "request/failure"])
  * reports complete usage (measuredUsage: totals win, aliases once). A failed request without usage leaves cost unknown.
  */
 function measuredTokens(events: readonly { event: EvidenceEvent; meta: Record<string, unknown> }[], native: boolean): number | null {
-  const responses = events.filter(({ event }) => event.event_type === "llm_response" || (native && NATIVE_REQUEST_OUTCOMES.has(event.event_type)));
+  const responses = events.filter(({ event, meta }) => event.event_type === "llm_response"
+    ? !isBridgeReceipt(event, meta) : native && NATIVE_REQUEST_OUTCOMES.has(event.event_type));
   // No attributable usage row is unknown cost, not zero cost.
   if (responses.length === 0) return null;
   let tokens = 0;
@@ -229,6 +228,7 @@ function runCasebookAtWindow(params: {
   const ledger = actualLedger ?? openLedger(params.workspace);
   try {
     const evidence = ledger.getEventsBetween(start, end)
+      .map(row => evidenceForSessionVerification(params.workspace, row))
       .map((event) => ({ event, meta: parseMeta(event) }))
       .filter((row): row is { event: EvidenceEvent; meta: Record<string, unknown> } => row.meta !== null && (row.meta.agentId ?? "default") === agentId);
 

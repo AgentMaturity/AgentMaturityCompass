@@ -186,7 +186,7 @@ describe("a governed agent turn: identity, context, and a human in the loop", ()
       routes: [stubProviderRoute()],
       transport: stubProviderTransport(),
       tools: echoToolSeam(),
-      credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null },
+      credentials: { homeDir: credentialsHome, env: {}, watch: false, projectDir: null, workspace: null },
       ...extra
     };
   }

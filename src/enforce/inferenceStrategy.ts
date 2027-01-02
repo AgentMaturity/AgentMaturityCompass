@@ -1,12 +1,14 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { writeEnforceResourceManifest, enforceResourceManifestRef, type EnforceResourceManifestRef } from "./resourceManifest.js";
+import { withSignedResourceEdit, type EnforceResourceManifestRef } from "./resourceManifest.js";
 import { getAgentPaths, normalizeAgentId } from "../fleet/paths.js";
-import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
-import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { artifactSigPath, trySignArtifactFile, verifyArtifactBytesSignature } from "../lifecycle/artifactSignature.js";
+import { readContainedOrNull, recordDirectory, removeContained, writeContained } from "../utils/containedFs.js";
+import { randomUUID } from "node:crypto";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
+import { isRecordName } from "../utils/pathSafety.js";
 
 const inferenceMetricsSchema = z.object({
   score: z.number().min(0).max(1),
@@ -64,6 +66,8 @@ export interface InferenceRouteChange {
   status: "not-requested" | "blocked" | "accepted" | "rolled-back";
   routePath: string;
   previousRoutePath: string | null;
+  appliedSha256?: string;
+  previousSha256?: string | null;
   recommendedStrategyId: string | null;
   liveResourceMutated: boolean;
   resourceManifest: EnforceResourceManifestRef | null;
@@ -106,6 +110,7 @@ function strategyRoot(workspace: string, agentId: string): string {
 }
 
 function strategyRunDir(workspace: string, agentId: string, strategyRunId: string): string {
+  if (!isRecordName(strategyRunId)) throw new Error("path escapes the strategy runs folder");
   return join(strategyRoot(workspace, agentId), strategyRunId);
 }
 
@@ -261,9 +266,10 @@ export function compareInferenceStrategies(input: {
   if (recommended.evidenceRefs.length === 0) {
     throw new Error("Recommended strategy requires at least one evidence reference.");
   }
-  const seed = sha256Hex(canonicalize({ agentId, objective, strategies: parsed, ts: Date.now() }));
+  const seed = sha256Hex(canonicalize({ agentId, objective, strategies: parsed, nonce: randomUUID() }));
   const strategyRunId = `strategy-run-${seed.slice(0, 16)}`;
   const runPath = strategyRunPath(workspace, agentId, strategyRunId);
+  const dir = recordDirectory(workspace, dirname(runPath), true)!;
   const routeFile = routePath(workspace, agentId);
   const checks = validationChecks({
     strategies: ranked,
@@ -291,8 +297,7 @@ export function compareInferenceStrategies(input: {
     })
   ];
 
-  let resourceManifest: EnforceResourceManifestRef | null = null;
-  let routeChange: InferenceRouteChange = {
+  const routeChange: InferenceRouteChange = {
     status: input.applyRoute ? "blocked" : "not-requested",
     routePath: routeFile,
     previousRoutePath: null,
@@ -302,13 +307,41 @@ export function compareInferenceStrategies(input: {
     reason: input.applyRoute ? "Route change blocked by policy validation." : "No route change requested."
   };
 
-  if (input.applyRoute && validationAccepted) {
-    const previous = existsSync(routeFile) ? readFileSync(routeFile, "utf8") : null;
-    const previousPath = previousRoutePath(workspace, agentId, strategyRunId);
-    ensureDir(strategyRunDir(workspace, agentId, strategyRunId));
-    if (previous !== null) {
-      writeFileAtomic(previousPath, previous, 0o600);
+  function save(routeChange: InferenceRouteChange): WriteInferenceStrategyRunResult {
+    const run: InferenceStrategyRun = {
+      schemaVersion: "2026-05-22",
+      strategyRunId,
+      workspace,
+      agentId,
+      createdAt: new Date().toISOString(),
+      objective,
+      recommendedStrategyId: recommended.strategyId,
+      confidence: recommended.metrics.confidence,
+      tradeoffSummary: tradeoffSummary(recommended, ranked),
+      strategies: ranked,
+      routeChange,
+      receipts,
+      signaturePath: null
+    };
+    const signedRun = { ...run, signaturePath: artifactSigPath(runPath) };
+    const bytes = Buffer.from(`${JSON.stringify(signedRun, null, 2)}\n`);
+    if (bytes.length > MAX_ROUTE_BYTES) throw new Error("Strategy record too large");
+    const signed = trySignArtifactFile({ workspace, path: runPath, artifactKind: "inference-strategy-run", bytes });
+    if (!signed && routeChange.liveResourceMutated) throw new Error("Cannot sign the strategy change");
+    try {
+      writeContained(dir, "strategy-run.json", signed ? bytes : `${JSON.stringify(run, null, 2)}\n`, 0o644);
+    } catch (error) {
+      if (signed) removeContained(dir, "strategy-run.json.sig");
+      throw error;
     }
+    return { run: signed ? signedRun : run, path: runPath, signaturePath: signed?.sigPath ?? null };
+  }
+
+  // Reject large inputs before touching a route. The final signed envelope is checked again with all receipts.
+  if (Buffer.byteLength(JSON.stringify(ranked, null, 2)) > MAX_ROUTE_BYTES) throw new Error("Strategy record too large");
+  if (input.applyRoute && validationAccepted) return updateRoute(workspace, agentId, previous => {
+    const previousPath = previousRoutePath(workspace, agentId, strategyRunId);
+    if (previous !== null) writeContained(dir, "previous-model-routes.json", previous, 0o600);
     const routeConfig = {
       schemaVersion: "2026-05-22",
       source: "inference-strategy-comparison",
@@ -325,26 +358,24 @@ export function compareInferenceStrategies(input: {
         previousRoutePath: previous === null ? null : previousPath
       }
     };
-    writeFileAtomic(routeFile, `${JSON.stringify(routeConfig, null, 2)}\n`, 0o644);
-    resourceManifest = enforceResourceManifestRef(writeEnforceResourceManifest({ workspace, agentId }));
-    routeChange = {
-      status: "accepted",
-      routePath: routeFile,
-      previousRoutePath: previous === null ? null : previousPath,
-      recommendedStrategyId: recommended.strategyId,
-      liveResourceMutated: true,
-      resourceManifest,
-      reason: "Route change accepted with policy approval and manifest evidence."
+    const applied = Buffer.from(`${JSON.stringify(routeConfig, null, 2)}\n`);
+    return {
+      next: applied,
+      finish: resourceManifest => {
+        receipts.push(receipt({
+          type: "strategy.commit", status: "accepted", strategyRunId, recommendedStrategyId: recommended.strategyId, checks,
+          evidenceRefs: [resourceManifest.manifestId, ...recommended.evidenceRefs]
+        }));
+        return save({
+          ...routeChange, status: "accepted", liveResourceMutated: true, resourceManifest,
+          previousRoutePath: previous === null ? null : previousPath,
+          appliedSha256: sha256Hex(applied), previousSha256: previous === null ? null : sha256Hex(previous),
+          reason: "The caller reported approval. The signed resource manifest records the route."
+        });
+      }
     };
-    receipts.push(receipt({
-      type: "strategy.commit",
-      status: "accepted",
-      strategyRunId,
-      recommendedStrategyId: recommended.strategyId,
-      checks,
-      evidenceRefs: [resourceManifest.manifestId, ...recommended.evidenceRefs]
-    }));
-  } else if (input.applyRoute) {
+  });
+  if (input.applyRoute) {
     receipts.push(receipt({
       type: "strategy.commit",
       status: "blocked",
@@ -355,66 +386,80 @@ export function compareInferenceStrategies(input: {
     }));
   }
 
-  const run: InferenceStrategyRun = {
-    schemaVersion: "2026-05-22",
-    strategyRunId,
-    workspace,
-    agentId,
-    createdAt: new Date().toISOString(),
-    objective,
-    recommendedStrategyId: recommended.strategyId,
-    confidence: recommended.metrics.confidence,
-    tradeoffSummary: tradeoffSummary(recommended, ranked),
-    strategies: ranked,
-    routeChange,
-    receipts,
-    signaturePath: null
-  };
-  ensureDir(strategyRunDir(workspace, agentId, strategyRunId));
-  writeFileAtomic(runPath, `${JSON.stringify(run, null, 2)}\n`, 0o644);
-  const signed = trySignArtifactFile({ workspace, path: runPath, artifactKind: "inference-strategy-run" });
-  const signedRun = signed ? { ...run, signaturePath: signed.sigPath } : run;
-  if (signed) {
-    writeFileAtomic(runPath, `${JSON.stringify(signedRun, null, 2)}\n`, 0o644);
-    trySignArtifactFile({ workspace, path: runPath, artifactKind: "inference-strategy-run" });
-  }
-  return { run: signedRun, path: runPath, signaturePath: signed?.sigPath ?? null };
+  return save(routeChange);
+}
+
+const MAX_ROUTE_BYTES = 16 * 1024 * 1024;
+
+/** Keep the comparison, file switch and manifest under the existing resource lock. Restore on a failed publication. */
+function updateRoute<T>(workspace: string, agentId: string, prepare: (current: Buffer | null) => {
+  next: Buffer | null;
+  finish: (manifest: EnforceResourceManifestRef) => T;
+}): T {
+  if (process.env.AMC_NO_SIGN === "1") throw new Error("Route changes require signing");
+  return withSignedResourceEdit<T>(workspace, agentId, publish => {
+    const root = recordDirectory(workspace, dirname(routePath(workspace, agentId)), true)!;
+    const current = readContainedOrNull(root, "model-routes.json", MAX_ROUTE_BYTES);
+    const { next, finish } = prepare(current);
+    if (next && next.length > MAX_ROUTE_BYTES) throw new Error("Route file too large");
+    const replace = (value: Buffer | null) => value === null
+      ? removeContained(root, "model-routes.json")
+      : writeContained(root, "model-routes.json", value, 0o644);
+    replace(next);
+    try {
+      return publish(finish);
+    } catch (error) {
+      replace(current);
+      throw error;
+    }
+  });
+}
+
+function readStrategy(workspace: string, agentId: string, id: string) {
+  const dir = recordDirectory(workspace, strategyRunDir(workspace, agentId, id));
+  if (!dir) return null;
+  const bytes = readContainedOrNull(dir, "strategy-run.json", MAX_ROUTE_BYTES);
+  if (!bytes) return null;
+  const run = JSON.parse(bytes.toString("utf8")) as InferenceStrategyRun;
+  if (run.strategyRunId !== id || run.agentId !== agentId) throw new Error("Strategy record does not match its folder");
+  return { run, dir, bytes };
+}
+
+function sortedStrategies(workspace: string, agentId: string) {
+  const dir = recordDirectory(workspace, strategyRoot(workspace, agentId));
+  return !dir ? [] : readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+    .flatMap(entry => readStrategy(workspace, agentId, entry.name) ?? [])
+    .sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt));
 }
 
 export function listInferenceStrategyRuns(input: { workspace: string; agentId?: string; limit?: number }): InferenceStrategyRun[] {
-  const agentId = normalizeAgentId(input.agentId ?? "default");
-  const dir = strategyRoot(input.workspace, agentId);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .map((entry) => strategyRunPath(input.workspace, agentId, entry))
-    .filter((path) => existsSync(path))
-    .map((path) => JSON.parse(readUtf8(path)) as InferenceStrategyRun)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, input.limit ?? Number.POSITIVE_INFINITY);
+  return sortedStrategies(input.workspace, normalizeAgentId(input.agentId ?? "default"))
+    .slice(0, input.limit ?? Number.POSITIVE_INFINITY).map(row => row.run);
+}
+
+function selectedStrategy(workspace: string, agentId: string, selector: string) {
+  const found = selector === "latest" ? sortedStrategies(workspace, agentId)[0] : readStrategy(workspace, agentId, selector);
+  if (!found) throw new Error("Inference strategy run not found");
+  return found;
 }
 
 export function loadInferenceStrategyRun(input: { workspace: string; agentId?: string; selector: string }): InferenceStrategyRun {
-  const agentId = normalizeAgentId(input.agentId ?? "default");
-  if (input.selector !== "latest") {
-    const directPath = strategyRunPath(input.workspace, agentId, input.selector);
-    if (existsSync(directPath)) {
-      return JSON.parse(readUtf8(directPath)) as InferenceStrategyRun;
-    }
-  }
-  const found = listInferenceStrategyRuns({ workspace: input.workspace, agentId, limit: input.selector === "latest" ? 1 : undefined })
-    .find((run) => input.selector === "latest" || run.strategyRunId === input.selector);
-  if (!found) {
-    throw new Error(`Inference strategy run not found: ${input.selector}`);
-  }
-  return found;
+  return selectedStrategy(input.workspace, normalizeAgentId(input.agentId ?? "default"), input.selector).run;
 }
 
 export function rollbackInferenceStrategyRun(input: { workspace: string; agentId?: string; selector: string }): InferenceStrategyRollbackResult {
   const workspace = resolve(input.workspace);
   const agentId = normalizeAgentId(input.agentId ?? "default");
-  const run = loadInferenceStrategyRun({ workspace, agentId, selector: input.selector });
-  const routeFile = run.routeChange.routePath;
-  const receiptPath = join(strategyRunDir(workspace, agentId, run.strategyRunId), "rollback-receipt.json");
+  const { run, dir, bytes } = selectedStrategy(workspace, agentId, input.selector);
+  const signature = readContainedOrNull(dir, "strategy-run.json.sig", 64 * 1024);
+  if (signature || run.signaturePath || run.routeChange.liveResourceMutated) {
+    if (!signature || !verifyArtifactBytesSignature({ workspace, artifactKind: "inference-strategy-run", bytes,
+      signature: JSON.parse(signature.toString("utf8")) })) throw new Error("Invalid strategy signature");
+  }
+  const routeFile = routePath(workspace, agentId);
+  const receiptPath = join(dir, "rollback-receipt.json");
+
   if (run.routeChange.status !== "accepted" || !run.routeChange.liveResourceMutated) {
     const blocked: InferenceStrategyRollbackResult = {
       schemaVersion: "2026-05-22",
@@ -424,23 +469,24 @@ export function rollbackInferenceStrategyRun(input: { workspace: string; agentId
       receiptPath,
       reason: "No accepted live route change exists for this strategy run."
     };
-    writeFileAtomic(receiptPath, `${JSON.stringify(blocked, null, 2)}\n`, 0o644);
+    writeContained(dir, "rollback-receipt.json", `${JSON.stringify(blocked, null, 2)}\n`, 0o644);
     return blocked;
   }
-  if (run.routeChange.previousRoutePath && existsSync(run.routeChange.previousRoutePath)) {
-    writeFileAtomic(routeFile, readFileSync(run.routeChange.previousRoutePath, "utf8"), 0o644);
-  } else if (existsSync(routeFile)) {
-    rmSync(routeFile, { force: true });
-  }
-  writeEnforceResourceManifest({ workspace, agentId });
-  const rolledBack: InferenceStrategyRollbackResult = {
-    schemaVersion: "2026-05-22",
-    strategyRunId: run.strategyRunId,
-    status: "rolled-back",
-    routePath: routeFile,
-    receiptPath,
-    reason: "Route restored to the prior manifest-covered state."
-  };
-  writeFileAtomic(receiptPath, `${JSON.stringify(rolledBack, null, 2)}\n`, 0o644);
-  return rolledBack;
+  return updateRoute(workspace, agentId, current => {
+    const previous = readContainedOrNull(dir, "previous-model-routes.json", MAX_ROUTE_BYTES);
+    if (!current || sha256Hex(current) !== run.routeChange.appliedSha256 ||
+        (previous === null ? null : sha256Hex(previous)) !== run.routeChange.previousSha256)
+      throw new Error("The active route or its saved predecessor does not match this strategy run");
+    return {
+      next: previous,
+      finish: () => {
+        const rolledBack: InferenceStrategyRollbackResult = {
+          schemaVersion: "2026-05-22", strategyRunId: run.strategyRunId, status: "rolled-back",
+          routePath: routeFile, receiptPath, reason: "Route restored to the prior manifest-covered state."
+        };
+        writeContained(dir, "rollback-receipt.json", `${JSON.stringify(rolledBack, null, 2)}\n`, 0o644);
+        return rolledBack;
+      }
+    };
+  });
 }

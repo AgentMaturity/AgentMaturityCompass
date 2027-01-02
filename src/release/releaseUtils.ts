@@ -11,11 +11,12 @@ import { extractValidatedTarGzipArchive, type TarArchiveLimits } from "../securi
  *
  * Raw `tar -xzf` on an archive from outside the workspace is a path-traversal
  * and zip-bomb risk: a member named ../../etc/x escapes the destination, and a
- * small archive can expand without bound. These bounds mirror the ones the
- * passport and plugin verifiers already use.
+ * small archive can expand without bound. The size bounds mirror the ones the
+ * passport and plugin verifiers already use. The entry bound is higher, because
+ * a release carries AMC's own package: about 10,000 files and folders.
  */
 const AMC_ARCHIVE_LIMITS: TarArchiveLimits = {
-  maxEntries: 10_000,
+  maxEntries: 20_000,
   maxCompressedBytes: 128 * 1024 * 1024,
   maxEntryBytes: 128 * 1024 * 1024,
   maxTotalBytes: 512 * 1024 * 1024,
@@ -42,10 +43,12 @@ export function runChecked(
   const out = spawnSync(cmd, args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, ...extraEnv }
+    env: { ...process.env, ...extraEnv },
+    maxBuffer: 64 * 1024 * 1024 // npm pack lists every file of the package.
   });
   if (out.status !== 0) {
-    throw new Error(`Command failed: ${cmd} ${args.join(" ")}\n${(out.stdout ?? "") + (out.stderr ?? "")}`);
+    const reason = out.error ? `${out.error.message}\n` : "";
+    throw new Error(`Command failed: ${cmd} ${args.join(" ")}\n${reason}${(out.stdout ?? "") + (out.stderr ?? "")}`);
   }
   return {
     stdout: out.stdout ?? "",

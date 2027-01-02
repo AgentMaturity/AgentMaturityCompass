@@ -8,18 +8,22 @@
  * ponytail: a harness outside the list that runs commands in a pseudo-terminal passes both checks (docs/VAULT.md says
  * so); naming it here is the upgrade.
  */
+import { resolve } from "node:path";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { getMode, OWNER_ONLY_COMMAND_PATHS } from "../mode/mode.js";
+import { STARTED_BY_AI } from "../utils/providerKeys.js";
 import { forgetRememberedUnlock, rememberedUnlockLocation } from "./passphraseStore.js";
 import { lockVault, unlockVault, vaultExists, vaultOpensWith, vaultStatus } from "./vault.js";
+import { isVaultLockedError } from "./vaultLockedError.js";
 
 /**
- * Set by an AMC-launched agent (AMC_LEASE, AMC_TOKEN, AMC_EVALUATED_AGENT) or by a coding-agent harness in the commands
- * it runs: Claude Code (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT), Codex (CODEX_*), Gemini CLI (GEMINI_CLI), pi (PI_CODING_AGENT).
+ * Set by an AMC-launched agent (AMC_LEASE, AMC_TOKEN, AMC_EVALUATED_AGENT), by AMC in the commands and hooks it runs for
+ * an AI (AMC_STARTED_BY_AI), or by a coding-agent harness in the commands it runs: Claude Code (CLAUDECODE,
+ * CLAUDE_CODE_ENTRYPOINT), Codex (CODEX_*), Gemini CLI (GEMINI_CLI), pi (PI_CODING_AGENT).
  */
 export const AGENT_ENV_MARKERS: readonly string[] = [
-  "AMC_LEASE", "AMC_TOKEN", "AMC_EVALUATED_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX",
+  "AMC_LEASE", "AMC_TOKEN", "AMC_EVALUATED_AGENT", STARTED_BY_AI, "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX",
   "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_CI", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "GEMINI_CLI", "PI_CODING_AGENT"
 ];
 
@@ -67,8 +71,10 @@ const DSAR_SIGNING_PATHS = [
 
 const GOVERNANCE_PREFIXES = [
   ...DSAR_SIGNING_PATHS,
-  "user", "trust", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
-  "connect hooks remove", "lease issue", "gateway", "ticket issue", "workorder", "notary sign", "mcp add", "mcp sign"
+  "watch profiler-start", "compliance init", "compliance regulatory-check", "budgets sign", "guardrails enable", "guardrails disable", "guardrails profile",
+  "account", "user", "trust", "rules", "sandbox sites", "sandbox servers", "firewall", "policy", "tools", "keys", "identity", "sso", "scim", "ops sign", "studio lan", "connect hooks install",
+  "connect hooks remove", "native-extension hooks trust", "native-extension hooks untrust", "lease issue", "gateway", "ticket issue", "workorder", "notary sign",
+  "mcp add", "mcp bring", "bring", "mcp sign", "mcp review", "mcp on", "mcp remove", "mcp test", "mcp login", "mcp logout", "skills by-itself", "skills plugin", "plugin off", "plugin on", "pass"
 ];
 
 /** D4: the owner-only commands plus the signing prefixes; an entry's command part is the text before any ` --`. */
@@ -81,11 +87,22 @@ export function isGovernancePath(path: string): boolean {
 }
 
 /** Governance paths that sign nothing (reads, checks, `down`): they run without the question (skeptic SK-6). */
-const READS = new Set(["vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
-  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "trust status", "identity verify",
+const READS = new Set(["sandbox sites", "sandbox servers", "rules folders", "rules show", "rules try", "rules propose", "vault status", "vault lock", "vault forget", "user list", "user verify", "keys list", "down", "connect hooks health",
+  "firewall status", "firewall events", "tools list", "tools verify", "gateway status", "gateway verify-config", "trust status", "trust workspace", "trust freshness", "identity verify",
   "identity workload-trust show", "identity workload-trust verify", "policy controls", "policy simulate", "policy test", "policy pack list",
-  "policy pack describe", "policy pack diff", "policy scope list", "policy action verify", "policy action logic show", "policy approval verify",
-  "workorder list", "workorder show", "workorder verify", "integrations source observe"]);
+  "policy pack describe", "policy pack diff", "policy scope list", "policy scope compile", "policy action verify", "policy action logic show", "policy action logic compile", "policy approval verify",
+  "workorder list", "workorder show", "workorder verify", "integrations source observe", "pass list"]);
+
+/** Governance paths that first look what is there. They ask when something will be signed (askBeforeSigning), so a look needs no keys. */
+const LATER = new Set(["bring", "mcp bring", "mcp review", ...["bring", "update", "never", "ask", "allow", "only", "remove", "folders add", "folders remove"].map(name => `rules ${name}`),
+  "sandbox sites add", "sandbox sites remove", ...["on", "off", "add", "remove"].map(word => `sandbox servers ${word}`)]);
+
+/** Someone who typed `amc account` asked for exactly this signature and never saw a passphrase: plain words, and Enter goes on. */
+const ACCOUNT_DECLINED = "AMC left your account unchanged. Type amc account again. Then answer y to continue.";
+const ACCOUNT_QUESTION = { message: "AMC signs your account with the keys of this folder. Go on?", default: true } as const;
+/** Nobody ever saw a passphrase that AMC made, so the question says what a yes does, and a no says how to go on. */
+const openWith = (path: string, place: string): string => `amc ${path} signs with the keys of this folder. Open them with the passphrase saved in ${place}?`;
+const answerYes = (path: string): string => `AMC signed nothing, because you answered no. To go on, type amc ${path} again and answer y.`;
 
 /**
  * D4: a governance command whose vault was opened from the remembered store (not from AMC_VAULT_PASSPHRASE or a prompt)
@@ -94,28 +111,37 @@ const READS = new Set(["vault status", "vault lock", "vault forget", "user list"
  * prompt instead. Without a terminal on stdin the question cannot be asked; that counts as N. The question goes to stderr,
  * so it reaches the operator when stdout is piped and never lands in a command's output.
  */
-export async function confirmRememberedUnlock(workspace: string, path: string): Promise<void> {
+export async function confirmRememberedUnlock(workspace: string, path: string, now = false): Promise<void> {
   const location = rememberedUnlockLocation(workspace);
-  if (location === null || !isGovernancePath(path) || READS.has(path) || OWN_FACTOR.has(path)) return;
-  const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
-  const confirmed = process.stdin.isTTY === true && (await ask<{ sign: boolean }>([{
-    type: "confirm", name: "sign", default: false,
-    message: `Use the vault passphrase saved in ${location} to sign amc ${path}?`
-  }])).sign === true;
-  if (confirmed) return;
-  lockVault(workspace);
-  forgetRememberedUnlock(workspace);
-  declineRememberedStore();
+  if (location === null || !isGovernancePath(path) || READS.has(path) || OWN_FACTOR.has(path) || (LATER.has(path) && !now)) return;
+  let confirmed = false;
+  try {
+    const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
+    confirmed = interactiveOperator({ workspace }).ok && (await ask<{ sign: boolean }>([{
+      type: "confirm", name: "sign", default: false,
+      message: openWith(path, location), ...(path === "account" && ACCOUNT_QUESTION)
+    }])).sign === true;
+    if (confirmed) return;
+  } finally {
+    if (!confirmed) {
+      lockVault(workspace);
+      forgetRememberedUnlock(workspace);
+      declineRememberedStore();
+    }
+  }
+  if (path === "account") throw new Error(ACCOUNT_DECLINED);
+  saidNo = true;
+  if (now) stopBeforeQuestions(path);
   process.stderr.write(`${chalk.gray("Vault left locked.")}\n`);
 }
 
 /** Governance paths that take the passphrase at their own prompt (confirmOperatorFactor); asking first would ask twice. */
-const OWN_FACTOR = new Set(["trust pin-monitor"]);
+const OWN_FACTOR = new Set(["trust pin-monitor", "skills by-itself", "skills plugin", "plugin off", "plugin on"]);
 
 /** The signing prefixes (not every owner-only path: init, vault and keys commands collect their own passphrase). */
 function signsWithVault(path: string): boolean {
   return GOVERNANCE_PREFIXES.some((entry) => path === entry || path.startsWith(`${entry} `)) && !READS.has(path) && !path.startsWith("keys")
-    && !OWN_FACTOR.has(path);
+    && !OWN_FACTOR.has(path) && !LATER.has(path);
 }
 
 /**
@@ -124,11 +150,29 @@ function signsWithVault(path: string): boolean {
  */
 export async function unlockSavedForReading(workspace: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
-  if (!interactiveOperator({ workspace, env }).ok) return;
+  if (asked.has(resolve(workspace)) || !interactiveOperator({ workspace, env }).ok) return;
   const scratch: NodeJS.ProcessEnv = { ...env, AMC_VAULT_PASSPHRASE: "" };
   const { loadLocalVaultPassphrase } = await import("./localPassphrase.js");
   const saved = loadLocalVaultPassphrase(workspace, scratch).loaded ? scratch.AMC_VAULT_PASSPHRASE ?? "" : "";
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) unlockVault(workspace, saved);
+}
+
+/**
+ * These commands collect more answers for a signed change, or can only sign and explain a closed key in words of their own.
+ * A preview can still run with closed keys.
+ */
+const SIGNED_QUESTIONS = new Set([
+  "user init", "user add", "user revoke", "workorder create", "target set", "studio lan enable", "studio lan disable",
+  "backup create", "backup restore", "backup open", "vault passphrase", "vault rotate-keys", "keys rotate", "keys revoke",
+  "pass make", "pass end", "budgets sign", "tools sign", "compliance init", "compliance regulatory-check", "watch profiler-start", ...DSAR_SIGNING_PATHS
+]);
+
+type SigningOptions = { dryRun?: boolean; spareCode?: boolean };
+function stopBeforeQuestions(path: string, options: SigningOptions = {}): void {
+  if (!saidNo) return;
+  // Password recovery explains why a spare code needs the keys before it asks for the code.
+  if (SIGNED_QUESTIONS.has(path) || (path === "user password" && !options.spareCode)
+    || ((path === "connect hooks install" || path === "connect hooks remove") && !options.dryRun)) throw new Error(answerYes(path));
 }
 
 /**
@@ -138,9 +182,66 @@ export async function unlockSavedForReading(workspace: string, env: NodeJS.Proce
  * continues locked, so a command that signs nothing still runs. The vault is unlocked in this process only, never through
  * the environment. Agents (marker or agent mode) and shells without a terminal keep the refusal.
  */
-export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  if (!signsWithVault(path) || (env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
+export async function askToUnlockForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv = process.env, options?: SigningOptions): Promise<void> {
+  if (signsWithVault(path)) await askForSigning(workspace, path, env);
+  stopBeforeQuestions(path, options);
+}
+
+/**
+ * A command that stopped because it could not sign. Most commands learn only while they work whether they sign, so they
+ * are not in the list above. The same person is asked the same question then, once, and the answer says whether the
+ * command may start again, which is what the refusal tells them to do by hand.
+ */
+export async function opensAfterRefusal(error: unknown, workspace: string, path: string): Promise<boolean> {
+  if (!causes(error).some(stoppedAtTheLock)) return false;
+  const first = !asked.has(resolve(workspace));
+  if (first) await askForSigning(workspace, path, process.env);
+  if (saidNo) throw new Error(answerYes(path));
+  return first && vaultStatus(workspace).unlocked;
+}
+
+/**
+ * For a command that puts questions to a person and signs their answers at the end. One that stops at the lock starts again
+ * from its beginning (opensAfterRefusal), so the passphrase comes before the first question. Without it nothing is asked.
+ * Also for a command that answers closed keys in its own words, because opensAfterRefusal never hears of those.
+ */
+export async function unlockBeforeQuestions(workspace: string, path: string, unchanged: string): Promise<void> {
+  const { env, stdin } = process;
+  if (!saidNo) await askForSigning(workspace, path, env, true);
+  if (stdin.isTTY !== true || !vaultExists(workspace) || vaultStatus(workspace).unlocked) return;
+  if ((env.AMC_VAULT_PASSPHRASE ?? "") !== "" || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim() !== "" || env.AMC_NO_SIGN === "1") return;
+  throw new Error(`${unchanged} ${saidNo ? answerYes(path) : `AMC signs it with the keys of this folder, and they are locked. Type amc ${path} again when you have the vault passphrase.`}`);
+}
+
+/** A measurement also works without keys, but then it shows no level. A person is asked once, and an empty answer goes on without. True: the keys are open. */
+export async function askBeforeMeasuring(workspace: string, path: string): Promise<boolean> {
+  await askForSigning(workspace, path, process.env);
+  return vaultStatus(workspace).unlocked;
+}
+
+/** The question for the keys at the moment when one of those commands (LATER) has something to sign. Once, and a no ends the command. */
+export async function askBeforeSigning(workspace: string, path: string, unchanged: string): Promise<void> {
+  if (!agreed && LATER.has(path)) await confirmRememberedUnlock(workspace, path, true);
+  if (!saidNo) agreed = true;
+  await unlockBeforeQuestions(workspace, path, unchanged);
+}
+
+/** Nothing was signed, or the words of the records are locked, so a command that checks them first went no further. */
+const stoppedAtTheLock = (error: unknown): boolean => isVaultLockedError(error) || (error instanceof Error && error.message.includes("payload authentication failed"));
+
+function causes(error: unknown, depth = 0): unknown[] {
+  return error instanceof Error && depth < 8 ? [error, ...causes(error.cause, depth + 1)] : [];
+}
+
+const asked = new Set<string>();
+let saidNo = false, agreed = false;
+
+async function askForSigning(workspace: string, path: string, env: NodeJS.ProcessEnv, needed = false): Promise<void> {
+  if ((env.AMC_VAULT_PASSPHRASE ?? "").length > 0 || (env.AMC_VAULT_PASSPHRASE_FILE ?? "").trim().length > 0) return;
   if (!vaultExists(workspace) || vaultStatus(workspace).unlocked || !interactiveOperator({ workspace, env }).ok) return;
+  const root = resolve(workspace);
+  if (asked.has(root)) return;
+  asked.add(root);
   const ask = inquirer.createPromptModule({ input: process.stdin, output: process.stderr });
   // A folder set up by bare `amc` keeps its passphrase in .amc/local-vault-passphrase, which the person never saw. It is
   // offered by name (same gates as loadLocalVaultPassphrase: not an agent, and only a vault this machine created), with
@@ -150,12 +251,16 @@ export async function askToUnlockForSigning(workspace: string, path: string, env
   const saved = loadLocalVaultPassphrase(workspace, scratch).loaded ? scratch.AMC_VAULT_PASSPHRASE ?? "" : "";
   if (saved.length > 0 && vaultOpensWith(workspace, saved)) {
     const { useSaved } = await ask<{ useSaved: boolean }>([{ type: "confirm", name: "useSaved", default: false,
-      message: `Use the vault passphrase AMC saved in .amc/local-vault-passphrase to sign amc ${path}?` }]);
+      message: openWith(path, ".amc/local-vault-passphrase"), ...(path === "account" && ACCOUNT_QUESTION) }]);
     if (useSaved === true) { unlockVault(workspace, saved); return; }
+    declineRememberedStore();
+    if (path === "account") throw new Error(ACCOUNT_DECLINED);
+    saidNo = true;
+    return; // it is the one passphrase that opens this vault, so there is nothing else to type
   }
   const { passphrase } = await ask<{ passphrase: string }>([{
     type: "password", name: "passphrase", mask: "*",
-    message: `amc ${path} signs with the vault keys. Vault passphrase (empty to continue without):`,
+    message: `amc ${path} signs with the vault keys. Vault passphrase${needed ? "" : " (empty to continue without)"}:`,
     validate: (value: string) => value.length === 0 || vaultOpensWith(workspace, value) || "That passphrase does not open this workspace's vault."
   }]);
   if (passphrase.length > 0) unlockVault(workspace, passphrase);
@@ -171,7 +276,7 @@ export interface OperatorFactor {
   readonly user: string;
   readonly host: string;
   /** How the signing vault was unlocked for this command. */
-  readonly how: "typed-passphrase" | "owner-sign-in" | "no-vault";
+  readonly how: "typed-passphrase" | "owner-sign-in" | "owner-password" | "no-vault";
   /** What was checked, in words. */
   readonly checked: string;
 }
@@ -208,6 +313,10 @@ export async function confirmOperatorFactor(workspace: string, command: string, 
   }
   const ask = io.ask ?? (async (message: string) => (await inquirer.createPromptModule({ input: process.stdin, output: process.stderr })<{ passphrase: string }>([
     { type: "password", name: "passphrase", mask: "*", message }])).passphrase);
+  // Nobody ever saw a passphrase that AMC made for this folder, so the question alone would lead nowhere.
+  const made = async (): Promise<string | null> => (await import("./localPassphrase.js")).loadLocalVaultPassphrase(workspace, { ...process.env, AMC_VAULT_PASSPHRASE: "" }).loaded ? ".amc/local-vault-passphrase" : null;
+  const kept = rememberedUnlockLocation(workspace) ?? await made();
+  if (kept !== null) process.stderr.write(`AMC remembers the passphrase of this folder in ${kept}.\nLook it up there, or choose one that you know: amc vault passphrase\n`);
   const typed = await ask("Vault passphrase, typed for this command:");
   if (!vaultOpensWith(workspace, typed)) throw new Error(`The passphrase does not open this workspace's vault. ${command} changed nothing.`);
   unlockVault(workspace, typed);

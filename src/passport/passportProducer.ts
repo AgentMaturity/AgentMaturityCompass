@@ -112,7 +112,7 @@ function captureArtifactCreation(input: {
       const exported = await appendTransparencyEntryAttemptAsync({ workspace, type: "PASSPORT_EXPORTED", agentId, artifact }, {
         beforeCommit() { finalOutputs(); created.assertCurrent(); }, beforeMember: finalOutputs
       });
-      exportedHash = exported.entry.hash; finalOutputs(); exported.assertCurrent();
+      exportedHash = exported.entry.hash; collection.checkRecordAgain(); finalOutputs(); exported.assertCurrent();
       const result: PassportCreateResult = { outFile, sha256, passport, signature: signed.signature, piiScan, cachePath: saved.path, cacheSigPath: saved.sigPath,
         transparencyCreatedHash: createdHash, transparencyExportedHash: exportedHash, attestation: writeExportAttestation(workspace, outFile, "amcpass", sha256) };
       return Object.freeze({ result, assertCurrent() { finalOutputs(); exported.assertCurrent(); },

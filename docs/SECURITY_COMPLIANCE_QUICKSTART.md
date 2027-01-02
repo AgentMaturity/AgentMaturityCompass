@@ -1,32 +1,19 @@
-# Security & Compliance Quickstart
+# Review a record before relying on it
 
-If you care about agent risk, evidence quality, auditability, and deployment trust, start here.
+[Install AMC](INSTALL.md#option-b-from-github-development). Use a separate folder with made-up data.
+Run `amc chat --provider stub --tools none`. Enter a short question, then type `/exit`.
+This tests recording. No AI judges the question.
 
-## Goal
+## Check what happened
 
-Understand whether AMC produces evidence and control surfaces strong enough for real security/compliance workflows.
+1. Type `amc session check` for the chat and [`amc verify`](CHECK_RECORDS.md) for the whole folder. If AMC cannot verify the record, keep the files. Use `amc verify --repair` to read the options.
+2. Compare the [recorder fingerprint](GETTING_STARTED.md#pin-your-monitor-key-once-per-workspace) with a trusted copy held elsewhere. A key from the same folder alone cannot establish trust.
+3. Identify who supplied each fact. A person’s statement, a report from another program and an action AMC observed carry different weight.
+4. Compare the answer with the original question. A valid signature can accompany a wrong answer.
 
-## Start here
+## Decide what you can share
 
-1. `docs/SECURITY.md`
-2. `docs/security/THREAT_MODEL.md`
-3. `docs/OPS_HARDENING.md`
-4. `docs/EU_AI_ACT_COMPLIANCE.md`
-5. `docs/AUDIT_BINDER.md`
-
-## Suggested first commands
-
-```bash
-amc doctor
-amc assurance run --all
-amc audit binder create --scope workspace --out binder.amcaudit
-amc compliance report --framework iso-42001
-```
-
-## Questions this path should answer
-
-- Is the evidence chain tamper-resistant?
-- Can the evaluated agent fake its maturity score?
-- Are the controls documented clearly enough for review?
-- Is there a deployment hardening story?
-- Are the outputs usable in an audit or readiness review?
+Read the [threat model](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/security/THREAT_MODEL.md) and [security guide](SECURITY.md).
+Review the [case file instructions](AUDIT_BINDER.md) before sharing evidence.
+A reviewer needs the right public key from a trusted source.
+A score or signed file cannot establish legal compliance.

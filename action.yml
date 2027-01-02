@@ -1,35 +1,59 @@
 name: "Agent Maturity Compass"
-description: "Score your AI agent across 8 trust surfaces in CI, fail the build below a grade, and optionally generate a signed fix plan."
+description: "Check for regressions in signed assessment history. Choose a letter grade for a full eight-module run."
 branding:
   icon: "shield"
   color: "green"
 inputs:
   fail-below:
-    description: "Fail the job if the overall grade is below this (A+, A, A-, B+, B, B-, C+, C, C-, D+, D, D-, F)."
+    description: "Use regression to compare previously measured levels for the same agent, or set a minimum overall letter grade."
     required: false
-    default: "B"
+    default: "regression"
+  baseline-sha256:
+    description: "Optional SHA-256 of a reviewed diagnostic report in this agent's signed history. Only for regression."
+    required: false
+    default: ""
   fix:
-    description: "Also generate a signed fix plan for any gaps (true/false)."
+    description: "Request the full assessment and a fix plan. This can contact the configured model."
     required: false
     default: "false"
 runs:
   using: "composite"
   steps:
+    # AMC is built from this action's own checkout, so the program knows the options that this file passes. A release that
+    # does not know "regression" ignores the word and lets every run pass.
+    - name: Set up pnpm
+      uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      with:
+        version: 10.33.0
+        # The caller's package.json can pin another pnpm, which stops this step: look at a path that no caller has.
+        package_json_file: .amc-action/no-caller-manifest.json
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: "22"
     - name: Install AMC
       id: install-amc
       shell: bash
+      env:
+        AMC_VAULT_PASSPHRASE: ""
       run: |
         set -euo pipefail
-        VERSION="1.2.0"
-        bash "$GITHUB_ACTION_PATH/amc-action/install-cli.sh" "$VERSION" "$VERSION" "$GITHUB_ACTION_PATH"
+        bash "$GITHUB_ACTION_PATH/amc-action/install-cli.sh" local "" "$GITHUB_ACTION_PATH"
     - name: Run AMC assessment
       shell: bash
       env:
         AMC_CLI: ${{ steps.install-amc.outputs.cli }}
         AMC_FIX: ${{ inputs.fix }}
         AMC_FAIL_BELOW: ${{ inputs.fail-below }}
+        AMC_BASELINE_SHA256: ${{ inputs.baseline-sha256 }}
       run: |
         set -euo pipefail
         args=(run --ci --fail-below "${AMC_FAIL_BELOW}")
-        if [ "$AMC_FIX" = "true" ]; then args+=(--fix); fi
+        if [ -z "$AMC_FAIL_BELOW" ]; then echo "Choose regression or a minimum letter grade." >&2; exit 2; fi
+        if [ -n "$AMC_BASELINE_SHA256" ]; then args+=(--baseline-sha256 "$AMC_BASELINE_SHA256"); fi
+        if [ "$AMC_FIX" = "true" ]; then
+          args+=(--fix)
+        elif [ "$AMC_FAIL_BELOW" = "regression" ]; then
+          args+=(--score-only)
+        fi
         node "$AMC_CLI" "${args[@]}"

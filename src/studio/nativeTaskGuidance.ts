@@ -1,9 +1,10 @@
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
-import { cancelApprovalRequestForIntent } from "../approvals/approvalEngine.js";
+import { approvalStatusPayload, cancelApprovalRequestForIntent } from "../approvals/approvalEngine.js";
 import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
 import { inspectRuntimeFirewallPolicy } from "../runtime/firewall.js";
 import { requireWorkspaceTrust, suppliedTrustConsent } from "../security/workspaceTrust.js";
 import { NativeTaskServiceError, type NativeTaskSteerResult } from "./nativeTaskTypes.js";
+import { timeWords, type ChatTimes } from "./chatTimes.js";
 import type { NativeTaskDescriptor } from "./nativeTaskDescriptors.js";
 import { nativeTurnFailure, nativeTurnFailureWords, turnFailureWords, withdrawalWords, type TurnFailure, type Withdrawal } from "./nativeResidency.js";
 import { readNativeTaskProjection } from "./nativeTaskProjection.js";
@@ -48,13 +49,23 @@ export function workspaceToolBlockers(workspace: string, readinessBlockers: read
 }
 
 /** The kept failure of the descriptor's current revision in words (a refusal, or a runtime stopped as unresponsive), or null. */
-export const keptFailureWords = (d: NativeTaskDescriptor): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure) : null;
+export const keptFailureWords = (d: NativeTaskDescriptor, workspace?: string): string | null => d.lastFailure?.revision === d.revision ? turnFailureWords(d.lastFailure, d.provider === "chatgpt", workspace) : null;
 /** A task's error when no runtime of this process holds it: the kept failure of its latest turn, else a possibly started one. */
-export const restingError = (d: NativeTaskDescriptor): string | null => keptFailureWords(d)
-  ?? (d.pendingTurn ? "The prior submission may have started. No request was replayed; inspect evidence and explicitly resume before a new turn." : null);
+export const restingError = (d: NativeTaskDescriptor, workspace?: string): string | null => keptFailureWords(d, workspace)
+  ?? (!d.sessionId && d.retiringLeaseIds?.length
+    ? "No session is attached. If the start was interrupted, choose End temporary permission. Studio will not resend the prompt." : null)
+  ?? (d.trial?.approvedPlan && !d.sessionId ? d.pendingTurn
+    ? "Studio saved this request. No session is attached yet. Check its status or cancel the pending start."
+    : "The start stopped with no attached model session. Review a new run when you are ready." : null)
+  ?? (d.pendingTurn && !d.sessionId && d.tools === "workspace"
+    ? "No session is attached. Check the earlier request before sending another prompt. Studio did not replay it." : null)
+  ?? (d.pendingTurn ? "AMC stopped before the last answer was finished. It did not send your message a second time. Read the chat, then go on with your next message." : null);
 /** A running turn Studio stopped at the end of its runtime's lifetime (the lease it was minted with ends then), with what was withdrawn. */
-export const lifetimeStopWords = (result: Withdrawal): string => ["Studio stopped this task's runtime at the end of its one-hour lifetime, so the running turn was stopped.",
-  withdrawalWords(result), "Resume the task to continue; the action is asked for again."].filter(Boolean).join(" ");
+export const lifetimeStopWords = ({ lifetimeMs }: ChatTimes) => (result: Withdrawal): string => [`AMC ends the program behind a chat after ${timeWords(lifetimeMs)}, so the answer that was being written was stopped.`,
+  withdrawalWords(result), "Send a message to go on. The action is asked for again."].filter(Boolean).join(" ");
+/** A plan chat has no tools, so nothing is withdrawn; its pass from OpenAI ends before the runtime does. */
+export const planPassStopWords = (): string => "The pass from OpenAI for this chat ended, so AMC stopped the answer. If some words arrived, they are not a finished answer. "
+  + "Go on with this chat and send it again. AMC says so if you must sign in first.";
 
 /**
  * Review M1-4: after a failed or force-closed turn, re-read the session's own pending approval requests from the store
@@ -104,7 +115,7 @@ interface TaskRef { readonly workspace: string; readonly sessionId: string | nul
 export function failedTurnOutcome(task: TaskRef, error: unknown, revision: number): { readonly withdrawal: Withdrawal; readonly failure: TurnFailure | null; readonly error: string } {
   const withdrawal = withdrawStrandedApprovals(task.workspace, task.sessionId, task.agentId);
   const turnFailure = nativeTurnFailure(error, revision), failure = turnFailure && { ...turnFailure, ...withdrawal };
-  const words = failure ? turnFailureWords(failure)
+  const words = failure ? turnFailureWords(failure, false, task.workspace)
     : `${error instanceof NativeTaskServiceError ? error.message : nativeTurnFailureWords(error)} ${withdrawalWords(withdrawal)}`.trim();
   return { withdrawal, failure, error: words };
 }
@@ -120,8 +131,44 @@ export function endedTurnState(task: TaskRef, reason: string): { readonly withdr
 }
 
 /** Review M1-1: Studio options whose client pauses only for a notice `sessionWaitJustified` confirms for this task. */
-export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => TaskRef): AMCNativeClientOptions =>
-  bindStudioPersonWaitCheck(options, (noticeSession, wait) => { const ref = task(); return sessionWaitJustified(ref.workspace, ref.sessionId, ref.agentId, noticeSession, wait); });
+export const bindTaskWaitCheck = (options: AMCNativeClientOptions, task: () => TaskRef, raised?: (id: string) => void): AMCNativeClientOptions =>
+  bindStudioPersonWaitCheck(options, (noticeSession, wait) => {
+    const ref = task();
+    if (!sessionWaitJustified(ref.workspace, ref.sessionId, ref.agentId, noticeSession, wait)) return false;
+    raised?.(wait.approvalRequestId);
+    return true;
+  });
+
+/** `CHAT_WAITS`: an answer ended with a plan or a question. Which of the two, and in which chat, stands only in the list of its person. */
+export type ApprovalNotice = (type: "CHAT_WAITS" | "APPROVAL_REQUEST_CREATED" | "APPROVAL_CANCELLED" | "APPROVAL_EXPIRED" | "APPROVAL_CONSUMED", agentId: string) => void;
+
+/** Heartbeats repeat. Announce each verified wait once, and check for withdrawals made inside the child at turn end. */
+export function approvalUpdates(workspace: string, notify?: ApprovalNotice): {
+  raised(task: NativeTaskDescriptor, id: string): void;
+  settled(task: NativeTaskDescriptor): void;
+} {
+  const waiting = new Map<string, Set<string>>();
+  return {
+    raised({ taskId, agentId }, id) {
+      if (!notify) return;
+      const ids = waiting.get(taskId) ?? new Set<string>();
+      if (ids.has(id)) return;
+      ids.add(id);
+      waiting.set(taskId, ids);
+      notify("APPROVAL_REQUEST_CREATED", agentId);
+    },
+    settled({ taskId, agentId }) {
+      const ids = waiting.get(taskId);
+      waiting.delete(taskId);
+      for (const approvalId of ids ?? []) {
+        try {
+          const { status } = approvalStatusPayload({ workspace, agentId, approvalId });
+          if (status === "CANCELLED" || status === "EXPIRED" || status === "CONSUMED") notify?.(`APPROVAL_${status}`, agentId);
+        } catch { /* A missing record cannot confirm a change. */ }
+      }
+    }
+  };
+}
 
 /**
  * Review M1-4, a stop during a turn (the runtime is gone): withdraw what is still pending, joined with what the failed turn

@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { pathExists, readUtf8 } from "../utils/fs.js";
+import { childPath, containedPath } from "../utils/pathSafety.js";
+import { UnverifiedRecordError } from "../utils/unverifiedRecordError.js";
 import { verifySignedFileWithAuditor, type SignedFileVerification } from "../org/orgSigner.js";
 import type { FourC } from "./fourCs.js";
 import { FOUR_CS } from "./fourCs.js";
@@ -129,27 +132,24 @@ export function transformMapSigPath(workspace: string): string {
   return `${transformMapPath(workspace)}.sig`;
 }
 
-function agentTransformDir(workspace: string, agentId: string): string {
-  return join(workspace, ".amc", "agents", agentId, "transform");
-}
-
-function nodeTransformDir(workspace: string, nodeId: string): string {
-  return join(workspace, ".amc", "org", "transform", nodeId);
+/** The scope's own folder. Its plans, snapshots, attestations and latest plan are all inside. */
+export function transformScopeDir(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): string {
+  if (scope.type === "AGENT") return join(childPath(join(workspace, ".amc", "agents"), "the agents folder", scope.agentId), "transform");
+  const nodes = join(workspace, ".amc", "org", "transform");
+  containedPath(nodes, "the transform plans folder", scope.nodeId); // a stored node id may hold a separator, so it is held to the store
+  return join(nodes, scope.nodeId);
 }
 
 function transformPlansDir(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): string {
-  const root = scope.type === "AGENT" ? agentTransformDir(workspace, scope.agentId) : nodeTransformDir(workspace, scope.nodeId);
-  return join(root, "plans");
+  return join(transformScopeDir(workspace, scope), "plans");
 }
 
 function transformSnapshotsDir(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): string {
-  const root = scope.type === "AGENT" ? agentTransformDir(workspace, scope.agentId) : nodeTransformDir(workspace, scope.nodeId);
-  return join(root, "snapshots");
+  return join(transformScopeDir(workspace, scope), "snapshots");
 }
 
 function transformLatestPlanPath(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): string {
-  const root = scope.type === "AGENT" ? agentTransformDir(workspace, scope.agentId) : nodeTransformDir(workspace, scope.nodeId);
-  return join(root, "latest.json");
+  return join(transformScopeDir(workspace, scope), "latest.json");
 }
 
 export function writeSignedTransformPlan(workspace: string, plan: TransformPlan): {
@@ -161,7 +161,7 @@ export function writeSignedTransformPlan(workspace: string, plan: TransformPlan)
   const scope = plan.scope.type === "AGENT"
     ? ({ type: "AGENT", agentId: plan.scope.agentId! } as const)
     : ({ type: "NODE", nodeId: plan.scope.nodeId! } as const);
-  const planPath = join(transformPlansDir(workspace, scope), `${plan.planId}.json`);
+  const planPath = childPath(transformPlansDir(workspace, scope), "the transform plans folder", `${plan.planId}.json`);
   const payload = Buffer.from(JSON.stringify(transformPlanSchema.parse(plan), null, 2));
   const latestPath = transformLatestPlanPath(workspace, scope);
   publishTransformPairs(workspace, "transform plan", [{ path: planPath, bytes: payload }, { path: latestPath, bytes: payload }]);
@@ -192,6 +192,20 @@ export function loadLatestTransformPlan(workspace: string, scope: { type: "AGENT
     return null;
   }
   return transformPlanSchema.parse(JSON.parse(readUtf8(path)) as unknown);
+}
+
+/** The latest plan for a caller that signs it again: its signature admits the bytes read here, and it is this scope's own plan. */
+export function loadSignedLatestTransformPlan(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): TransformPlan | null {
+  const path = transformLatestPlanPath(workspace, scope);
+  if (!pathExists(path)) return null;
+  const refused = (why: string) => new UnverifiedRecordError("PLAN_UNVERIFIED",
+    `The saved improvement plan ${why}, so AMC did not change it. Make a new plan, then check it again.`);
+  const bytes = readFileSync(path);
+  if (!verifySignedFileWithAuditor(workspace, path, bytes).valid) throw refused("does not pass its signature check");
+  const plan = transformPlanSchema.parse(JSON.parse(bytes.toString("utf8")) as unknown);
+  const own = scope.type === "AGENT" ? plan.scope.agentId === scope.agentId : plan.scope.nodeId === scope.nodeId;
+  if (plan.scope.type !== scope.type || !own) throw refused("was made for another agent or team");
+  return plan;
 }
 
 export function verifyLatestTransformPlan(workspace: string, scope: { type: "AGENT"; agentId: string } | { type: "NODE"; nodeId: string }): SignedFileVerification {
@@ -231,7 +245,8 @@ export async function prepareTransformOutputsAsync(workspace: string, input: Tra
   const plan = transformPlanSchema.parse(structuredClone(input));
   const scope = plan.scope.type === "AGENT" ? { type: "AGENT" as const, agentId: plan.scope.agentId! }
     : { type: "NODE" as const, nodeId: plan.scope.nodeId! };
-  const planPath = join(transformPlansDir(workspace, scope), `${plan.planId}.json`), latestPath = transformLatestPlanPath(workspace, scope);
+  const planPath = childPath(transformPlansDir(workspace, scope), "the transform plans folder", `${plan.planId}.json`);
+  const latestPath = transformLatestPlanPath(workspace, scope);
   const bytes = Buffer.from(JSON.stringify(plan, null, 2));
   const snapshotPath = snapshot ? join(transformSnapshotsDir(workspace, scope), `${Date.now()}.json`) : null;
   const writes = [{ path: planPath, bytes }, { path: latestPath, bytes }, ...(snapshotPath === null ? [] : [{ path: snapshotPath, bytes }])];

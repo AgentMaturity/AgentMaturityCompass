@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { listAgents } from "../fleet/registry.js";
-import { latestTrustedRun } from "../governor/runTrust.js";
+import { latestAnchoredRun } from "../governor/runTrust.js";
 
 // A valid seal authenticates bytes. Check the fields used to select applicable, evidenced questions.
 const questionRows = z.array(z.object({ questionId: z.string().min(1) }));
@@ -9,7 +9,7 @@ const scorableDiagnostic = z.object({
   questionScores: questionRows,
   importProvenance: z.object({ evaluationPerformed: z.literal(false) }).optional(),
   questionApplicability: z.object({
-    status: z.enum(["answered", "not_answered", "ignored"]), notApplicable: questionRows,
+    status: z.enum(["answered", "not_answered", "ignored", "over_limit"]), notApplicable: questionRows,
   }).optional(),
 });
 
@@ -17,7 +17,7 @@ export function readAgentDiagnosticScores(workspace: string, agentId: string, qu
   if (agentId !== "default" && !listAgents(workspace).some((agent) => agent.id === agentId)) {
     return { outcome: "unknown_agent" as const, agentId, message: "Agent not found. List this workspace's agents with amc agent list." };
   }
-  const { run, refusal } = latestTrustedRun(workspace, agentId);
+  const { run, refusal } = latestAnchoredRun(workspace, agentId);
   const unmeasured = { outcome: "not_evaluated" as const, agentId, overallScore: null };
   if (refusal || (run && !scorableDiagnostic.safeParse(run).success)) {
     return { ...unmeasured, message: `AMC could not verify this agent's diagnostic as a valid assessment. Check the run before assessing ${subject}.` };

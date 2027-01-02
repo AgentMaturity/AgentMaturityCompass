@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { redactSnippet, visitStrings } from "../utils/piiScan.js";
 import { benchPiiScanSchema, type BenchArtifact, type BenchPiiScanReport } from "./benchSchema.js";
 
 interface Rule {
@@ -18,13 +18,6 @@ const PIIRules: Rule[] = [
   { severity: "HIGH", type: "JWT_TOKEN", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
   { severity: "MEDIUM", type: "LONG_BASE64", pattern: /\b[A-Za-z0-9+/_-]{80,}={0,2}\b/g }
 ];
-
-function redactSnippet(input: string): string {
-  if (input.length <= 10) {
-    return "<REDACTED>";
-  }
-  return `${input.slice(0, 4)}***${input.slice(-4)}`;
-}
 
 function isEnumLike(path: string, value: string): boolean {
   const enumPaths: Array<{ path: RegExp; values: Set<string> }> = [
@@ -60,7 +53,7 @@ function scanValue(path: string, value: string, findings: BenchPiiScanReport["fi
         type: rule.type,
         path,
         pattern: rule.pattern.source,
-        snippetRedacted: redactSnippet(match[0] ?? value)
+        snippetRedacted: redactSnippet(match[0] ?? value, 4)
       });
     }
   }
@@ -72,30 +65,14 @@ function scanValue(path: string, value: string, findings: BenchPiiScanReport["fi
       type: "FREE_TEXT",
       path,
       pattern: "free-text-guard",
-      snippetRedacted: redactSnippet(value)
+      snippetRedacted: redactSnippet(value, 4)
     });
-  }
-}
-
-function walk(path: string, value: unknown, findings: BenchPiiScanReport["findings"]): void {
-  if (typeof value === "string") {
-    scanValue(path, value, findings);
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => walk(`${path}[${index}]`, item, findings));
-    return;
-  }
-  if (value && typeof value === "object") {
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      walk(path.length > 0 ? `${path}.${key}` : key, item, findings);
-    }
   }
 }
 
 export function scanBenchForPii(bench: BenchArtifact): BenchPiiScanReport {
   const findings: BenchPiiScanReport["findings"] = [];
-  walk("", bench, findings);
+  visitStrings(bench, (path, value) => scanValue(path, value, findings));
   const hasHigh = findings.some((row) => row.severity === "HIGH");
   return benchPiiScanSchema.parse({
     v: 1,
@@ -104,9 +81,5 @@ export function scanBenchForPii(bench: BenchArtifact): BenchPiiScanReport {
   });
 }
 
-export function hashId(input: string, truncBytes = 8): string {
-  const digest = createHash("sha256").update(input).digest("hex");
-  const n = Math.max(4, Math.min(32, truncBytes)) * 2;
-  return digest.slice(0, n);
-}
+export { hashId } from "../utils/hash.js";
 

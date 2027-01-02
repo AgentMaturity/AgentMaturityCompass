@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { evidenceWithOpenedMetadata, hasSealedMetadata } from "../ledger/encryption/ledgerCipher.js";
+import { compareFileObservation, expectedFileDigest } from "./fileObservation.js";
 import { validateAcpCommittedTail } from "../acp/acpCommittedUpdates.js";
 import type { EvidenceEvent } from "../types.js";
 import { skippedForLayer, validationAggregate, validationCheckPending, type NativeValidationResult, type NativeValidationCheckResult } from "./nativeValidation.js";
@@ -12,8 +14,17 @@ function metaOf(row: EvidenceEvent): Record<string, unknown> | null {
   catch { return null; }
 }
 
-/** Latest turn only. Authentication failure is never promoted into a check pass. */
-export function projectNativeValidation(workspace: string, rows: readonly EvidenceEvent[]): NativeValidationResult {
+/** Verify the original bytes. An opened copy of an encrypted row is only for reading the check fields. */
+export function projectNativeValidation(workspace: string, stored: readonly EvidenceEvent[]): NativeValidationResult {
+  let rows: readonly EvidenceEvent[];
+  try {
+    const possible = stored.some(row => row.event_type === "audit" &&
+      (hasSealedMetadata(row.meta_json) || metaOf(row)?.kind === "native-validation"));
+    if (possible) validateAcpCommittedTail(workspace, stored[0]!.session_id, stored, 0, null);
+    rows = stored.map(row => evidenceWithOpenedMetadata(workspace, row));
+  } catch {
+    return { status: "unavailable", turn: null, configSha256: null, checks: [] };
+  }
   let turn: number | null = null;
   // HL-10: a goal run's check turns (native-goal-check rows) are not model turns, so they are left out here.
   const goalCheckTurns = new Set(rows.filter(row => row.event_type === "audit" && metaOf(row)?.kind === "native-goal-check").map(row => metaOf(row)?.turn));
@@ -26,12 +37,10 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
   if (!relevant.length) return empty;
   let configSha256: string | null = null;
   let checks: NativeValidationCheckResult[] = [];
+  const comparisons = new Map<string, string>();
   const unavailable = (): NativeValidationResult => ({ status: "unavailable", turn, configSha256,
     checks: checks.map(check => ({ ...check, status: "unavailable", reason: "validation-evidence-incomplete" })) });
   try {
-    const sessionId = rows[0]?.session_id;
-    if (!sessionId) return unavailable();
-    validateAcpCommittedTail(workspace, sessionId, rows, 0, null);
     let requested = false, finished = false, round = 0, finishedAt = -1;
     const argumentsByCheck = new Map<string, string>();
     // A repair round, or verify-on-stop's one continuation (HP-04), opens the turn's next check run.
@@ -83,13 +92,21 @@ export function projectNativeValidation(workspace: string, rows: readonly Eviden
       const check = checks[index]!;
       if (check.status !== "pending" || typeof meta.callId !== "string" || !meta.callId) return unavailable();
       if (parsed.phase === "check-start") {
-        if (check.callId !== null || meta.toolName !== "bash" || typeof meta.argumentsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.argumentsSha256)) return unavailable();
+        if (check.callId !== null || typeof meta.argumentsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(meta.argumentsSha256)) return unavailable();
+        const expected = expectedFileDigest(meta);
+        if (expected) {
+          comparisons.set(meta.callId, expected);
+        } else if (meta.toolName !== "bash" || meta.expectedSha256 !== undefined) return unavailable();
         const priorArguments = argumentsByCheck.get(check.id);
         if (priorArguments !== undefined && priorArguments !== meta.argumentsSha256) return unavailable();
         argumentsByCheck.set(check.id, meta.argumentsSha256);
         checks[index] = { ...check, callId: meta.callId };
       } else {
         if (check.callId !== meta.callId) return unavailable();
+        const expected = comparisons.get(meta.callId);
+        if (expected && (meta.status === "passed" || meta.status === "failed")) {
+          if (compareFileObservation(expected, meta.observedSha256) !== meta.status) return unavailable();
+        } else if (!expected && meta.observedSha256 !== undefined) return unavailable();
         const next = result.parse({ id: check.id, title: check.title, status: meta.status, callId: meta.callId,
           exitCode: meta.exitCode, timedOut: meta.timedOut, reason: meta.reason, outputEventId: row.id });
         if (next.status === "pending" || (next.status === "passed" && (next.exitCode !== 0 || next.timedOut || next.reason !== null || meta.toolOutcome !== "OK"))

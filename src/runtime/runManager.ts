@@ -1,11 +1,13 @@
 import { redactNullableWorkspacePath } from "../utils/workspacePathRedaction.js";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { mkdirSync, readdirSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
-import { trySignArtifactFile } from "../lifecycle/artifactSignature.js";
-import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { recordDirectory, writeContained } from "../utils/containedFs.js";
+import { readRuntimeRecord, writeRuntimeRecord } from "./runtimeRunFiles.js";
+import { writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { containedPath, isRecordName } from "../utils/pathSafety.js";
 
 export type RuntimeRunSource = "cli" | "studio" | "api" | "gateway" | "bridge" | "sdk" | "watch" | "fleet" | "firewall";
 export type RuntimeRunSeverity = "info" | "low" | "medium" | "high" | "critical";
@@ -143,7 +145,7 @@ export interface RuntimeRunAppendInput {
 }
 
 const SECRET_RE = /(sk-[a-z0-9_-]{12,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[a-z0-9-]{10,}|api[_-]?key\s*[:=]\s*["']?[^"'\s,}]+)/gi;
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const EMAIL_RE = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const CREDIT_CARD_RE = /\b(?:\d[ -]*?){13,19}\b/g;
 const SSN_RE = /\b\d{3}-\d{2}-\d{4}\b/g;
 
@@ -160,7 +162,8 @@ function runtimeRunsRoot(workspace: string, agentId?: string | null): string {
 }
 
 function runtimeRunDir(workspace: string, agentId: string, runId: string): string {
-  return join(runtimeRunsRoot(workspace, agentId), runId);
+  if (isAbsolute(runId) || !runId.split(sep).every(isRecordName)) throw new Error("path escapes the runtime runs folder");
+  return containedPath(runtimeRunsRoot(workspace, agentId), "the runtime runs folder", runId);
 }
 
 export function runtimeRunStatePath(workspace: string, agentId: string, runId: string): string {
@@ -275,15 +278,7 @@ function relativePathForExport(path: string | null, workspace: string): string |
   return redactNullableWorkspacePath(path, workspace);
 }
 
-function signState(workspace: string, statePath: string): string | null {
-  const signed = trySignArtifactFile({ workspace, path: statePath, artifactKind: "runtime-run-state" });
-  return signed?.sigPath ?? null;
-}
 
-function signEvent(workspace: string, eventPath: string): string | null {
-  const signed = trySignArtifactFile({ workspace, path: eventPath, artifactKind: "runtime-run-event" });
-  return signed?.sigPath ?? null;
-}
 
 function writeState(workspace: string, run: RuntimeManagedRun): RuntimeManagedRun {
   const statePath = runtimeRunStatePath(workspace, run.agentId, run.runId);
@@ -292,11 +287,9 @@ function writeState(workspace: string, run: RuntimeManagedRun): RuntimeManagedRu
     statePath,
     eventsDir: runtimeRunEventsDir(workspace, run.agentId, run.runId)
   };
-  writeFileAtomic(statePath, `${JSON.stringify(withPath, null, 2)}\n`, 0o644);
-  const signaturePath = signState(workspace, statePath);
-  const signed: RuntimeManagedRun = { ...withPath, signaturePath };
-  writeFileAtomic(statePath, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-  return signed;
+  return writeRuntimeRecord(workspace, statePath, withPath, "runtime-run-state");
+
+
 }
 
 function buildEvent(input: RuntimeRunAppendInput, run: RuntimeManagedRun): RuntimeRunEvent {
@@ -334,18 +327,16 @@ function writeEvent(workspace: string, event: RuntimeRunEvent, payload: unknown)
   if (!payloadRef && payloadBody && payloadBody.length > 1200) {
     const redactedPayload = redactText(payloadBody, 50_000);
     payloadRef = join(runtimeRunPayloadsDir(workspace, event.agentId, event.runId), `${event.eventId}.json`);
-    writeFileAtomic(payloadRef, `${redactedPayload.text}\n`, 0o644);
+    writeContained(recordDirectory(workspace, dirname(payloadRef), true)!, basename(payloadRef), `${redactedPayload.text}\n`, 0o644);
   }
   const withPath: RuntimeRunEvent = {
     ...event,
     payloadRef,
     eventPath
   };
-  writeFileAtomic(eventPath, `${JSON.stringify(withPath, null, 2)}\n`, 0o644);
-  const signaturePath = signEvent(workspace, eventPath);
-  const signed: RuntimeRunEvent = { ...withPath, signaturePath };
-  writeFileAtomic(eventPath, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-  return signed;
+  return writeRuntimeRecord(workspace, eventPath, withPath, "runtime-run-event");
+
+
 }
 
 function applyEventToRun(run: RuntimeManagedRun, event: RuntimeRunEvent): RuntimeManagedRun {
@@ -402,7 +393,7 @@ export function createRuntimeRun(input: {
   const agentId = resolveAgentId(workspace, input.agentId ?? undefined);
   const runId = input.runId && input.runId.trim().length > 0 ? input.runId.trim() : `runtime-${Date.now()}-${randomUUID().slice(0, 8)}`;
   const runDir = runtimeRunDir(workspace, agentId, runId);
-  ensureDir(dirname(runDir));
+  recordDirectory(workspace, dirname(runDir), true);
   try {
     mkdirSync(runDir);
   } catch (error) {
@@ -443,7 +434,7 @@ export function createRuntimeRun(input: {
     signaturePath: null,
     eventsDir: null
   };
-  ensureDir(runtimeRunEventsDir(workspace, agentId, runId));
+  recordDirectory(workspace, runtimeRunEventsDir(workspace, agentId, runId), true);
   const startEvent = buildEvent({
     workspace,
     runId,
@@ -471,9 +462,8 @@ export function loadRuntimeRun(input: { workspace: string; runId: string; agentI
   const workspace = resolve(input.workspace);
   const agentId = resolveAgentId(workspace, input.agentId ?? undefined);
   const direct = runtimeRunStatePath(workspace, agentId, input.runId);
-  if (existsSync(direct)) {
-    return JSON.parse(readUtf8(direct)) as RuntimeManagedRun;
-  }
+  const saved = readRuntimeRecord<RuntimeManagedRun>(workspace, direct, agentId, input.runId);
+  if (saved) return saved;
   const found = listRuntimeRuns({ workspace, agentId, limit: Number.POSITIVE_INFINITY, redacted: false })
     .find((run) => run.runId === input.runId || run.lifecycleRunId === input.runId || run.episodeId === input.runId);
   if (!found) {
@@ -486,14 +476,13 @@ export function listRuntimeRuns(input: { workspace: string; agentId?: string | n
   const workspace = resolve(input.workspace);
   const agentId = resolveAgentId(workspace, input.agentId ?? undefined);
   const root = runtimeRunsRoot(workspace, agentId);
-  if (!existsSync(root)) {
+  if (!recordDirectory(workspace, root)) {
     return [];
   }
   return readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => join(root, entry.name, "state.json"))
-    .filter((path) => existsSync(path))
-    .map((path) => JSON.parse(readUtf8(path)) as RuntimeManagedRun)
+    .map((entry) => readRuntimeRecord<RuntimeManagedRun>(workspace, join(root, entry.name, "state.json"), agentId, entry.name))
+    .filter((record): record is RuntimeManagedRun => record !== null)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, input.limit ?? Number.POSITIVE_INFINITY)
     .map((run) => input.redacted ? redactRuntimeRun(run, workspace) : run);
@@ -511,12 +500,13 @@ export function listRuntimeRunEvents(input: {
   const workspace = resolve(input.workspace);
   const run = loadRuntimeRun({ workspace, runId: input.runId, agentId: input.agentId });
   const dir = runtimeRunEventsDir(workspace, run.agentId, run.runId);
-  if (!existsSync(dir)) {
+  if (!recordDirectory(workspace, dir)) {
     return [];
   }
   return readdirSync(dir)
     .filter((entry) => entry.endsWith(".json"))
-    .map((entry) => JSON.parse(readUtf8(join(dir, entry))) as RuntimeRunEvent)
+    .map((entry) => readRuntimeRecord<RuntimeRunEvent>(workspace, join(dir, entry), run.agentId, run.runId))
+    .filter((event): event is RuntimeRunEvent => event !== null)
     .filter((event) => !input.stage || event.stage === input.stage)
     .filter((event) => !input.receiptId || event.links.receiptId === input.receiptId)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))

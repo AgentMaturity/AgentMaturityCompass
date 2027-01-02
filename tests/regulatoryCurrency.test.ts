@@ -16,8 +16,8 @@ import {
 const SCRIPT = "scripts/check-regulatory-currency.mjs";
 const REGISTER_PATH = "src/compliance/regulatory/register.json";
 // Pinned so these tests do not change verdict with the wall clock; the script
-// itself (no --as-of) is the dated gate. The latest entries were recorded on 2026-10-12 (P1-18).
-const AS_OF = "2026-10-12";
+// itself (no --as-of) is the dated gate. Use the last source review for a deterministic fixture.
+const AS_OF = "2026-12-17";
 const register = () => JSON.parse(readFileSync(REGISTER_PATH, "utf8"));
 const dir = mkdtempSync(join(tmpdir(), "amc-regcurrency-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -142,7 +142,7 @@ describe("register validation rules", () => {
 });
 
 describe("regulatory register schema", () => {
-  it("validates cleanly as of the latest apply (P1-18's US entries, recorded 2026-10-07 to 2026-10-12)", () => {
+  it("validates cleanly at the December register review", () => {
     const result = checkRegulatoryCurrency(REGULATORY_REGISTER, { asOf: AS_OF });
     expect(result.errors).toEqual([]);
     expect(result.entries).toBe(REGULATORY_REGISTER.entries.length);
@@ -166,6 +166,19 @@ describe("regulatory register schema", () => {
     expect(isOfficialSourceUrl("https://eur-lex.europa.eu.example.net/")).toBe(false);
     expect(isOfficialSourceUrl("http://eur-lex.europa.eu/")).toBe(false);
     expect(OFFICIAL_SOURCE_HOSTS).not.toContain("artificialintelligenceact.eu");
+  });
+
+  it("retains the two EU transition dates and links India to the Gazette without upgrading unverified obligations", () => {
+    const eu = REGULATORY_REGISTER.entries.find(row => row.id === "eu-ai-act")!;
+    expect(eu.keyDates).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "annexIIIHighRisk", date: "2027-12-02", verified: true }),
+      expect.objectContaining({ id: "article6_1AnnexIHighRisk", date: "2028-08-02", verified: true })
+    ]));
+    const india = REGULATORY_REGISTER.entries.find(row => row.id === "in-dpdp")!;
+    const notices = india.sources.filter(source => new URL(source.url).hostname === "www.meity.gov.in" && source.fetched);
+    expect(notices.map(source => source.title).join(" ")).toMatch(/843.*846/);
+    expect(india.verified).toBe(false);
+    expect(india.agentObligations.every(item => !item.verified)).toBe(true);
   });
 
   it("covers every station", () => {

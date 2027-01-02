@@ -22,6 +22,7 @@ import { basename, join } from "node:path";
 import { readNativeUpdatePolicy } from "../approvals/nativeUpdatePolicyRecord.js";
 import { resolveAmcHome } from "../credentials/credentialsPaths.js";
 import type { LoadedSuite } from "../eval/suiteLoader.js";
+import { loadPersonHooks } from "../extensions/personHooks.js";
 import { loadNativeCommandHooks } from "../extensions/nativeCommandHookConfig.js";
 import { floorComponent } from "../harness/harnessWorkspace.js";
 import { loadManagedState } from "../managed/managedPolicy.js";
@@ -36,6 +37,8 @@ import { canonicalize } from "../utils/json.js";
 /** Lower-cased: on a case-insensitive file system (the macOS default) the loader opens `agents.md` for `AGENTS.md`. */
 const INSTRUCTION_NAMES = new Set([...INSTRUCTION_FILE_NAMES, ...LOCAL_OVERLAY_FILE_NAMES].map((name) => name.toLowerCase()));
 const isInstructionName = (name: string): boolean => INSTRUCTION_NAMES.has(name.toLowerCase());
+/** `.claude/rules` and `.amc/rules` (src/prompt/context/ruleFiles.ts). */
+const RULE_FILE = /(?:^|\/)\.(?:claude|amc)\/rules\/.*\.md$/i;
 const MAX_SCANNED_ENTRIES = 200_000;
 const MAX_SCAN_DEPTH = 32;
 
@@ -54,7 +57,7 @@ function instructionFilesUnder(root: string): string[] {
       for (let entry = handle.readSync(); entry !== null; entry = handle.readSync()) {
         if (++seen > MAX_SCANNED_ENTRIES) throw new Error(`the evaluation workspace holds more than ${MAX_SCANNED_ENTRIES} entries, too many to check for instruction files; use a smaller evaluation workspace. Nothing was run.`);
         const at = rel === "" ? entry.name : `${rel}/${entry.name}`;
-        if (isInstructionName(entry.name)) found.push(at);
+        if (isInstructionName(entry.name) || RULE_FILE.test(at)) found.push(at);
         if (entry.isDirectory() && entry.name !== ".git") walk(join(dir, entry.name), at, depth + 1);
       }
     } finally { handle.closeSync(); }
@@ -66,7 +69,7 @@ function instructionFilesUnder(root: string): string[] {
 /** Instruction-named files in the agent-visible fixtures of the suites (copied into attempt folders). */
 function fixtureInstructionFiles(suites: readonly LoadedSuite[]): string[] {
   return suites.flatMap((loaded) => [...loaded.fixtures.entries()].flatMap(([taskId, files]) =>
-    files.filter((file) => isInstructionName(basename(file.relativePath))).map((file) => `${taskId}: ${file.relativePath}`)));
+    files.filter((file) => isInstructionName(basename(file.relativePath)) || RULE_FILE.test(file.relativePath)).map((file) => `${taskId}: ${file.relativePath}`)));
 }
 
 /** Whether a folder exists and holds anything (a skill that does not load still counts). */
@@ -81,6 +84,7 @@ export function contextSourcesPresent(workspace: string, suites: readonly Loaded
   return [
     ...(files.length > 0 ? [`instruction or memory files (${files.slice(0, 5).join(", ")}${files.length > 5 ? ", ..." : ""})`] : []),
     ...(loadNativeCommandHooks(workspace).status !== "absent" ? ["a hooks file (.amc/hooks.json)"] : []),
+    ...(loadPersonHooks(workspace).status !== "absent" ? ["hooks that you keep for all folders"] : []),
     ...(workspaceSkillRoots(workspace, resolveAmcHome(), { ignoreFolderTrust: true }).some(nonEmpty) ? ["skills"] : []),
     ...(mcp.entries.length + mcp.problems.length > 0 ? ["MCP servers"] : [])
   ];

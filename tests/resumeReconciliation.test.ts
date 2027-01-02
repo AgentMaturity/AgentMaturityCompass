@@ -10,6 +10,7 @@ import { openActionJournal, type ActionJournal } from "../src/actions/actionJour
 import type { ReconcileAdapter } from "../src/actions/reconcile.js";
 import { reconcileInterruptedCalls } from "../src/session/resumeRules.js";
 import { resumeSession } from "../src/session/sessionResume.js";
+import { readNativeTimeline } from "../src/studio/nativeTaskProjection.js";
 import { ToolPipeline } from "../src/tools/toolPipeline.js";
 import { ToolRegistry } from "../src/tools/toolRegistry.js";
 import { sha256Hex } from "../src/utils/hash.js";
@@ -131,6 +132,14 @@ test("an interrupted workspace write reconciles first after its file changes", a
   try {
     expect(await reconcileInterruptedCalls({ workspace: changed.dir, session: again.service, adapters: new Map() })).toEqual([expect.objectContaining({
       toolCallId: "write-1", rule: "reconcile-first", result: "not-found" })]);
+    // A second pass has no fresh work. A supervisor must still see the earlier unresolved effect.
+    expect(await reconcileInterruptedCalls({ workspace: changed.dir, session: again.service, adapters: new Map() })).toEqual([]);
+    const timeline = readNativeTimeline(changed.dir, changed.sessionId, "default");
+    expect(timeline.review).toBe("check-effects");
+    expect(timeline.events.filter(e => e.type === "tool/call")).toHaveLength(1);
+    expect(timeline.events.filter(e => e.type === "tool/reconciled")).toHaveLength(1);
+    expect(JSON.stringify(timeline)).not.toContain("notes.txt");
+    expect(() => readNativeTimeline(changed.dir, changed.sessionId, "other")).toThrow();
   } finally { again.service.close({ reason: "completed" }); }
 });
 

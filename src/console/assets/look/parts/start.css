@@ -1,0 +1,33 @@
+.w-start {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 3vh 0 6vh;
+}
+
+.w-start strong { display: block; font-size: 34px; }
+.w-start .shell-state { display: block; margin-top: 12px; }
+.w-start h1 { margin-top: 20px; font-size: 34px; }
+.w-line { font-size: 18px; min-height: 27px; color: var(--ink-2); }
+.w-sun .dial { display: block; width: min(480px, calc(84vw / var(--z, 1)), calc(52vh / var(--z, 1))); height: auto; }
+.w-sun .tk, .w-ring .tk { stroke: var(--ink-3); stroke-width: 3; stroke-linecap: round; }
+.w-ring .tk.done { stroke: var(--mark-2); stroke-width: 4.5; }
+
+/* A page without an account: what will stand here (a dashed outline has not happened), and the two steps to it. */
+.a-art { display: flex; align-items: center; margin: 18px 0 6px; }
+.a-art i { width: 122px; height: 150px; border-radius: 24px; border: 2px dashed var(--edge); }
+.a-art i:first-child { transform: translate(22px, 6px) rotate(-9deg); }
+.a-art i:last-child { transform: translate(-22px, 6px) rotate(9deg); }
+.a-art .pane { z-index: 1; display: grid; place-items: center; width: 138px; height: 168px; border: 1px solid var(--frost-edge); color: var(--lit); }
+.a-door h1 { max-width: 20ch; font-size: clamp(38px, 4.4vw, 62px); letter-spacing: -.035em; line-height: 1.06; text-wrap: balance; }
+.a-door .w-line { max-width: 46ch; text-wrap: balance; }
+.a-steps { width: min(100%, 780px); margin: 22px 0 8px; padding: 28px 32px; text-align: left; }
+.a-steps ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.a-steps li { display: grid; align-content: start; gap: 10px; counter-increment: step; }
+.a-steps li strong { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.a-steps li strong::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--ground); font-size: 15px; }
+.a-door .a-steps .cmd { margin-top: 0; }
+.a-steps li span { padding-left: 38px; color: var(--ink-2); }
+
+@media (max-width: 860px) { .a-steps ol { grid-template-columns: minmax(0, 1fr); } }

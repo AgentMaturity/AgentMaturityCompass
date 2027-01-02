@@ -8,15 +8,15 @@ import { initWorkspace } from "../src/workspace.js";
 import { runDiagnostic } from "../src/diagnostic/runner.js";
 import { lockVault } from "../src/vault/vault.js";
 
-// CLI-15: GETTING_STARTED said `amc bundle export --out evidence.amcbundle` (no --run), and `--run latest` failed with a
-// raw ENOENT on .amc/runs/latest.json.
+// `--run` is required, and `--run latest` names the newest run.
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) { lockVault(root); rmSync(root, { recursive: true, force: true }); } });
 
-describe("amc bundle export as GETTING_STARTED shows it", () => {
+describe("amc bundle export as the page Commands by job shows it", () => {
   test("the documented command names a run, and --run latest exports the newest run", async () => {
-    const guide = readFileSync(resolve("docs/GETTING_STARTED.md"), "utf8");
-    for (const line of guide.split("\n").filter((row) => row.startsWith("amc bundle export"))) expect(line).toContain("--run ");
+    const shown = readFileSync(resolve("docs/COMMANDS_BY_JOB.md"), "utf8").split("\n").filter((row) => row.startsWith("amc bundle export"));
+    expect(shown.length).toBeGreaterThan(0);
+    for (const line of shown) expect(line).toContain("--run ");
 
     const passphrase = "synthetic-bundle-export-latest";
     const root = mkdtempSync(join(tmpdir(), "amc-bundle-latest-"));

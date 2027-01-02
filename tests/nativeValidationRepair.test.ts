@@ -1,8 +1,5 @@
-/**
- * GAP-WP31: public failures may drive bounded, operator-selected repair. These
- * fixtures use real local files and processes behind an explicitly trusted
- * test pipeline; they do not claim operating-system confinement or an oracle.
- */
+/** GAP-WP31. Public failures drive bounded repair in a trusted test pipeline with real files and processes.
+ * These tests make no claim about operating-system confinement or an oracle. */
 import { existsSync, linkSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -24,16 +21,10 @@ import { openActionJournal } from "../src/actions/actionJournal.js";
 import { bodyFromChunks, type HttpTransport, type HttpResponse } from "../src/llm/adapter/transport.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import type { EvidenceEvent } from "../src/types.js";
-import {
-  loopHarness, textStep, toolStep, LOOP_MODEL, LOOP_PROVIDER,
-  type LoopHarness, type ScriptedStream
-} from "./helpers/agentLoopHarness.js";
+import { loopHarness, textStep, toolStep, LOOP_MODEL, LOOP_PROVIDER, type LoopHarness, type ScriptedStream } from "./helpers/agentLoopHarness.js";
 
 interface RepairPolicy {
-  maxRounds: number;
-  maxRequests: number;
-  maxTokens: number;
-  timeoutMs: number;
+  maxRounds: number; maxRequests: number; maxTokens: number; timeoutMs: number;
   allowedEditPaths: string[];
   maxCostUsd?: number;
 }
@@ -58,8 +49,7 @@ const policy = (overrides: Partial<RepairPolicy> = {}): RepairPolicy => ({
 });
 const plan = (repair = policy()): RepairPlan => ({
   configSha256: "a".repeat(64),
-  checks: [{ id: "public", title: "Public calculation check", command: PUBLIC_COMMAND, timeoutMs: 5_000 }],
-  repair
+  checks: [{ id: "public", title: "Public calculation check", command: PUBLIC_COMMAND, timeoutMs: 5_000 }], repair
 });
 
 function fixture(scripts = successScripts(), approve?: ToolApprovalAsker, transport?: HttpTransport) {
@@ -780,4 +770,30 @@ describe("HL-11: a check skipped for an earlier layer does not stop bounded repa
     expect(feedback).toContain('"id":"public","title":"Public calculation check","layer":"static"');
     expect((await verifyAgentRun(f.harness.dir, f.harness.sessionId)).ok).toBe(true);
   });
+});
+
+test("repair also bounds the current OpenAI Chat length field", async () => {
+  const f = fixture();
+  const instance = driver(f, plan(), f.tools, 20, { max_completion_tokens: 256 });
+  instance.followup("Repair the selected public failure.");
+  await instance.whenIdle();
+  f.harness.finish();
+  const summary = readAgentRunSummary(f.harness.dir, f.harness.sessionId, instance.status);
+  expect(summary.endings.map(ending => ending.reason)).toEqual(["complete"]);
+  expect(summary.requests).toBe(4);
+});
+
+test("a repair check still has its full time after the person answers", async () => {
+  const f = fixture(), checks = [{ ...plan().checks[0]!, timeoutMs: 40 }];
+  let runs = 0;
+  await run(f, { ...plan(), checks }, { ...f.tools, supportsEffectGuard: true, execute: async request => {
+    if (request.toolName !== "bash") return f.tools.execute(request);
+    if (runs === 1) await new Promise(resolve => setTimeout(resolve, 120));
+    expect(request.signal.aborted).toBe(false);
+    expect(request.beforeEffect?.()).toBeNull();
+    const first = runs++ === 0;
+    return { outcome: first ? "ERROR" : "OK", exitCode: first ? 1 : 0, timedOut: false, denied: false, content: first ? "broken" : "fixed" };
+  } });
+  expect(runs).toBe(2);
+  expect(projectNativeValidation(f.harness.dir, f.harness.events())).toMatchObject({ status: "passed", checks: [{ timedOut: false }] });
 });

@@ -33,13 +33,13 @@ describe("AMC public Playground identity", () => {
     expect(html).toContain('<link rel="canonical" href="https://agentmaturity.co/playground.html">');
     expect(html).toContain('<meta property="og:image" content="https://agentmaturity.co/og-card.png">');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
-    expect(html).toContain('class="playground-wordmark"');
-    expect(html).toContain('amc<span class="brand-cursor">_</span><span class="surface-name">playground</span>');
-    expect(html).toContain('class="playground-tagline">Evidence over claims.</span>');
+    expect(html).toContain('class="o-home"');
+    expect(html).toContain('role="img" aria-label="AMC"');
+    expect(html).toContain('Evidence over claims.');
     expect(html).toContain("You give the answers, so the score is self-reported.");
     expect(html).toContain("curated browser preview from AMC's full CLI catalog of <!-- amc:count:assurancePacksRegistered -->");
     expect(html).not.toMatch(/explore 143 assurance packs|shows all 143 test suites/i);
-    expect(html).toContain('<footer class="playground-footer">');
+    expect(html).toContain('<footer class="o-foot"');
   });
 
   test("keeps decorative emoji out of Playground chrome and localized controls", () => {
@@ -69,7 +69,7 @@ describe("AMC public Playground identity", () => {
 
   test("uses semantic controls for scenario and pack exploration", () => {
     const html = read("website/playground.html");
-    expect(html).toContain('<button type="button" class="scenario-item');
+    expect(read("website/scenarios.js")).toContain('<button type="button" class="scenario-item');
     expect(html).toContain('<button type="button" class="pack-card-toggle"');
     expect(html).toContain('aria-expanded="${isExpanded}"');
     expect(html).toContain('aria-controls="pack-detail-${p.id}"');
@@ -92,11 +92,8 @@ describe("AMC public Playground identity", () => {
     const css = read("website/playground.css");
     // The skip link lands on the lab itself, not on the page body.
     expect(html).toContain('<main id="main-content" class="playground-main" tabindex="-1">');
-    expect(html).toContain('id="themeToggle"');
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain("function updateThemeControl(isLight)");
-    expect(html).toContain("themeToggle.setAttribute('aria-label', isLight ? 'Switch to dark theme' : 'Switch to light theme')");
-    expect(html).toContain("themeToggle.setAttribute('aria-pressed', String(isLight))");
+    expect(html).toContain('id="o-theme" aria-label="Appearance"');
+    expect(html).toContain("amc-appearance");
     expect(html).toContain("tooltip.focus()");
     expect(html).toContain("if (e.key === 'Escape' && tourActive) endTour()");
     expect(html).toContain("if (returnFocus) tourTrigger?.focus()");

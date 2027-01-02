@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -59,10 +60,34 @@ describe("regulatory artifacts do not claim studies that never happened", () => 
     }
   });
 
-  it("is no longer exported from the package root (D-12: unreviewed regulatory content)", async () => {
-    const root: Record<string, unknown> = await import("../src/index.js");
+  it("is no longer exported from the package root (D-12: unreviewed regulatory content)", () => {
+    // Inspect the ESM namespace a Node consumer receives, without transforming the whole SDK in Vitest.
+    const names: string[] = JSON.parse(execFileSync(process.execPath, [
+      "--import", "tsx", "--input-type=module", "--eval",
+      'import * as root from "./src/index.ts"; process.stdout.write(JSON.stringify(Object.getOwnPropertyNames(root)));'
+    ], { cwd: new URL("../", import.meta.url), encoding: "utf8" }));
+    const exported = new Set(names);
+    expect(exported.size).toBeGreaterThan(0);
     for (const name of ["FEDRAMP_MODERATE_FAMILIES", "GLOBAL_FRAMEWORKS", "generateEvidencePackage", "classifyEuAiActRisk", "EU_AI_ACT_RISK_MATRIX",
-      "CONSTRUCT_VALIDITY_DATA"]) expect(name in root, name).toBe(false);
+      "CONSTRUCT_VALIDITY_DATA"]) expect(exported.has(name), name).toBe(false);
     expect(readFileSync(new URL("../src/index.ts", import.meta.url), "utf8")).not.toContain("compliance/globalRegulatory");
+  });
+});
+
+describe("the public framework guide describes the limits of technical evidence", () => {
+  const guide = readFileSync(new URL("../docs/METHODOLOGY_CROSSWALK.md", import.meta.url), "utf8");
+
+  it("separates an observed action from an independent determination", () => {
+    expect(guide).toMatch(/experimental/i);
+    expect(guide).toMatch(/NOT_EVALUATED/);
+    expect(guide).toMatch(/self.reported/i);
+    expect(guide).toMatch(/independent reviewer/i);
+    expect(guide).toMatch(/AIUC-1[\s\S]*no reviewed (?:AIUC-1 )?mapping/i);
+    expect(guide).not.toMatch(/assessor-ready|every one of them exportable|agent certification|AMC (?:is |has been )?(?:certifie[ds]|compliant|approved by)/i);
+  });
+
+  it("uses a scoped binder example and both separately saved public pins", () => {
+    expect(guide).toMatch(/amc audit binder create --scope workspace --out [\w.-]+\.amcaudit/);
+    expect(guide).toMatch(/amc bundle verify .*--pubkey .*--expect-monitor/);
   });
 });

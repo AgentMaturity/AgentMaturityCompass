@@ -1,0 +1,26 @@
+.clinic {
+  max-width: 640px;
+  margin: clamp(24px, 7vh, 92px) auto;
+  overflow-wrap: anywhere;
+}
+.clinic-mark, .clinic .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.clinic-mark { margin: 16px 0 24px; color: var(--ink-2); }
+.clinic .pane, .clinic form { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.clinic .pane { padding: clamp(20px, 4vw, 40px); margin-bottom: 16px; }
+.clinic .paper { padding: 26px; }
+.clinic pre { font: inherit; white-space: pre-wrap; margin-block: 20px 0; }
+.clinic input {
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--ground);
+  padding-inline: 14px;
+  color: var(--ink);
+}
+.clinic .btn { justify-self: start; }
+.clinic code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.clinic .seal { justify-self: center; }
+@media print {
+  .clinic .btn { display: none; }
+  .clinic-mark { color: var(--ink); }
+}

@@ -7,14 +7,14 @@ import { ensureDir, pathExists, readUtf8 } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
 import { captureOrgPairs, type OrgPairsSnapshot } from "../org/preparedOrgPairs.js";
 import { captureRawConfigPair, captureRawConfigPairForAsync, ConfigSignaturePublicationError, verifyRawConfigSignature } from "../config/configSignaturePair.js";
-import { safeIdSchema } from "../utils/pathSafety.js";
+import { assertDistinctPath, safeIdSchema } from "../utils/pathSafety.js";
 import { federationConfigSchema, federationPeerSchema, type FederationConfigFile, type FederationPeer } from "./federationSchema.js";
 
 function federationRoot(workspace: string): string {
   return join(workspace, ".amc", "federation");
 }
 
-function federationConfigPath(workspace: string): string {
+export function federationConfigPath(workspace: string): string {
   return join(federationRoot(workspace), "federation.yaml");
 }
 
@@ -158,6 +158,7 @@ function peerPlan(params: PeerInput, options: FederationPublicationOptions) {
   const input = { ...params }, peerIdCheck = safeIdSchema.safeParse(input.peerId);
   if (!peerIdCheck.success) throw new Error(`invalid peer id '${input.peerId}': ${peerIdCheck.error.issues[0]?.message ?? "not a safe id"}`);
   const peer = federationPeerSchema.parse({ v: 1, peerId: input.peerId, name: input.name, publisherPublicKeyPem: input.publisherPublicKeyPem, addedTs: Date.now() });
+  assertDistinctPath(federationPeersDir(input.workspace), federationPeerPath(input.workspace, input.peerId));
   const plan = pairPlan(input.workspace, federationPeerPath(input.workspace, input.peerId), Buffer.from(JSON.stringify(peer, null, 2)), [federationPeersDir(input.workspace)], options);
   return { peer, plan };
 }

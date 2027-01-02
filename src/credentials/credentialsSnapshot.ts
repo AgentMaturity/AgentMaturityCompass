@@ -14,13 +14,13 @@
  * purpose: half-applied layers would let a reload that failed on the second
  * file leave the first one's values live.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import { assertOwnerOnly } from "./credentialsFilePermissions.js";
-import { parseCredentialsFile } from "./credentialsFileFormat.js";
+import { CredentialVaultLockedError, openCredentialDocument } from "./credentialsVault.js";
 import type { CredentialsPaths } from "./credentialsPaths.js";
 import { readDotenvLayer } from "./dotenvLayer.js";
 import type { CredentialLayer } from "./credentialResolution.js";
+import { opensPasswordStore } from "../utils/providerKeys.js";
 
 /**
  * HL-24: why a project `.env` that exists was left out of a reading. `not-admitted`: the caller's folder-trust check said
@@ -42,49 +42,17 @@ export interface CredentialsSnapshot {
   readonly filePresent: boolean;
   /** Set when a project `.env` exists but was not read, so a refusal can say so; null otherwise. */
   readonly projectEnvSkipped: ProjectEnvSkip | null;
+  /** Why the AMC-owned file stayed closed, when the caller allowed a start without it (`file` is then empty); null otherwise. */
+  readonly locked: CredentialVaultLockedError | null;
 }
 
 function emptyMap(): ReadonlyMap<string, string> {
   return new Map<string, string>();
 }
 
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
-}
-
-/**
- * Reads the AMC-owned file, asserting permissions on it and on its directory.
- *
- * Both assertions run on every call, not only the first, because this is the
- * function every reload goes through — which is what makes "asserted at boot
- * and on every reload" true rather than aspirational.
- */
-function readOwnedFile(paths: CredentialsPaths): {
-  readonly entries: ReadonlyMap<string, string>;
-  readonly present: boolean;
-} {
-  let directoryStats;
-  try {
-    directoryStats = statSync(paths.homeDir);
-  } catch (error) {
-    // No directory means no store yet; a store that does not exist cannot leak.
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-  assertOwnerOnly({ path: paths.homeDir, kind: "directory", stats: directoryStats });
-
-  let raw: string;
-  try {
-    const fileStats = statSync(paths.file);
-    assertOwnerOnly({ path: paths.file, kind: "file", stats: fileStats });
-    raw = readFileSync(paths.file, "utf8");
-  } catch (error) {
-    if (isMissing(error)) return { entries: emptyMap(), present: false };
-    throw error;
-  }
-
-  return { entries: parseCredentialsFile(paths.file, raw), present: true };
-}
+/** What a store holds that has read nothing, for a run that needs no key. */
+export const NOTHING_READ: CredentialsSnapshot = Object.freeze({ file: emptyMap(), projectEnv: emptyMap(), userEnv: emptyMap(),
+  loadedAt: new Date().toISOString(), filePresent: false, projectEnvSkipped: null, locked: null });
 
 /**
  * Takes a fresh reading of every file-backed layer.
@@ -94,20 +62,31 @@ function readOwnedFile(paths: CredentialsPaths): {
  * boot it propagates, on reload the previous snapshot is kept. That decision
  * does not belong here, because a loader that swallowed the error would make
  * "the last good snapshot survived" indistinguishable from "the file is now
- * empty".
+ * empty". `allowLocked` is no exception to that: a file that stays locked is
+ * then reported in `locked`, not taken for an empty one.
  */
-export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true,
-  projectEnvAdmitted?: ProjectEnvAdmitted): CredentialsSnapshot {
-  const owned = readOwnedFile(paths);
+export function loadCredentialsSnapshot(paths: CredentialsPaths, includeDotenv = true, projectEnvAdmitted?: ProjectEnvAdmitted,
+  env: NodeJS.ProcessEnv = process.env, allowLocked = false): CredentialsSnapshot {
+  const owned = openOwnedFile(paths, env, allowLocked);
   const project = readProjectLayer(paths.projectEnvFile, includeDotenv, projectEnvAdmitted);
   return Object.freeze({
     file: owned.entries,
     projectEnv: project.entries,
     userEnv: includeDotenv ? readDotenvLayer(paths.userEnvFile) : new Map(),
     loadedAt: new Date().toISOString(),
-    filePresent: owned.present,
-    projectEnvSkipped: project.skipped
+    filePresent: owned.locked !== null || owned.digest !== null,
+    projectEnvSkipped: project.skipped,
+    locked: owned.locked
   });
+}
+
+/** Only a lock may be passed over. Bad permissions, a link or unreadable content stop every caller. */
+function openOwnedFile(paths: CredentialsPaths, env: NodeJS.ProcessEnv, allowLocked: boolean) {
+  try { return { ...openCredentialDocument(paths, env), locked: null }; }
+  catch (error) {
+    if (!allowLocked || !(error instanceof CredentialVaultLockedError)) throw error;
+    return { entries: emptyMap(), digest: null, locked: error };
+  }
 }
 
 /**
@@ -137,16 +116,31 @@ function admits(check: ProjectEnvAdmitted, projectDir: string): boolean {
  * declared precedence rather than trusting this array — but it is written
  * highest-first anyway so a reader of this function and a reader of
  * `CREDENTIAL_SOURCE_PRECEDENCE` see the same story.
+ *
+ * No layer answers for a name that unlocks AMC, nor for one that opens a
+ * person's password store: what a program of an AI asks for as its key comes
+ * from here.
  */
 export function credentialLayersFor(input: {
   readonly snapshot: CredentialsSnapshot;
   readonly env: NodeJS.ProcessEnv;
   readonly name: string;
 }): readonly CredentialLayer[] {
+  if (reservedCredentialName(input.name) || opensPasswordStore(input.name)) return [];
   return [
     { source: "env", raw: input.env[input.name] },
     { source: "file", raw: input.snapshot.file.get(input.name) },
     { source: "project-env", raw: input.snapshot.projectEnv.get(input.name) },
     { source: "user-env", raw: input.snapshot.userEnv.get(input.name) }
   ];
+}
+
+/** A rotating plan grant is never a bearer key, even with an explicit credential override. */
+export function planSignInName(name: string): boolean {
+  return /^AMC_CHATGPT_SIGN_IN_/i.test(name);
+}
+
+export function reservedCredentialName(name: string): boolean {
+  if (planSignInName(name)) return true;
+  return /^AMC_(?:CREDENTIALS_PASSPHRASE(?:_FILE)?|CREDENTIALS_STORE_KEY|VAULT_PASSPHRASE(?:_FILE)?)$/i.test(name);
 }

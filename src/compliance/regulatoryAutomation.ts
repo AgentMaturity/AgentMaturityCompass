@@ -13,6 +13,9 @@ import { ratioOrNull } from "../utils/ratio.js";
 
 import { createHash, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { checkScopedEgress, isEgressRefusal } from "../residency/checkEgress.js";
+import { normalizeFrameworkName } from "./frameworks.js";
+import { boundedFeedText, sourceItems } from "./regulatory/sourceItems.js";
 import { DEFAULT_REGULATORY_FEEDS } from "./regulatory/feeds.js";
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -23,8 +26,8 @@ export interface RegulatoryChange {
   changeType: "new_requirement" | "amendment" | "deprecation" | "guidance_update" | "enforcement_action" | "interpretation";
   title: string;
   description: string;
-  effectiveDate: number;
-  publishedDate: number;
+  effectiveDate: number | null;
+  publishedDate: number | null;
   impactedControls: string[];
   source: string;
   sourceType: "rss" | "api" | "manual" | "web_scrape";
@@ -37,8 +40,9 @@ export interface RegulatoryChange {
   humanReviewed: boolean;
   /** Hash of the source content for change detection */
   contentHash: string;
-  /** True when the source gave no effective date and effectiveDate is a placeholder (publication + 90 days), not a legal date. */
+  /** A missing date is null. Legacy estimated values are excluded from deadlines. */
   effectiveDateEstimated?: boolean;
+  publishedDateEstimated?: boolean;
 }
 
 export interface RegulatoryFeed {
@@ -86,7 +90,7 @@ export interface ComplianceGapAnalysis {
   sampleSize: number;
   gaps: ComplianceGap[];
   remediationPlan: RemediationStep[];
-  daysUntilEffective: number;
+  daysUntilEffective: number | null;
   riskLevel: "critical" | "high" | "medium" | "low";
   estimatedRemediationHours: number;
 }
@@ -130,6 +134,7 @@ export interface RegulatoryImpactAssessment {
 }
 
 export interface RegulatoryMonitorConfig {
+  workspace?: string;
   feeds: RegulatoryFeed[];
   checkIntervalMs: number;
   autoAnalyze: boolean;
@@ -145,8 +150,8 @@ export interface RegulatoryMonitorConfig {
 /** The subset of the WHATWG fetch signature the monitor needs. */
 export type FeedFetch = (
   url: string,
-  init: { signal: AbortSignal; headers: Record<string, string> },
-) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+  init: { signal: AbortSignal; redirect: "error"; headers: Record<string, string> },
+) => Promise<{ ok: boolean; status: number; body?: ReadableStream<Uint8Array> | null; text(): Promise<string> }>;
 
 // ── Built-in Regulatory Feeds ──────────────────────────────────────────────
 // Data, fetch contract and recorded reachability live in regulatory/feeds.ts.
@@ -224,7 +229,8 @@ export class RegulatoryMonitor extends EventEmitter {
       autoAnalyze: config?.autoAnalyze ?? true,
       notifyOnCritical: config?.notifyOnCritical ?? true,
       maxFeedFailures: config?.maxFeedFailures ?? 5,
-      jurisdictions: config?.jurisdictions ?? ["GLOBAL", "EU", "US"],
+      jurisdictions: config?.jurisdictions ?? ["GLOBAL", "EU", "US", "UK"],
+      workspace: config?.workspace,
       fetchImpl: config?.fetchImpl,
     };
 
@@ -243,8 +249,12 @@ export class RegulatoryMonitor extends EventEmitter {
     if (this.running) return;
     this.running = true;
     this.emit("started", { feedCount: this.feeds.size });
-    void this.checkAllFeeds();
-    this.timer = setInterval(() => void this.checkAllFeeds(), this.config.checkIntervalMs);
+    const check = () => void this.checkAllFeeds().catch(error => {
+      this.stop();
+      this.emit("monitorStopped", { blocked: isEgressRefusal(error) });
+    });
+    check();
+    this.timer = setInterval(check, this.config.checkIntervalMs);
   }
 
   stop(): void {
@@ -292,6 +302,7 @@ export class RegulatoryMonitor extends EventEmitter {
           }
         }
       } catch (err) {
+        if (isEgressRefusal(err)) throw err;
         feed.failureCount++;
         results.push({
           feedId: id,
@@ -317,38 +328,23 @@ export class RegulatoryMonitor extends EventEmitter {
    * Implements content-hash-based change detection.
    */
   async checkFeed(feed: RegulatoryFeed): Promise<FeedCheckResult> {
-    const startTime = Date.now();
-    const changes: RegulatoryChange[] = [];
+    const started = Date.now();
+    const previous = feed.lastContentHash;
+    const { hash, entries } = await this.readFeedSnapshot(feed);
+    const status = !previous ? "new_content" : previous === hash ? "unchanged" : "changed";
+    feed.lastContentHash = hash;
+    return { feedId: feed.id, timestamp: Date.now(), status, changes: status === "changed" ? entries : [],
+      responseTimeMs: Date.now() - started };
+  }
 
-    // Fetch content based on feed type
+  /** Workspace comparisons also need the individual item hashes from the first read. */
+  async readFeedSnapshot(input: RegulatoryFeed): Promise<{ hash: string; entries: RegulatoryChange[] }> {
+    const feed = { ...input, jurisdictions: [...input.jurisdictions] };
+    if (!feed.enabled || feed.contract === "manual-review-required") throw new Error("This source requires manual review.");
     const content = await this.fetchFeedContent(feed);
-    const contentHash = this.hashContent(content);
-    const responseTimeMs = Date.now() - startTime;
-
-    if (contentHash === feed.lastContentHash) {
-      return { feedId: feed.id, timestamp: Date.now(), status: "unchanged", changes: [], responseTimeMs };
-    }
-
-    // Content changed — extract changes
-    const previousHash = feed.lastContentHash;
-    feed.lastContentHash = contentHash;
-
-    if (!previousHash) {
-      // First check — record as baseline, don't generate change events
-      return { feedId: feed.id, timestamp: Date.now(), status: "new_content", changes: [], responseTimeMs };
-    }
-
-    // Parse the content for regulatory changes
-    const parsedChanges = this.parseChanges(content, feed);
-    changes.push(...parsedChanges);
-
-    return {
-      feedId: feed.id,
-      timestamp: Date.now(),
-      status: "changed",
-      changes,
-      responseTimeMs,
-    };
+    // Existing SDK feeds may establish a hash-only baseline before their first structured sample.
+    const entries = feed.contract === "live" || feed.lastContentHash ? this.parseChanges(content, feed) : [];
+    return { hash: this.hashContent(content), entries };
   }
 
   /** Fetch a feed body with config.fetchImpl (default globalThis.fetch) and a 30 s timeout. */
@@ -359,12 +355,17 @@ export class RegulatoryMonitor extends EventEmitter {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30000);
     try {
+      checkScopedEgress(this.config.workspace, "network-tool", feed.url);
       const response = await fetchImpl(feed.url, {
+        redirect: "error",
         signal: controller.signal,
         headers: { "User-Agent": "AMC-Comply-Monitor/1.0" },
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.text();
+      if (!response.ok || response.status !== 200) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`HTTP ${response.status}`);
+      }
+      return await boundedFeedText(response);
     } finally {
       clearTimeout(timeout);
     }
@@ -382,84 +383,20 @@ export class RegulatoryMonitor extends EventEmitter {
     const changes: RegulatoryChange[] = [];
 
     switch (feed.type) {
-      case "rss": {
-        // Parse RSS/Atom items
-        const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
-        const titleRegex = /<title[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/i;
-        const descRegex = /<description[^>]*>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/description>/i;
-        const dateRegex = /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i;
-        const linkRegex = /<link[^>]*>([\s\S]*?)<\/link>/i;
-
-        let match;
-        while ((match = itemRegex.exec(content)) !== null) {
-          const item = match[1]!;
-          const title = titleRegex.exec(item)?.[1]?.trim() ?? "Untitled";
-          const desc = descRegex.exec(item)?.[1]?.trim() ?? "";
-          const dateStr = dateRegex.exec(item)?.[1]?.trim();
-          const link = linkRegex.exec(item)?.[1]?.trim() ?? feed.url;
-
-          // Filter by relevant keywords
-          const relevant = this.isRelevantContent(title + " " + desc, feed.framework);
-          if (!relevant) continue;
-
-          const publishedDate = dateStr ? new Date(dateStr).getTime() : Date.now();
-          const impactedControls = this.inferImpactedControls(title + " " + desc, feed.framework);
-          const severity = this.inferSeverity(title + " " + desc);
-
-          changes.push({
-            id: randomUUID(),
-            framework: feed.framework,
-            changeType: this.inferChangeType(title + " " + desc),
-            title,
-            description: desc.slice(0, 500),
-            effectiveDate: publishedDate + 90 * 86400000, // Placeholder: RSS carries no effective date
-            effectiveDateEstimated: true,
-            publishedDate,
-            impactedControls,
-            source: link,
-            sourceType: "rss",
-            severity,
-            jurisdictions: feed.jurisdictions,
-            humanReviewed: false,
-            contentHash: this.hashContent(title + desc),
-          });
-        }
-        break;
-      }
-
+      case "rss":
       case "api": {
-        // Parse JSON API response
-        try {
-          const data = JSON.parse(content);
-          const items = Array.isArray(data) ? data : data.items ?? data.results ?? [data];
-          for (const item of items) {
-            const title = item.title ?? item.name ?? "Untitled";
-            const desc = item.description ?? item.summary ?? item.abstract ?? "";
-            if (!this.isRelevantContent(title + " " + desc, feed.framework)) continue;
-            // Federal Register API v1 uses effective_on / publication_date / html_url.
-            const effective = item.effectiveDate ?? item.effective_on;
-            const published = item.publishedDate ?? item.publication_date;
-
-            changes.push({
-              id: randomUUID(),
-              framework: feed.framework,
-              changeType: this.inferChangeType(title + " " + desc),
-              title,
-              description: String(desc).slice(0, 500),
-              effectiveDate: effective ? new Date(effective).getTime() : Date.now() + 90 * 86400000,
-              effectiveDateEstimated: !effective,
-              publishedDate: published ? new Date(published).getTime() : Date.now(),
-              impactedControls: this.inferImpactedControls(title + " " + desc, feed.framework),
-              source: item.url ?? item.html_url ?? feed.url,
-              sourceType: "api",
-              severity: this.inferSeverity(title + " " + desc),
-              jurisdictions: feed.jurisdictions,
-              humanReviewed: false,
-              contentHash: this.hashContent(title + desc),
-            });
-          }
-        } catch {
-          // Not valid JSON — treat as text
+        for (const entry of sourceItems(content, feed)) {
+          const text = entry.title + " " + entry.description;
+          if (!this.isRelevantContent(text, feed.framework)) continue;
+          changes.push({
+            id: randomUUID(), framework: feed.framework, changeType: this.inferChangeType(text),
+            title: entry.title.slice(0, 500), description: entry.description.slice(0, 500),
+            effectiveDate: entry.effective,
+            effectiveDateEstimated: entry.effective === null, publishedDate: entry.published, publishedDateEstimated: entry.published === null,
+            impactedControls: this.inferImpactedControls(text, feed.framework),
+            source: entry.url, sourceType: feed.type, severity: this.inferSeverity(text),
+            jurisdictions: feed.jurisdictions, humanReviewed: false, contentHash: this.hashContent(JSON.stringify(entry))
+          });
         }
         break;
       }
@@ -473,9 +410,8 @@ export class RegulatoryMonitor extends EventEmitter {
           changeType: "guidance_update",
           title: `${feed.name} — content updated`,
           description: `Content at ${feed.url} has changed since last check. Manual review recommended.`,
-          effectiveDate: Date.now(),
-          effectiveDateEstimated: true,
-          publishedDate: Date.now(),
+          effectiveDate: null, effectiveDateEstimated: true,
+          publishedDate: null, publishedDateEstimated: true,
           impactedControls: this.inferImpactedControls(content.slice(0, 2000), feed.framework),
           source: feed.url,
           sourceType: "web_scrape",
@@ -513,7 +449,7 @@ export class RegulatoryMonitor extends EventEmitter {
     const extraKeywords = frameworkKeywords[framework] ?? [];
     const allKeywords = [...keywords, ...extraKeywords];
 
-    return allKeywords.some(kw => lowerText.includes(kw));
+    return allKeywords.some(kw => kw.length <= 3 ? new RegExp(`\\b${kw}\\b`).test(lowerText) : lowerText.includes(kw));
   }
 
   private inferChangeType(text: string): RegulatoryChange["changeType"] {
@@ -588,13 +524,14 @@ export class RegulatoryMonitor extends EventEmitter {
     const coveredCount = change.impactedControls.filter(c => covered.includes(c)).length;
     const currentCoverage = ratioOrNull(coveredCount * 100, change.impactedControls.length);
 
-    // Build remediation plan with dependency ordering
+    // Build remediation plan with dependency ordering. A feed can name a framework that AMC has no report for.
+    const reported = normalizeFrameworkName(change.framework);
     const remediationPlan: RemediationStep[] = gaps.map((gap, i) => ({
       order: i + 1,
       action: `${gap.currentStatus === "partial" ? "Complete" : "Implement"} ${gap.controlName} coverage`,
       amcModule: gap.amcModules[0] ?? "comply",
-      amcCommand: gap.amcModules[0] !== "manual_review"
-        ? `amc comply check --framework ${change.framework} --control ${gap.controlId}`
+      amcCommand: reported && gap.amcModules[0] !== "manual_review"
+        ? `amc compliance report --framework ${reported}`
         : undefined,
       estimatedHours: gap.estimatedEffort === "trivial" ? 1 : gap.estimatedEffort === "moderate" ? 4 : gap.estimatedEffort === "significant" ? 16 : 40,
       priority: gap.requiredStatus === "mandatory" ? "critical" : "high",
@@ -609,7 +546,8 @@ export class RegulatoryMonitor extends EventEmitter {
     }
 
     const totalHours = remediationPlan.reduce((sum, s) => sum + s.estimatedHours, 0);
-    const daysUntilEffective = Math.max(0, Math.floor((change.effectiveDate - Date.now()) / 86400000));
+    const deadline = effectiveDay(change);
+    const daysUntilEffective = deadline === null ? null : Math.max(0, Math.floor((deadline - Date.now()) / 86400000));
 
     return {
       id: randomUUID(),
@@ -623,8 +561,8 @@ export class RegulatoryMonitor extends EventEmitter {
       gaps,
       remediationPlan,
       daysUntilEffective,
-      riskLevel: daysUntilEffective < 30 && gaps.length > 0 ? "critical"
-        : daysUntilEffective < 90 && gaps.length > 0 ? "high"
+      riskLevel: daysUntilEffective !== null && daysUntilEffective < 30 && gaps.length > 0 ? "critical"
+        : daysUntilEffective !== null && daysUntilEffective < 90 && gaps.length > 0 ? "high"
         : gaps.length > 0 ? "medium" : "low",
       estimatedRemediationHours: totalHours,
     };
@@ -710,12 +648,17 @@ export class RegulatoryMonitor extends EventEmitter {
 
 // ── Standalone convenience functions ───────────────────────────────────────
 
+function effectiveDay(change: RegulatoryChange): number | null {
+  return change.effectiveDateEstimated || !Number.isFinite(change.effectiveDate) ? null : change.effectiveDate;
+}
+
 export function getRegulatoryChanges(changeLog: RegulatoryChange[], opts?: {
   framework?: string; severity?: string; upcoming?: boolean;
 }): RegulatoryChange[] {
   let changes = [...changeLog];
   if (opts?.framework) changes = changes.filter(c => c.framework === opts.framework);
   if (opts?.severity) changes = changes.filter(c => c.severity === opts.severity);
-  if (opts?.upcoming) changes = changes.filter(c => c.effectiveDate > Date.now());
-  return changes.sort((a, b) => a.effectiveDate - b.effectiveDate);
+  const now = Date.now();
+  if (opts?.upcoming) changes = changes.filter(c => (effectiveDay(c) ?? 0) > now);
+  return changes.sort((a, b) => (effectiveDay(a) ?? Number.MAX_SAFE_INTEGER) - (effectiveDay(b) ?? Number.MAX_SAFE_INTEGER));
 }

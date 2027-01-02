@@ -78,7 +78,8 @@ export function investigationHtml(view: View, page: ProjectionPage): string {
     const relation = parent ? '<a href="#span-' + escapeHtml(parent.eventId) + '">' + escapeHtml(parent.spanId) + '</a>' : escapeHtml(span.parentState);
     const dt = (key: string, value: string) => "<dt>" + key + "</dt><dd><code>" + escapeHtml(value) + "</code></dd>";
     const details = [dt("Trace ID", span.traceId), dt("Span ID", span.spanId), dt("Original parent ID", span.parentSpanId ?? "root"),
-      dt("Source session", span.sessionId), dt("Source event", span.eventId), dt("Event hash", span.eventHash),
+      dt("Receiver session", span.sessionId),
+      ...(span.sourceSession ? [dt("Reported conversation digest", span.sourceSession.digest)] : []), dt("Source event", span.eventId), dt("Event hash", span.eventHash),
       dt("Payload digest", span.payloadSha256), dt("Field policy", span.policySha256), dt("Lease", span.leaseId),
       dt("Traffic", span.trafficClass), dt("Trust", span.trustTier), dt("Input tokens", String(span.inputTokens ?? "unavailable")),
       dt("Output tokens", String(span.outputTokens ?? "unavailable"))].join("");

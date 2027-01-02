@@ -1,1 +1,2 @@
-crewai>=0.80.0
+crewai==1.15.52
+openai==2.54.0

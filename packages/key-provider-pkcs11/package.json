@@ -1,6 +1,6 @@
 {
   "name": "agent-maturity-compass-key-provider-pkcs11",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Optional native PKCS#11 binding loader for AMC key providers. Private until separately published.",
   "type": "commonjs",

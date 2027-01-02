@@ -3,24 +3,31 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { resolveApiRolePolicy } from "../src/api/accessPolicy.js";
 import { handleEvidenceRoute } from "../src/api/evidenceRouter.js";
 import type { ApprovalRequestRecord } from "../src/approvals/approvalChainStore.js";
 import { homedir } from "node:os";
-import { approvalCallField, approvalCallFor, listAuditSessions, sessionAuditExport } from "../src/evidence/sessionAudit.js";
+import { approvalCallField, approvalCallFor, askedCalls, askedStep, listAuditSessions, sessionActions, sessionAuditExport } from "../src/evidence/sessionAudit.js";
 import { redactSecrets } from "../src/shield/redaction/redactSecrets.js";
 import { initApprovalPolicy, loadApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
 import { buildSessionExport, verifySessionExport } from "../src/observability/sessionExport.js";
 import { renderSessionExportHtml } from "../src/observability/sessionExportHtml.js";
+import { issueLeaseToken } from "../src/leases/leaseSigner.js";
+import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
+import { placeInCopy } from "../src/session/chatCopyRow.js";
 import { SessionService } from "../src/session/sessionService.js";
 import { SessionHistoryRefused } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { canonicalize } from "../src/utils/json.js";
 import { lockVault } from "../src/vault/vault.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
 import { initWorkspace } from "../src/workspace.js";
 import { openLedger } from "../src/ledger/ledger.js";
-import { renderNativeSessionList } from "../src/setup/nativeInteractiveNavigation.js";
+import { chatLines } from "../src/cli-session-list-commands.js";
+import { listChats } from "../src/session/chatRows.js";
 import { callRoute } from "./helpers/routeCall.js";
 
 /** UX-04/UX-05: a CLI session's actions are listed for the console, exported for an auditor, and shown to an approver. */
@@ -117,6 +124,7 @@ describe("session audit for the console", () => {
     const intentHash = sha256Hex(canonicalize({ toolName: "fs.write", rawArguments: args }));
     const request = { intentId: "appr-1", toolName: "fs.write", actionClass: "WRITE_LOW", boundHashes: { intentHash } } as unknown as ApprovalRequestRecord;
     const shown = approvalCallFor(workspace, request, "PENDING");
+    expect(shown).toMatchObject({ paper: { kind: "file", path: "hello.txt", text: "hi\n" } });
     expect("lines" in shown && shown.title).toBe("Write a file");
     expect("lines" in shown && shown.lines.join("\n")).toContain("hello.txt");
     const other = { ...request, boundHashes: { intentHash: sha256Hex("something else") } } as unknown as ApprovalRequestRecord;
@@ -126,6 +134,37 @@ describe("session audit for the console", () => {
     }
     expect(approvalCallFor(workspace, { ...request, intentId: "elsewhere" } as ApprovalRequestRecord, "PENDING"))
       .toMatchObject({ unavailable: expect.stringContaining("no agent session") });
+  });
+
+  it("the record keeps the requested file and the approval names the file in the chat's copy", () => {
+    const sessionId = "garden-session", toolName = "fs.write", toolCallId = "garden-write", intentId = "appr-garden";
+    const session = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    session.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    const args = JSON.stringify({ path: "menu", content: "tea" });
+    try {
+      placeInCopy(session, "garden");
+      session.startTurn({ trigger: "user" });
+      session.startStep();
+      session.recordToolCall({ toolCallId, toolName, args, dispatch: "native", parentToken: null });
+      session.recordApproval({ phase: "request", approvalId: intentId, toolCallId, toolName, actionClass: "WRITE_LOW", question: "Write menu?",
+        argumentCoercions: [{ field: "path", from: "folder", to: "copy garden" }] });
+      expect(session.readEvents().map(row => row.payload_sha256)).toContain(sha256Hex(args));
+    } finally { session.disposeWithoutClosing(); }
+    const request = (rawArguments: string) => ({ intentId, toolName, actionClass: "WRITE_LOW",
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName, rawArguments })) } } as unknown as ApprovalRequestRecord);
+    const rawArguments = JSON.stringify({ path: ".agents/copies/garden/menu", content: "tea" });
+    const shown = approvalCallFor(workspace, request(rawArguments), "PENDING");
+    expect(shown).toMatchObject({ approveHere: true, adjusted: 'This chat works in "garden", a copy of this folder. Your own files stay as they are.' });
+    expect("lines" in shown && shown.lines.join("\n")).toContain("New file: menu, in the copy garden");
+    expect(askedStep(workspace, request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments } });
+    const recorded = askedCalls(workspace);
+    expect(recorded(request(rawArguments))).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });
+    expect(recorded({ ...request(rawArguments), intentId: "other" })).toBeNull();
+    expect(sessionActions(workspace, "default", sessionId)).toEqual([expect.objectContaining({
+      tool: toolName, actionClass: "WRITE_LOW", askedAt: expect.any(Number), approvedBy: null, outcome: "no result recorded"
+    })]);
+    expect(sessionActions(workspace, "other", sessionId)).toBeNull();
+    expect(approvalCallFor(workspace, request(args), "PENDING")).toMatchObject({ approveHere: false, unavailable: expect.stringContaining("does not match") });
   });
 
   it("HP-14: a coerced call is shown as it runs, says which fields AMC converted, and may be approved here", () => {
@@ -164,6 +203,8 @@ describe("session audit for the console", () => {
     expect(who(["OPERATOR"])).toEqual({});
     expect(who(["AUDITOR"]), "a deciding role this request does not allow").toEqual({});
     expect(who(["OPERATOR"], "operator1").call).toBeDefined();
+    expect(approvalCallField(workspace, { ...request, rolesAllowed: ["OWNER"] }, "PENDING", { isAdmin: false, userId: "someone", roles: ["APPROVER"] }),
+      "today's rule allows this role, the signed request does not").toEqual({});
     const text = JSON.stringify(who(["APPROVER"]));
     expect(text).toContain("notes.txt");
     expect(text).not.toContain(workspace);
@@ -178,7 +219,7 @@ describe("session audit for the console", () => {
     "PENDING", { isAdmin: false, userId: "owner", roles: ["OWNER"] });
 
 
-  const SAMPLES: Record<string, [sample: string, core: string]> = {
+  const staticSamples: Record<string, [sample: string, core: string]> = {
     aws_key: ["AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"],
     aws_secret: ["aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMI/K7MDENG"],
     github_token: [`ghp_${"a1".repeat(18)}`, "a1a1a1a1a1a1"],
@@ -206,12 +247,17 @@ describe("session audit for the console", () => {
 
   it("security: a call with any secret-shaped text in any argument is withheld whole, named by kind, with its digest", async () => {
     const { SECRET_PATTERNS } = await import("../src/shield/redaction/secretPatterns.js");
-    expect(SECRET_PATTERNS.map((entry) => entry.type).filter((type) => !Object.hasOwn(SAMPLES, type)), "a sample per detector").toEqual([]);
+    const lease = issueLeaseToken({
+      workspace, workspaceId: workspaceIdFromDirectory(workspace), agentId: "default", ttlMs: 60_000, scopes: ["bridge:report"],
+      routeAllowlist: ["/bridge"], modelAllowlist: ["*"], maxRequestsPerMinute: 1, maxTokensPerMinute: 100, maxCostUsdPerDay: null
+    }).token;
+    const samples: typeof staticSamples = { ...staticSamples, amc_signed_lease: [lease, lease.slice(-24)] };
+    expect(SECRET_PATTERNS.map((entry) => entry.type).filter((type) => !Object.hasOwn(samples, type)), "a sample per detector").toEqual([]);
     const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
     s.open({ sessionId: "cli-chat-0002", agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
     s.startTurn({ trigger: "user" }); s.startStep();
     const failures: string[] = [];
-    for (const [type, [sample, core]] of Object.entries(SAMPLES)) {
+    for (const [type, [sample, core]] of Object.entries(samples)) {
       const placements: Array<[string, string, string]> = [
         ["command", "bash", JSON.stringify({ command: `echo ${sample}; rm -rf x` })],
         ["file content", "fs.write", JSON.stringify({ path: "notes.txt", content: `config:\n${sample}\n` })],
@@ -226,8 +272,9 @@ describe("session audit for the console", () => {
           "PENDING", { isAdmin: false, userId: "owner", roles: ["OWNER"] });
         const text = JSON.stringify(shown);
         const call = shown.call as { withheld?: string[]; digest?: string } | undefined;
+        if (type === "amc_signed_lease") expect(call?.withheld).toContain("amc signed lease");
         if (!call?.withheld?.length || !/^[0-9a-f]{64}$/.test(call.digest ?? "") || text.includes(core) || text.includes("rm -rf") || text.includes("notes.txt")) {
-          failures.push(`${type} in ${where}: ${text.slice(0, 200)}`);
+          failures.push(`${type} in ${where}`);
         }
       }
     }
@@ -245,6 +292,28 @@ describe("session audit for the console", () => {
     expect((shown as unknown as { approveHere: boolean }).approveHere).toBe(true);
   });
 
+  it("a command says in plain words what it does, beside the exact call and never in its place", () => {
+    const raw = JSON.stringify({ command: `ls && rm -rf ${"b".repeat(900)}`, description: "Clean up", timeoutMs: 90_000 });
+    chat(raw, "bash");
+    const shown = asked("bash", raw).call as unknown as { lines: string[]; plain: string[] };
+    expect(shown).toMatchObject({ complete: true, approveHere: true, paper: { kind: "command", said: "Clean up", stopsAfterMs: 90_000 } });
+    expect(shown.plain.slice(0, 3)).toEqual(["Lists files.", "Deletes files or folders. They do not go to the bin.", "Careful: It deletes whole folders with everything in them."]);
+    expect(shown.lines).toContain("The AI wrote: Clean up");
+    expect(shown.lines.join("\n")).not.toContain("Lists files.");
+  });
+
+  it("security: a line of package.json leaves this computer without the home folder and without a secret", () => {
+    const script = (test: string) => writeFileSync(join(workspace, "package.json"), JSON.stringify({ scripts: { test } }));
+    const raw = JSON.stringify({ command: "npm test" });
+    chat(raw, "bash");
+    script(`run ${homedir()}/tests ${workspace}/more`);
+    expect((asked("bash", raw).call as unknown as { plain: string[] }).plain).toContain("package.json says: run ~/tests ./more");
+    script("run AKIAIOSFODNN7EXAMPLE");
+    const shown = asked("bash", raw);
+    expect(shown.call, "the call itself holds no secret, so a person can still answer").toMatchObject({ approveHere: true });
+    expect(JSON.stringify(shown)).not.toContain("AKIA");
+  });
+
   it("security (L3): who sees the call follows the current signed rule, as the decide route does", () => {
     const raw = JSON.stringify({ command: "ls" });
     chat(raw, "bash");
@@ -258,6 +327,13 @@ describe("session audit for the console", () => {
     initApprovalPolicy(workspace, { ...policy, approvalPolicy: { ...policy.approvalPolicy, actionClasses: { ...policy.approvalPolicy.actionClasses,
       WRITE_HIGH: { ...policy.approvalPolicy.actionClasses.WRITE_HIGH!, rolesAllowed: ["OWNER"] } } } });
     expect(approver(), "the signed request still names APPROVER, the current rule does not").toEqual({});
+  });
+
+  it("a long file that is shown whole can be approved, whatever its text says", () => {
+    const content = Array(100).fill("y".repeat(60)).join("\n") + "\nthere are 3 more characters not shown)\n";
+    const raw = JSON.stringify({ path: "long.txt", content });
+    chat(raw);
+    expect(asked("fs.write", raw).call).toMatchObject({ complete: true, approveHere: true, paper: { kind: "file", path: "long.txt", text: content } });
   });
 
   it("security (M3): a call cut for display is not approvable on the console", () => {
@@ -305,7 +381,7 @@ describe("session audit for the console", () => {
       gemini: { version: 1, responseId: "resp-1", partIndex: 0, partJson: JSON.stringify({ text: reply }), headerEventId: "hdr-1" } } as never);
     s.endStep({ stopReason: "end_turn", usage: null }); s.endTurn({ reason: "complete" }); s.sealTurn(); s.disposeWithoutClosing();
     const file = sessionAuditExport(workspace, "gemini-0001", "json");
-    expect(file.status === 200 && file.body).toContain(reply.replaceAll(" ", " "));
+    expect(file.status === 200 && file.body).toContain(reply);
     const exportPath = "/api/v1/evidence/sessions/gemini-0001/export";
     expect(resolveApiRolePolicy(exportPath, "GET").roles.sort()).toEqual(["AUDITOR", "OWNER"]);
     for (const role of ["VIEWER", "OPERATOR", "APPROVER"]) expect(resolveApiRolePolicy(exportPath, "GET").roles).not.toContain(role);
@@ -353,7 +429,8 @@ describe("session audit for the console", () => {
     expect(sessionAuditExport(workspace, orphan, "json")).toEqual({ status: 409, error: reason });
     // HP-52 scopes an intact export after checking the entire signed event chain.
     expect(sessionAuditExport(workspace, id, "json")).toMatchObject({ status: 200, contentType: "application/json; charset=utf-8" });
-    expect(renderNativeSessionList(workspace, "default", 20)).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
+    clearAgentMarkersForTest();
+    expect(chatLines(listChats(workspace, "default"), { full: true })).toEqual([expect.stringContaining(`${orphan} · cannot be read (MISSING)`), expect.stringContaining(id)]);
   });
 
   it("the export route: a readable page as an attachment, and refusals in words for a bad format, a bad id and an unknown session", async () => {
@@ -410,5 +487,34 @@ describe("session audit for the console", () => {
     expect(listAuditSessions(workspace, "default").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0001"]);
     expect(listAuditSessions(workspace, "agent-b").sessions.map((session) => session.sessionId)).toEqual(["cli-chat-0002"]);
     expect(listAuditSessions(workspace, "agent-c")).toMatchObject({ sessions: [], total: 0 });
+  });
+
+  it("the owner sees a folder check on the approval only while its signed command matches the recorded check", () => {
+    const sessionId = "chat-check-0001", toolName = "bash", timeoutMs = 20_000;
+    const sign = (command: string) => initToolsConfig(workspace, { tools: { ...defaultToolsConfig().tools,
+      afterEdits: { checks: [{ id: "unit", title: "Unit tests", command, timeoutMs }] } } });
+    sign("npm test");
+    const rawArguments = JSON.stringify({ command: "npm test", timeoutMs });
+    const s = new SessionService(workspace, openSessionEventStore(workspace, "sqlite"));
+    s.open({ sessionId, agentId: "default", harnessVersion: "audit-test", compositionDigest: sha256Hex("c"), policyDigest: sha256Hex("p") });
+    s.startTurn({ trigger: "user" });
+    s.startStep();
+    s.recordProjectedEvidence({ eventType: "audit", payload: "", meta: { phase: "check-start", checkId: "unit", callId: "check-1", argumentsSha256: sha256Hex(rawArguments) } });
+    s.recordApproval({ phase: "request", approvalId: "appr-1", toolCallId: "check-1", toolName, actionClass: "WRITE_HIGH", question: "Run the tests?" });
+    s.disposeWithoutClosing();
+    const request = { intentId: "appr-1", toolName, actionClass: "WRITE_HIGH", rolesAllowed: ["OWNER"],
+      boundHashes: { intentHash: sha256Hex(canonicalize({ toolName, rawArguments })) } } as unknown as ApprovalRequestRecord;
+    expect(asked(toolName, rawArguments).call).toMatchObject({ adjusted: 'This is the check "Unit tests". A person set it, not the AI.', approveHere: true });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: { toolName, rawArguments }, outcome: null, endedTs: null });
+    sign("npm run other");
+    expect(asked(toolName, rawArguments).call).toMatchObject({ unavailable: expect.stringContaining("arguments cannot be shown") });
+    expect(askedCalls(workspace)(request)).toMatchObject({ sessionId, call: null });
+  });
+
+  it("the decision history pairs a recorded call with its own result and leaves an unknown question out", () => {
+    const sessionId = chat(), calls = askedCalls(workspace);
+    const request = { intentId: "appr-1", toolName: "fs.write", actionClass: "WRITE_LOW" } as ApprovalRequestRecord;
+    expect(calls(request)).toMatchObject({ sessionId, call: { toolName: "fs.write", rawArguments: defaultArgs }, outcome: "OK", endedTs: expect.any(Number) });
+    expect(calls({ ...request, intentId: "not-asked" })).toBeNull();
   });
 });

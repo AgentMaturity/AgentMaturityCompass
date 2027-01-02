@@ -1,8 +1,7 @@
 /**
  * Thermostat Productization — CLI/Studio/Docs (AMC-436)
  *
- * CLI commands and Studio integration points for the steer (thermostat)
- * pipeline. Makes all steer features accessible from `amc steer` subcommands.
+ * These examples are input strings for executeSteerCommand in the library.
  */
 
 // ── CLI command definitions ────────────────────────────────────────────────
@@ -36,8 +35,8 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--feedback", description: "Enable feedback loop", type: "boolean", default: true },
     ],
     examples: [
-      "amc steer enable --agent my-agent",
-      "amc steer enable -a my-agent --hygiene=false",
+      "steer enable --agent my-agent",
+      "steer enable --agent my-agent --hygiene=false",
     ],
   },
   {
@@ -46,7 +45,7 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
     flags: [
       { name: "--agent", alias: "-a", description: "Agent ID", type: "string", required: true },
     ],
-    examples: ["amc steer disable --agent my-agent"],
+    examples: ["steer disable --agent my-agent"],
   },
   {
     name: "steer status",
@@ -55,7 +54,7 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--agent", alias: "-a", description: "Agent ID", type: "string", required: true },
       { name: "--json", description: "Output as JSON", type: "boolean", default: false },
     ],
-    examples: ["amc steer status --agent my-agent", "amc steer status -a my-agent --json"],
+    examples: ["steer status --agent my-agent", "steer status --agent my-agent --json"],
   },
   {
     name: "steer race",
@@ -67,7 +66,7 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--timeout", description: "Timeout per model in ms", type: "number", default: 30000 },
     ],
     examples: [
-      'amc steer race --models gpt-4,claude-3 --prompt "Explain recursion"',
+      'steer race --models gpt-4,claude-3 --prompt "Explain recursion"',
     ],
   },
   {
@@ -81,7 +80,7 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--max", description: "Max combinations to test", type: "number", default: 20 },
     ],
     examples: [
-      'amc steer matrix --model gpt-4 --prompt "Explain AI safety" --temperature 0,0.5,1.0',
+      'steer matrix --model gpt-4 --prompt "Explain AI safety" --temperature 0,0.5,1.0',
     ],
   },
   {
@@ -93,8 +92,8 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--json", description: "Output as JSON", type: "boolean", default: false },
     ],
     examples: [
-      'amc steer micro-score --text "The answer is 42."',
-      "amc steer micro-score --file response.txt --json",
+      'steer micro-score --text "The answer is 42."',
+      "steer micro-score --file response.txt --json",
     ],
   },
   {
@@ -105,8 +104,8 @@ export const STEER_CLI_COMMANDS: SteerCLICommand[] = [
       { name: "--salt", description: "Custom hash salt", type: "string" },
     ],
     examples: [
-      "amc steer privacy --tier zero",
-      "amc steer privacy --tier redacted --salt my-org-salt",
+      "steer privacy --tier zero",
+      "steer privacy --tier redacted --salt my-org-salt",
     ],
   },
 ];
@@ -184,7 +183,7 @@ export function generateSteerHelp(): string {
     "AMC Steer (Thermostat) — Real-time agent output improvement",
     "",
     "USAGE:",
-    "  amc steer <command> [flags]",
+    '  executeSteerCommand(runtime, "steer <command> [flags]")',
     "",
     "COMMANDS:",
   ];
@@ -193,7 +192,7 @@ export function generateSteerHelp(): string {
     lines.push(`  ${cmd.name.padEnd(24)} ${cmd.description}`);
   }
 
-  lines.push("", "Use 'amc steer <command> --help' for more information.");
+  lines.push("", "Call generateCommandHelp(commandName) for flags and examples.");
   return lines.join("\n");
 }
 
@@ -225,7 +224,7 @@ export function generateCommandHelp(commandName: string): string | null {
   if (cmd.examples.length > 0) {
     lines.push("", "EXAMPLES:");
     for (const ex of cmd.examples) {
-      lines.push(`  $ ${ex}`);
+      lines.push(`  executeSteerCommand(runtime, ${JSON.stringify(ex)})`);
     }
   }
 

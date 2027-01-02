@@ -148,10 +148,10 @@ describe("actual async OPS_POLICY config-purpose pair publication", () => {
     await signOpsPolicyAsync(f.workspace); math(f);
   });
   test("two real initializers of an absent pair cannot overwrite the first committed pair", async () => {
-    const f = fixture(); unlinkSync(f.body); unlinkSync(f.signature); const p = pause(f), pending = initOpsPolicyAsync(f.workspace, { onlyIfMissing: true }), outcome = pending.then(() => null, error => error);
+    const f = fixture(), before = pair(f); unlinkSync(f.body); unlinkSync(f.signature); const p = pause(f), pending = initOpsPolicyAsync(f.workspace, { onlyIfMissing: true }), outcome = pending.then(() => null, error => error);
     try { await atPause(p, pending); initOpsPolicy(f.workspace); writeFileSync(f.body, readFileSync(f.body, "utf8") + "\n# competing initializer\n"); signOpsPolicy(f.workspace);
       const competing = pair(f); math(f); p.release.resolve(); expect(await outcome).toMatchObject({ message: expect.stringContaining("changed while signing") }); expect(pair(f)).toEqual(competing);
-    } finally { p.release.resolve(); await Promise.allSettled([pending]); }
+    } finally { p.release.resolve(); await Promise.allSettled([pending]); restore(f, before); }
     await positive(f);
   });
   test("final producer gate refuses an unrelated full-generation change after the checked signer returns", async () => {
@@ -185,11 +185,11 @@ describe("actual async OPS_POLICY config-purpose pair publication", () => {
     finally { vi.stubEnv("AMC_NO_SIGN", "0"); } await positive(f);
   });
   test("a real second-rename failure reports partial publication and retains its nonpublic cause", async () => {
-    const f = fixture(); writeFileSync(f.body, readFileSync(f.body, "utf8") + "\n# previously edited\n"); signOpsPolicy(f.workspace); const before = pair(f);
+    const f = fixture(), before = pair(f); unlinkSync(f.body); unlinkSync(f.signature);
     boundary.failRenameTo = f.signature; boundary.renameCause = new Error("owned secret sidecar failure " + f.signature);
     try { const error = await initOpsPolicyAsync(f.workspace).then(() => null, error => error);
       expect(error).toBeInstanceOf(OpsPolicyPublicationError); expect(error).toMatchObject({ code: "OPS_POLICY_PARTIAL", publishedPaths: [".amc/ops-policy.yaml"], cause: boundary.renameCause });
-      expect(error.message).not.toContain(f.workspace); expect(readFileSync(f.body, "utf8")).toBe(YAML.stringify(defaultOpsPolicy())); expect(readFileSync(f.signature)).toEqual(before.signature); expect(verifyOpsPolicySignature(f.workspace).valid).toBe(false);
+      expect(error.message).not.toContain(f.workspace); expect(readFileSync(f.body, "utf8")).toBe(YAML.stringify(defaultOpsPolicy())); expect(existsSync(f.signature)).toBe(false); expect(verifyOpsPolicySignature(f.workspace).valid).toBe(false);
     } finally { boundary.failRenameTo = ""; restore(f, before); } await positive(f);
   });
   test("retained synchronous initialization refuses a held config key before touching either member", async () => {

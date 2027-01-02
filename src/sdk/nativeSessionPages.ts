@@ -42,8 +42,8 @@ const end = z.object({ turn: count.min(1), reason: z.enum(["complete", "cancelle
   interrupted: z.boolean(), cancelCause: z.union([z.null(), z.object({ kind: z.enum(["user", "parent", "disposed"]) }),
     z.object({ kind: z.literal("hook"), reason: z.string() }),
     z.object({ kind: z.literal("limit"), condition: z.enum(["max-turns", "max-tokens", "deadline", "repeated-call", "malformed-responses", "denials"]), bound: count,
-      unmeasured: z.literal(true).optional(), tools: z.array(z.string().min(1).max(128)).min(1).max(16).optional() }),
-    z.object({ kind: z.literal("limit"), condition: z.literal("max-cost-usd"), bound: z.number().finite().positive(), unmeasured: z.literal(true).optional() })]) })
+      unmeasured: z.literal(true).optional(), about: z.literal(true).optional(), tools: z.array(z.string().min(1).max(128)).min(1).max(16).optional() }),
+    z.object({ kind: z.literal("limit"), condition: z.literal("max-cost-usd"), bound: z.number().finite().positive(), unmeasured: z.literal(true).optional(), about: z.literal(true).optional() })]) })
   .refine(value => value.interrupted === (value.reason === "interrupted") && (value.reason === "cancelled") === (value.cancelCause !== null));
 const committedTurn = z.object({ turn: count.min(1), seq: count, eventId: z.string().min(1).max(1024).regex(/^[^\x00-\x1f\x7f]+$/),
   eventHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict();

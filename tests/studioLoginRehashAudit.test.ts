@@ -1,3 +1,4 @@
+import { fixtureLogin } from "./helpers/ownerFactor.js";
 /**
  * Follow-up 10 (LIVE-VAULT-13's missing piece): a Studio login that meets a verifier made at an older scrypt cost
  * records what the re-hash did as `reason` in its HUMAN_LOGIN_SUCCESS audit payload; a login with a current verifier
@@ -44,7 +45,7 @@ async function login(workspace: string): Promise<number> {
   const api = await startStudioApiServer({ workspace, host: "127.0.0.1", port: 0, token: "admin-token-rehash-audit" });
   closers.push(() => api.close());
   const response = await fetch(`${api.url}/auth/login`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "owner", password: PASSWORD }) });
+    body: JSON.stringify({ username: "owner", password: PASSWORD, ...fixtureLogin(workspace) }) });
   await response.text();
   return response.status;
 }

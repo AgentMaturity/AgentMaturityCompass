@@ -1,5 +1,5 @@
 /**
- * HL-52 (a): a README paragraph that cites a recorded run (`qualification/<record>/runs/<file>.txt`) quotes that run's
+ * HL-52 (a): a paragraph of docs/COMMANDS_BY_JOB.md (moved there from the README) that cites a recorded run (`qualification/<record>/runs/<file>.txt`) quotes that run's
  * own output. Every code span in such a paragraph must occur in a run file the paragraph links, and no count marker may
  * sit in it: `gen-counts` rewrites a marker to today's count, which would make a dated quote say what the run never printed.
  */
@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(process.cwd());
-const RUN_LINK = /\]\((qualification\/[^)\s]+\/runs\/[^)\s]+\.txt)\)/g;
+const RUN_LINK = /\]\((?:https:\/\/github\.com\/AgentMaturity\/AgentMaturityCompass\/blob\/main\/)?(qualification\/[^)\s]+\/runs\/[^)\s]+\.txt)\)/g;
 
 /** README paragraphs (blank-line separated) that link at least one run file, with the files they link. */
 function citingParagraphs(readme: string): Array<{ text: string; files: string[] }> {
@@ -16,7 +16,7 @@ function citingParagraphs(readme: string): Array<{ text: string; files: string[]
 }
 
 describe("HL-52 (a): README quotes of recorded runs", () => {
-  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const readme = readFileSync(join(root, "docs/COMMANDS_BY_JOB.md"), "utf8");
   const paragraphs = citingParagraphs(readme);
 
   it("the README cites at least one recorded run file", () => {
@@ -50,7 +50,7 @@ describe("HL-52 (a): README quotes of recorded runs", () => {
 
   it("each citing paragraph also links the record's runs folder", () => {
     for (const { text, files } of paragraphs) {
-      for (const folder of new Set(files.map((file) => `${dirname(file)}/`))) expect(text).toContain(`](${folder})`);
+      for (const folder of new Set(files.map((file) => `${dirname(file)}/`))) expect(text).toMatch(new RegExp(`\\]\\((?:https://github\\.com/[^)]+/blob/main/)?${folder}\\)`));
     }
   });
 });

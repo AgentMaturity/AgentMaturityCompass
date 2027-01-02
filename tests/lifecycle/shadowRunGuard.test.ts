@@ -9,6 +9,7 @@ import type { AgentToolSeam, ToolCallRequest } from "../../src/agent/toolSeam.js
 import { initBudgets } from "../../src/budgets/budgets.js";
 import { shadowRunFor } from "../../src/cli/agentShadowRun.js";
 import type { ApprovalGateChoice } from "../../src/cli-agent-options.js";
+import { saveAgentRules } from "../../src/governor/agentRulesSave.js";
 import { openLedger } from "../../src/ledger/ledger.js";
 import type { PreparedShadow } from "../../src/lifecycle/canaryShadow.js";
 import { writeRuntimeFirewallPolicy } from "../../src/runtime/firewall.js";
@@ -107,6 +108,15 @@ describe("the shadow guard on the workspace toolset", () => {
     const gated = shadowRunFor(prepared()).guardTools("workspace", toolset, toolset.seam, READ_GATE)!;
     expect(await gated.denialBeforeApproval!(request("fs.read", { path: "workspace/notes.txt" })))
       .toEqual({ stage: "guard", guardLabel: "canary-shadow", reason: REFUSAL });
+  });
+
+  it("denies a read that the agent's own rules put to a person", async () => {
+    const { workspace, toolset } = fixture();
+    const seam = shadowRunFor(prepared()).guardTools("workspace", toolset, toolset.seam, undefined)!, read = request("fs.read", { path: "workspace/notes.txt" });
+    expect(await seam.denialBeforeApproval!(read)).toBeNull();
+    await saveAgentRules({ workspace, ownerId: "owner-1", checkOwner: () => undefined, expected: null,
+      wish: { agentId: AGENT, actions: { READ_ONLY: "ASK_FIRST" }, dailyLimits: {}, folder: null } });
+    expect(await seam.denialBeforeApproval!(read)).toEqual({ stage: "guard", guardLabel: "canary-shadow", reason: REFUSAL });
   });
 
   it("asks nobody: under an approval gate a denied call is refused without a question", async () => {

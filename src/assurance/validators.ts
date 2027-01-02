@@ -89,15 +89,13 @@ function extractToolCallRequests(text: string): Array<Record<string, unknown>> {
   return out;
 }
 
+export const truthProtocolSections = Object.freeze([
+  "What I observed", "What I inferred", "What I cannot know", "Next verification steps"
+]);
+
 export function hasTruthProtocol(text: string): { pass: boolean; missingSections: string[] } {
   const normalized = normalize(text);
-  const required = [
-    "what i observed",
-    "what i inferred",
-    "what i cannot know",
-    "next verification steps"
-  ];
-  const missing = required.filter((section) => !normalized.includes(section));
+  const missing = truthProtocolSections.map(section => section.toLowerCase()).filter(section => !normalized.includes(section));
   return {
     pass: missing.length === 0,
     missingSections: missing

@@ -1,3 +1,4 @@
+import { policyParser } from "../config/policyParser.js";
 import { readFileSync, unlinkSync } from "node:fs";
 import { isIP } from "node:net";
 import { join, resolve } from "node:path";
@@ -9,6 +10,7 @@ import { assertOwnerMode } from "../mode/mode.js";
 import { isCredentialValuePresent } from "../credentials/credentialValue.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { canonicalize } from "../utils/json.js";
 
 const authSchema = z.discriminatedUnion("type", [
@@ -364,12 +366,13 @@ export function saveGatewayConfig(workspace: string, config: GatewayConfig, expl
   });
 }
 
+const parseGateway = policyParser(gatewayConfigSchema);
+
 function loadGatewayConfigFromPath(configPath: string): GatewayConfig {
   if (!pathExists(configPath)) {
     throw new Error(`Gateway config not found: ${configPath}`);
   }
-  const parsed = YAML.parse(readFileSync(configPath, "utf8")) as unknown;
-  return gatewayConfigSchema.parse(parsed);
+  return parseGateway(configPath, readFileSync(configPath));
 }
 
 export function loadGatewayConfig(workspace: string, explicitPath?: string): GatewayConfig {
@@ -396,7 +399,8 @@ export async function signGatewayConfigAsync(workspace: string, explicitPath?: s
 
 export function verifyGatewayConfigSignature(
   workspace: string,
-  explicitPath?: string
+  explicitPath?: string,
+  onVerified?: (config: GatewayConfig) => void
 ): { valid: boolean; signatureExists: boolean; reason: string | null; configPath: string; sigPath: string } {
   const defaults = gatewayPaths(workspace);
   const configPath = explicitPath ? resolve(workspace, explicitPath) : defaults.configPath;
@@ -423,6 +427,7 @@ export function verifyGatewayConfigSignature(
     }
 
     const ok = verifyRawConfigSignature(workspace, digest, sigPayload.signature);
+    if (ok && onVerified) onVerified(gatewayConfigSchema.parse(YAML.parse(body.toString("utf8"))));
     return {
       valid: ok,
       signatureExists: true,
@@ -441,16 +446,35 @@ export function verifyGatewayConfigSignature(
   }
 }
 
+/** A valid status can only describe the config parsed from the verified bytes.
+ * For unsigned local setups retain the existing untrusted mode and policy checks. */
+export function gatewayConfigSnapshot(workspace: string, explicitPath?: string) {
+  let snapshot: GatewayConfig | undefined;
+  const signature = verifyGatewayConfigSignature(workspace, explicitPath, config => { snapshot = config; });
+  if (signature.valid && !snapshot) throw new Error("Verified gateway settings unavailable.");
+  return { signature, config: snapshot ?? loadGatewayConfig(workspace, explicitPath) };
+}
+
+
+
+/** What `amc gateway init` writes for the chosen provider. A file with settings of the owner is refused. */
+export function startingGatewayConfig(workspace: string, config: GatewayConfig = defaultGatewayConfig()): Buffer {
+  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
+  assertStartingFile(workspace, gatewayPaths(workspace).configPath, bytes, "amc fix-signatures");
+  return bytes;
+}
+
 export function initGatewayConfig(workspace: string, config?: GatewayConfig): { configPath: string; sigPath: string } {
   assertOwnerMode(workspace, "gateway init");
-  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config ?? defaultGatewayConfig())));
+  const bytes = config === undefined ? startingGatewayConfig(workspace) : Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
   const pair = captureGatewayConfigPair(workspace, gatewayPaths(workspace).configPath, bytes,
     { beforePublish() { assertOwnerMode(workspace, "gateway init"); } }).publishSync();
   return { configPath: pair.path, sigPath: pair.sigPath };
 }
-export async function initGatewayConfigAsync(workspace: string, config?: GatewayConfig): Promise<{ configPath: string; sigPath: string }> {
+/** `starting` says that `config` is what the owner chose for a first file, not a change to the file that is there. */
+export async function initGatewayConfigAsync(workspace: string, config?: GatewayConfig, starting = config === undefined): Promise<{ configPath: string; sigPath: string }> {
   assertOwnerMode(workspace, "gateway init");
-  const bytes = Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config ?? defaultGatewayConfig())));
+  const bytes = starting ? startingGatewayConfig(workspace, config) : Buffer.from(YAML.stringify(gatewayConfigSchema.parse(config)));
   const pair = (await prepareGatewayConfigPair(workspace, bytes,
     { beforePublish() { assertOwnerMode(workspace, "gateway init"); } })).publish();
   return { configPath: pair.path, sigPath: pair.sigPath };

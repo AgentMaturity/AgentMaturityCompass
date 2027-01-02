@@ -35,6 +35,49 @@ function hashAgentId(agentId: string): string {
   return sha256Hex(agentId).slice(0, 16);
 }
 
+const UNKNOWN_AGENT = "unknown";
+
+/** A run id reads "agent:run#time" and a correlation id reads "agent@detail". Both can leave the agent out. */
+function agentNamedIn(id: string, separator: ":" | "@"): string[] {
+  const end = id.indexOf(separator);
+  return end > 0 ? [id.slice(0, end)] : [];
+}
+
+/**
+ * Every agent that an event names, with that agent's own runs. Correlation ids count only when no run names an agent.
+ * A run that names nobody belongs to the only named agent. With several agents, or none, nobody knows whose it is.
+ */
+function runsByAgent({ evidenceRefs }: ValueEvent): Map<string, string[]> {
+  const runIds = evidenceRefs.runIds ?? [];
+  const inRuns = runIds.flatMap((id) => agentNamedIn(id, ":"));
+  const inCorrelations = (evidenceRefs.correlationIds ?? []).flatMap((id) => agentNamedIn(id, "@"));
+  const named = [...new Set(inRuns.length > 0 ? inRuns : inCorrelations)];
+  const otherwise = named.length === 1 ? named[0]! : UNKNOWN_AGENT;
+  const runs = new Map<string, string[]>((named.length > 0 ? named : [UNKNOWN_AGENT]).map((agent) => [agent, []]));
+  for (const id of runIds) {
+    const agent = agentNamedIn(id, ":")[0] ?? otherwise;
+    runs.set(agent, [...(runs.get(agent) ?? []), id]);
+  }
+  return runs;
+}
+
+/** The time at the end of a run id, or 0 when the id has none. */
+function runTime(runId: string): number {
+  const time = Number(runId.split("#").at(-1));
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** An event counts in full for a run shortly before it. Without such a run it counts half, because the link is weaker. */
+function lastTouch(eventTs: number, runIds: string[], windowMs: number): { weight: number; reason?: string } {
+  const times = runIds.map(runTime).filter((time) => time > 0);
+  if (times.some((time) => time <= eventTs && eventTs - time <= windowMs)) {
+    return { weight: 1 };
+  }
+  // A run after the event cannot have caused it.
+  const later = times.some((time) => time > eventTs);
+  return { weight: 0.5, reason: later ? "some runs are dated after their event" : "some events lacked fresh run correlation" };
+}
+
 export function attributeValue(params: {
   contract: ValueContract;
   kpiId: string;
@@ -62,59 +105,36 @@ export function attributeValue(params: {
   const reasons: string[] = [];
 
   for (const event of scoped) {
-    const runIds = event.evidenceRefs.runIds ?? [];
-    const correlationIds = event.evidenceRefs.correlationIds ?? [];
     const refs = [...(event.evidenceRefs.eventHashes ?? []), ...(event.evidenceRefs.receiptIds ?? [])];
-    const candidateAgentRaw = (() => {
-      const firstRun = runIds[0];
-      if (firstRun && firstRun.includes(":")) {
-        return firstRun.split(":")[0] ?? "unknown";
-      }
-      const firstCorrelation = correlationIds[0];
-      if (firstCorrelation && firstCorrelation.includes("@")) {
-        return firstCorrelation.split("@")[0] ?? "unknown";
-      }
-      return "unknown";
-    })();
-    const agentHash = hashAgentId(candidateAgentRaw);
-    const existing = rows.get(agentHash);
-    if (!existing) {
-      rows.set(agentHash, {
-        agentIdHash: agentHash,
-        share: 0,
-        runIds: [...new Set(runIds)],
-        evidenceRefs: [...new Set(refs)]
-      });
-    } else {
-      existing.runIds = [...new Set([...existing.runIds, ...runIds])];
-      existing.evidenceRefs = [...new Set([...existing.evidenceRefs, ...refs])];
-    }
-
-    const row = rows.get(agentHash)!;
-    if (method === "LAST_TOUCH") {
-      const latestRunTs = runIds
-        .map((runId) => {
-          const parts = runId.split("#");
-          const maybeTs = Number(parts[parts.length - 1] ?? 0);
-          return Number.isFinite(maybeTs) ? maybeTs : 0;
-        })
-        .sort((a, b) => b - a)[0] ?? 0;
-      if (latestRunTs > 0 && event.ts - latestRunTs <= attributionWindowMs) {
-        row.share += 1;
+    const agents = runsByAgent(event);
+    for (const [agent, runIds] of agents) {
+      let share: number;
+      if (method === "LAST_TOUCH") {
+        const touch = lastTouch(event.ts, runIds, attributionWindowMs);
+        // The event counts once, so the agents that it names share it evenly.
+        share = touch.weight / agents.size;
+        if (touch.reason) {
+          reasons.push(touch.reason);
+        }
       } else {
-        row.share += 0.5;
-        reasons.push("some events lacked fresh run correlation");
+        share = Math.max(1, runIds.length);
+        if (runIds.length === 0) {
+          reasons.push("events missing run correlation IDs");
+        }
       }
-    } else {
-      row.share += Math.max(1, runIds.length);
-      if (runIds.length === 0) {
-        reasons.push("events missing run correlation IDs");
-      }
+      const agentIdHash = hashAgentId(agent);
+      const row = rows.get(agentIdHash) ?? { agentIdHash, share: 0, runIds: [], evidenceRefs: [] };
+      rows.set(agentIdHash, {
+        agentIdHash,
+        share: row.share + share,
+        runIds: [...new Set([...row.runIds, ...runIds])],
+        evidenceRefs: [...new Set([...row.evidenceRefs, ...refs])]
+      });
     }
   }
 
   const attributedTo = normalizeShares([...rows.values()].sort((a, b) => a.agentIdHash.localeCompare(b.agentIdHash)));
-  const insufficient = attributedTo.length === 0 || attributedTo.every((row) => row.agentIdHash === hashAgentId("unknown"));
+  const insufficient = attributedTo.length === 0 || attributedTo.every((row) => row.agentIdHash === hashAgentId(UNKNOWN_AGENT));
 
   return {
     kpiId: params.kpiId,

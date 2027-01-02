@@ -1,5 +1,14 @@
 import { defineConfig } from "vitest/config";
 import { CiTestSequencer } from "./scripts/lib/ci-test-sequencer.js";
+import { readCoverageThresholds } from "./scripts/per-file-coverage.mjs";
+
+/** AMC_COVERAGE_THRESHOLDS=off lets CI merge shard reports without enforcing the floors, which a separate step then checks. */
+function globalThresholds() {
+  const thresholds = readCoverageThresholds(new URL("./scripts/quality/coverage-thresholds.json", import.meta.url));
+  const mode = process.env.AMC_COVERAGE_THRESHOLDS;
+  if (mode !== undefined && mode !== "" && mode !== "off") throw new Error(`AMC_COVERAGE_THRESHOLDS must be unset or "off", not "${mode}"`);
+  return process.env.AMC_COVERAGE_SHARD === "1" || mode === "off" ? undefined : thresholds;
+}
 
 function testPattern(mode: string): string {
   if (mode === "supervisord") return "tests/qualification/*.supervisord.ts";
@@ -13,6 +22,8 @@ export default defineConfig(({ mode }) => ({
     testTimeout: 30_000,
     // Setup hooks that initialise a workspace exceed Vitest's 10 s default on a loaded CI shard.
     hookTimeout: 30_000,
+    // On a Mac the ledger empties the drive's own buffer at each commit, about 5 ms. Tests do not need that; tests/ledgerDurability.test.ts checks it.
+    env: { AMC_LEDGER_FULLFSYNC: "0" },
     include: [testPattern(mode)],
     globalSetup: ["tests/setup/repoWorkspaceGuard.global.ts"],
     setupFiles: ["tests/setup/vaultPassphrase.ts", "tests/setup/guardWorkspace.ts", "tests/setup/repoWorkspaceGuard.ts"],
@@ -36,13 +47,9 @@ export default defineConfig(({ mode }) => ({
        * 80% target in the engineering standards is the destination, not the
        * current state, and pretending otherwise is what left the gate at zero.
        */
-      // CI shards (AMC_COVERAGE_SHARD=1) each hold a quarter of the coverage; build-test merges them and checks once.
-      thresholds: process.env.AMC_COVERAGE_SHARD === "1" ? undefined : {
-        lines: 65,
-        functions: 75,
-        branches: 59,
-        statements: 64
-      }
+      // The numbers live in scripts/quality/coverage-thresholds.json. CI shards (AMC_COVERAGE_SHARD=1) each hold
+      // a part of the coverage; build-test merges them and checks the floors once.
+      thresholds: globalThresholds()
     }
   }
 }));

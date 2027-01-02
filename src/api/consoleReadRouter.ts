@@ -183,13 +183,30 @@ async function heldMemory(workspace: string, req: IncomingMessage, res: ServerRe
   }
 }
 
-export async function handleConsoleReadRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string): Promise<boolean> {
+export async function handleConsoleReadRoute(pathname: string, method: string, req: IncomingMessage, res: ServerResponse, workspace: string, context?: import("./index.js").ApiRouteContext): Promise<boolean> {
   if (!pathname.startsWith(`${PREFIX}/`)) return false;
   if (method !== "GET") { apiError(res, 405, "These console routes only read."); return true; }
   const rest = pathname.slice(PREFIX.length);
   // Every part below is decoded with decodeURIComponent; a malformed escape is the caller's mistake (400), not a 500.
   try { decodeURIComponent(rest); } catch { apiError(res, 400, "The address has a malformed %-escape."); return true; }
+  if (rest === "/waiting") {
+    const { waitingList, waitingQuery } = await import("../approvals/waitingList.js");
+    const params = new URL(req.url ?? "", "http://localhost").searchParams;
+    const query = waitingQuery.safeParse(Object.fromEntries(params));
+    if (!query.success || [...params.keys()].some(key => params.getAll(key).length !== 1)) {
+      apiError(res, 400, "Choose asked or decided and a limit from 1 to 200.");
+      return true;
+    }
+    const { afterYesFor } = await import("../approvals/afterYes.js");
+    answer(res, waitingList(workspace, context, afterYesFor(workspace), query.data));
+    return true;
+  }
   const part = (at: number) => decodeURIComponent(rest.split("/")[at] ?? "");
+  if (rest === "/house-rules") {
+    const { houseRules } = await import("./houseRules.js");
+    answer(res, houseRules(workspace));
+    return true;
+  }
   if (rest === "/evolve/runs") { await evolveRuns(workspace, res); return true; }
   if (/^\/evolve\/runs\/[^/]+$/.test(rest)) { await evolveRun(workspace, part(3), res); return true; }
   if (rest === "/harness/diff") { await harnessDiff(workspace, req, res); return true; }

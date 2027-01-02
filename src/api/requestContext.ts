@@ -4,6 +4,7 @@
  * The id is a correlation hint only: never use it for authorization, deduplication or idempotency.
  */
 
+import type { OrgSseEvent } from "../org/orgSse.js";
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { redactSecrets } from '../shield/redaction/redactSecrets.js';
@@ -11,7 +12,7 @@ import { redactSecrets } from '../shield/redaction/redactSecrets.js';
 const REQUEST_ID_HEADER = 'x-request-id';
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 
-export interface ApiRequestContext { requestId: string; method: string; path: string; startedAt: number }
+export interface ApiRequestContext { requestId: string; method: string; path: string; startedAt: number; emitOrgEvent?: (type: OrgSseEvent["type"]) => void }
 export interface ApiErrorLogLine {
   ts: string; level: 'warn' | 'error'; requestId: string; method: string; path: string;
   status: number; durationMs: number; error: string;
@@ -62,7 +63,7 @@ function describeDetail(detail: unknown): ApiErrorLogLine['detail'] {
   const error = detail instanceof Error ? detail : undefined;
   const message = redact(error ? error.message : String(detail)).slice(0, MAX_DETAIL_MESSAGE_CHARS);
   const stack = error?.stack ? redact(error.stack).split('\n').slice(0, MAX_STACK_LINES).join('\n') : undefined;
-  return { ...(error ? { name: error.name } : {}), message, ...(stack ? { stack } : {}) };
+  return { ...(error && typeof error.name === "string" ? { name: redact(error.name).slice(0, MAX_DETAIL_MESSAGE_CHARS) } : {}), message, ...(stack ? { stack } : {}) };
 }
 
 /** One JSON line per error response: id, method, pathname and status; never headers, bodies, query strings or cookies. */

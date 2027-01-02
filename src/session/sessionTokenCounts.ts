@@ -6,7 +6,8 @@
  * whose next request never ran.
  */
 import type { EvidenceEvent } from "../types.js";
-import { extractEnvelope } from "./sessionTypes.js";
+import type { RecordedUsage } from "./requestOutcomeMeta.js";
+import { extractEnvelope, type TokenUsage } from "./sessionTypes.js";
 import { compactionReceipt } from "./surfaceCompactionValidation.js";
 
 /** The child's audit row that carries its parent's counts at the fork point. */
@@ -31,6 +32,21 @@ export interface SessionTokenCounts {
 function meta(row: EvidenceEvent): Record<string, unknown> { return JSON.parse(row.meta_json) as Record<string, unknown>; }
 const count = (value: unknown): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 
+/**
+ * What a step used. The row that ends a stopped step has no numbers, also when its request came to its end before the stop
+ * (a person refused the command that it asked for). The outcome of that request has them. Null when the AI never said it all.
+ */
+export function stepUsage(rows: readonly EvidenceEvent[], end: EvidenceEvent): TokenUsage | null {
+  const said = meta(end).usage as TokenUsage | null | undefined;
+  if (said != null) return said;
+  const at = extractEnvelope(end.meta_json);
+  if (at === null) return null;
+  const answer = rows.filter(row => row.event_type === "request/response" && meta(row).turn === at.turn && meta(row).step === at.step).at(-1);
+  const usage = answer && meta(answer).usage as RecordedUsage | undefined;
+  return usage?.reported === true && usage.complete === true ? { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
+    cacheRead: usage.cacheReadTokens, cacheWrite: usage.cacheWriteTokens, reasoningTokens: usage.reasoningTokens } : null;
+}
+
 export function sessionTokenCounts(rows: readonly EvidenceEvent[]): SessionTokenCounts {
   const turns = new Map<number, { steps: number; measuredSteps: number; tokens: Tokens }>();
   const compactions: CompactionTokenCount[] = [], after = new Map<string, number | null>();
@@ -39,7 +55,7 @@ export function sessionTokenCounts(rows: readonly EvidenceEvent[]): SessionToken
     const raw = meta(row), turn = extractEnvelope(row.meta_json)?.turn ?? null;
     if (row.event_type === "step/end" && turn !== null) {
       const total = turns.get(turn) ?? { steps: 0, measuredSteps: 0, tokens: { inputTokens: null, outputTokens: null, cacheRead: null, cacheWrite: null } };
-      const usage = raw.usage as Record<string, unknown> | null;
+      const usage = stepUsage(rows, row);
       total.steps += 1;
       if (usage != null) {
         total.measuredSteps += 1;

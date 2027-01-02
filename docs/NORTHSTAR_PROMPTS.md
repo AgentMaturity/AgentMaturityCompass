@@ -15,7 +15,7 @@ What a pack contains:
 - mission and operating constraints (safe, redacted summary)
 - truth constraints and output contract
 - provider/model/tool allowlists
-- top transformation checkpoints and advisory summaries
+- top transformation checkpoints
 - hash bindings to upstream signed governance artifacts
 
 What a pack does **not** contain:
@@ -23,6 +23,7 @@ What a pack does **not** contain:
 - raw prompts from agent sessions
 - full evidence payload text
 - free-form private workspace content
+- AMC's forecast notices: `amc advisory list` shows them. Packs built by version 1.1.1 and older hold up to five, and those packs still verify. No prompt text ever repeated them, and a new notice made approvals of the pack out of date.
 
 Commands:
 

@@ -1,4 +1,4 @@
-import { assertNativeImageBytes, MAX_NATIVE_IMAGES, MAX_NATIVE_IMAGE_INPUT_BYTES } from "../../attachments/nativeImageInput.js";
+import { assertNativeImageBytes, MAX_REQUEST_IMAGES, MAX_REQUEST_IMAGE_BYTES } from "../../attachments/nativeImageInput.js";
 import { sha256Hex } from "../../utils/hash.js";
 import { canonicalize } from "../../utils/json.js";
 import { OLLAMA_CHAT_ID, OLLAMA_CHAT_VERSION, OLLAMA_WIRE_CONTRACT, ollamaArray, ollamaFail,
@@ -27,13 +27,11 @@ const PART_KEYS: Readonly<Record<EncodablePart["kind"], readonly string[]>> = {
  * a separate images array, not an ordered content-part array. Encode each signed
  * USER part as its own user message, in original order, including empty text.
  * Image-only messages carry required content:"" as wire framing, not an invented
- * signed text row. This explicit v1 projection does not hoist images, concatenate
+ * signed text row. Both versions preserve this order and do not hoist images, concatenate
  * adjacent text parts or pretend to offer a native mixed-part content array.
  */
-export const ollamaChatEncoder: RequestEncoder = Object.freeze({
-  id: OLLAMA_CHAT_ID,
-  version: OLLAMA_CHAT_VERSION,
-  encode(request: EncodableRequest): Buffer {
+function encodeFor(version: 1 | 2): RequestEncoder["encode"] {
+  return (request: EncodableRequest): Buffer => {
     ollamaKeys(request, ["model", "params", "system", "tools", "messages"], "request");
     const model = ollamaText(request.model, "model", true), params = ollamaParams(request.params);
     if (request.system !== null) ollamaText(request.system, "system text");
@@ -66,7 +64,7 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
       for (const part of message.parts) {
         ollamaKeys(part, ["kind", "text", "toolCallId", "toolName", "providerWireName", "argumentsJson", "isError", "sha256", "mediaType", "bytes", "producer"], "part");
         if (typeof part.kind !== "string" || !Object.hasOwn(PART_KEYS, part.kind)) ollamaFail("unsupported input modality");
-        if (part.kind === "audio") ollamaFail("audio input is unsupported by ollama-chat@1; it will not become a transcript");
+        if (part.kind === "audio") ollamaFail(`audio input is unsupported by ollama-chat@${version}; it will not become a transcript`);
         ollamaKeys(part, PART_KEYS[part.kind], "part");
         if (message.role === "user") {
           if (part.kind === "text") messages.push(canonicalize({ role: "user", content: ollamaText(part.text, "user text") }));
@@ -76,7 +74,7 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
             if (!OLLAMA_WIRE_CONTRACT.imageMimeTypes.some(type => type === part.mediaType)) ollamaFail("this Ollama version supports original PNG/JPEG/WebP only");
             if (sha256Hex(part.bytes) !== part.sha256) ollamaFail("image bytes disagree with their signed digest");
             imageBytes += part.bytes.length;
-            if (++imageCount > MAX_NATIVE_IMAGES || imageBytes > MAX_NATIVE_IMAGE_INPUT_BYTES) ollamaFail("image history exceeds native bounds; no truncation was performed");
+            if (++imageCount > MAX_REQUEST_IMAGES || imageBytes > MAX_REQUEST_IMAGE_BYTES) ollamaFail("image history exceeds native bounds; no truncation was performed");
             messages.push(canonicalize({ role: "user", content: "", images: [part.bytes.toString("base64")] }));
           } else ollamaFail("user input requires text or original images");
           continue;
@@ -132,8 +130,13 @@ export const ollamaChatEncoder: RequestEncoder = Object.freeze({
     for (const [key, value] of Object.entries(params)) fields[key] = canonicalize(value);
     if (request.tools !== null) fields.tools = canonicalize(request.tools.map(tool => ({ type: "function",
       function: { name: providerToolWireName(tool.name, tool.modelAlias), description: tool.description, parameters: tool.parameters } })));
+    // The chat keeps its signed settings. Only the request asks Ollama to refuse an overfull prompt.
+    if (version === 2) fields.truncate = "false";
     const bytes = Buffer.from(object(fields), "utf8");
     if (bytes.length > 32 * 1024 * 1024) ollamaFail("request exceeds the native body bound");
     return bytes;
-  }
-});
+  };
+}
+
+export const ollamaChatEncoderV1: RequestEncoder = Object.freeze({ id: OLLAMA_CHAT_ID, version: 1, encode: encodeFor(1) });
+export const ollamaChatEncoder: RequestEncoder = Object.freeze({ id: OLLAMA_CHAT_ID, version: OLLAMA_CHAT_VERSION, encode: encodeFor(OLLAMA_CHAT_VERSION) });

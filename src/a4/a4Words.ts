@@ -6,9 +6,9 @@ const NOT_READY_WORDS: Readonly<Record<string, string>> = {
     + "acknowledges this once, with a reason, on the Missing requirements card; it holds for 90 days.",
   sod: "Someone other than the person who wrote, built or asked for this step must approve it (separation of duties). Add a second person on the "
     + "project's Members card first.",
-  ask_complete: "Some questions still need an answer, or an answer is not one AMC accepts. Answer them under Ask and press Save answers.",
+  ask_complete: "Some questions still need an answer, or an answer is not one AMC accepts. Check the answers in this part.",
   understanding_confirmed: "Run Understand, check what AMC understood from your answers, and confirm it.",
-  plan_unresolved: "Some rules depend on facts that are still unknown. Answer them under Ask (on a regulated project they cannot be acknowledged instead).",
+  plan_unresolved: "Some rules need more answers. Open Rules to answer the questions. A strict plan needs every answer.",
   "hold.none": "The project is on hold. A project owner resumes it.",
   "gate.direction": "This step's plan waits for approval before anything is built.",
   "gate.completion": "This step waits for the approval that completes it.",

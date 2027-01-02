@@ -13,6 +13,7 @@ import {
   type RuntimeFirewallDirection,
   type RuntimeFirewallMode
 } from "../runtime/firewall.js";
+import { tryFirewallExamples } from "../runtime/firewallExamples.js";
 
 const firewallEnableBodySchema = z.object({
   mode: z.enum(["observe", "warn", "block"]).optional(),
@@ -23,6 +24,14 @@ const firewallEnableBodySchema = z.object({
 const firewallMigrationBodySchema = z.object({
   approveLegacyArtifactKind: z.literal(true)
 }).strict();
+
+/** AMC judges its own examples and records nothing: with the signed levels, or with those on the screen of an owner who has not saved them. */
+const examplesBodySchema = z.strictObject({
+  examples: z.literal(true),
+  thresholds: z.strictObject({ warnAt: z.number().min(0).max(100), blockAt: z.number().min(0).max(100) })
+    .refine(({ warnAt, blockAt }) => warnAt <= blockAt, "The first number must not be higher than the second.").optional(),
+  rules: z.strictObject({ promptInjection: z.boolean(), secretExposure: z.boolean(), destructiveAction: z.boolean(), piiLeakage: z.boolean(), payloadAnomaly: z.boolean() }).partial().optional()
+});
 
 function firewallErrorStatus(error: unknown): number {
   if (error instanceof KeyProviderError) return error.status;
@@ -83,7 +92,8 @@ export async function handleFirewallRoute(
   req: IncomingMessage,
   res: ServerResponse,
   workspace = process.cwd(),
-  revalidateAuthority?: () => boolean
+  revalidateAuthority?: () => boolean,
+  roles: ReadonlySet<string> = new Set()
 ): Promise<boolean> {
   if (!pathname.startsWith("/api/v1/firewall")) return false;
   const currentActor = () => {
@@ -166,7 +176,15 @@ export async function handleFirewallRoute(
         bridgeRequestId?: string;
         requirePolicy?: boolean;
         record?: boolean;
+        examples?: true;
       }>(req);
+      if (body.examples === true) {
+        const levels = examplesBodySchema.safeParse(body);
+        if (levels.success && (levels.data.thresholds ?? levels.data.rules) !== undefined && !roles.has("OWNER")) apiError(res, 403, "Only an owner tries other levels.");
+        else if (levels.success) apiSuccess(res, tryFirewallExamples(workspace, { ...(levels.data.thresholds ? { thresholds: levels.data.thresholds } : {}), ...(levels.data.rules ? { rules: levels.data.rules } : {}) }));
+        else apiError(res, 400, levels.error.issues[0]?.message ?? "These levels cannot be tried.");
+        return true;
+      }
       const content = typeof body.content === "string" ? body.content : typeof body.text === "string" ? body.text : "";
       if (!content.trim()) {
         apiError(res, 400, "content or text is required");

@@ -3,6 +3,7 @@ import { parseSubagentStopConditions } from "../agent/subagentStopConditions.js"
 import { credentialRef } from "../credentials/credentialRef.js";
 import { isActionClass } from "../governor/actionCatalog.js";
 import { presetCompositionDigest, resolvePreset, type AgentPreset } from "../presets/agentPresets.js";
+import { styleWords } from "../prompt/answerStyles.js";
 import type { NativeFirstUseOptions } from "./nativeFirstUseGuide.js";
 
 export interface NativeChatProfileOptions extends NativeFirstUseOptions {
@@ -14,6 +15,8 @@ export interface NativeChatProfileOptions extends NativeFirstUseOptions {
   readonly delegateScope?: string;
   /** False explicitly clears a signed preset's extra stops. Effective values are arrays. */
   readonly delegateStop?: readonly string[] | false;
+  /** Helpers that only read (`chat.helpers`): how many at once and how many minutes each, "3 5". "none": the person or a preset said what counts about `--delegate`. */
+  readonly helpers?: string;
   readonly tools?: string;
   readonly toolMode?: string;
   readonly maxTokens?: string;
@@ -138,7 +141,7 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
     ...(options.userEnvPath === undefined ? {} : { userEnvPath: options.userEnvPath })
   };
   const effectiveOptions: NativeChatProfileOptions = {
-    ...guideOptions, delegate, toolMode,
+    ...guideOptions, delegate, toolMode, ...(options.delegate !== undefined || preset !== null ? { helpers: "none" } : {}),
     ...(options.preset === undefined ? {} : { preset: options.preset }),
     ...(persona === undefined ? {} : { persona }),
     ...(tools === undefined ? {} : { tools }),
@@ -158,14 +161,15 @@ export function resolveNativeChatProfile(options: NativeChatProfileOptions, expe
 /**
  * Append these composition-only arguments to chat's existing provider/model/
  * credential/tool/budget/approval arguments, all from effectiveOptions + guide.
- * Free text stays one argv entry; it is never interpolated into a shell.
+ * Free text stays one argv entry; it is never interpolated into a shell. The words of a chosen way of answering stand
+ * behind the persona. Each turn brings them again, because a run without them has none.
  */
-export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run"): readonly string[] {
-  const options = profile.effectiveOptions;
+export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run" | "chat" = "run", style: string | null = null): readonly string[] {
+  const options = profile.effectiveOptions, persona = [options.persona, styleWords(style)].filter(Boolean).join("\n\n");
   return [
     ...(profile.presetId === null ? [] : [`--preset=${profile.presetId}`]),
     ...(surface === "run" && profile.presetSnapshot !== null ? [`--preset-composition-sha256=${presetCompositionDigest(profile.presetSnapshot)}`] : []),
-    ...(options.persona === undefined ? [] : [`--persona=${options.persona}`]),
+    ...(persona === "" ? [] : [`--persona=${persona}`]),
     ...(surface === "run" ? ["--tool-mode=native"] : []),
     ...(options.leaseFile === undefined ? [] : [`--lease-file=${options.leaseFile}`]),
     ...(options.delegate ? ["--delegate", ...(surface === "run" ? ["--delegate-provider=in-process"] : []),
@@ -175,6 +179,13 @@ export function nativeChatProfileArgv(profile: NativeChatProfile, surface: "run"
       ...(options.delegateStop === undefined ? [] : options.delegateStop === false || options.delegateStop.length === 0
         ? ["--no-delegate-stop"] : options.delegateStop.map(condition => `--delegate-stop=${condition}`))] : ["--no-delegate"])
   ];
+}
+
+/** The switches with the `helpers` of the chat: they only read, send out none of their own, and end after their minutes. A chat keeps them itself, so only its runs name them. */
+export function withHelpers(switches: readonly string[], helpers: string | undefined, surface: "run" | "chat" = "run"): readonly string[] {
+  if (helpers === undefined) return switches;
+  const [atOnce, minutes] = helpers.split(" "), own = switches.filter(word => word !== "--no-delegate");
+  return surface === "chat" ? own : [...own, "--delegate", "--delegate-provider=in-process", "--max-delegation-depth=1", `--max-active-children=${atOnce}`, "--delegate-scope=READ_ONLY", `--delegate-stop=timeout-ms:${Number(minutes) * 60_000}`];
 }
 
 /** A later turn must not silently adopt a newly edited or unsigned composition. */

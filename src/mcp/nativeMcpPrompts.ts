@@ -46,7 +46,7 @@ export function parseNativeMcpPromptSelection(name: string, args: readonly strin
 }
 
 interface PromptArgument { readonly name: string; readonly description?: string; readonly required: boolean }
-interface ListedPrompt { readonly name: string; readonly description?: string; readonly arguments: readonly PromptArgument[] }
+export interface ListedPrompt { readonly name: string; readonly description?: string; readonly arguments: readonly PromptArgument[] }
 
 function description(value: unknown): { description?: string } {
   if (value === undefined) return {};
@@ -69,7 +69,7 @@ function readPrompt(value: unknown): ListedPrompt {
   return { name: value.name, ...description(value.description), arguments: args };
 }
 
-async function readPrompts(request: PromptRequest, containsSecret: (text: string) => boolean): Promise<readonly ListedPrompt[]> {
+export async function readPrompts(request: PromptRequest, containsSecret: (text: string) => boolean): Promise<readonly ListedPrompt[]> {
   const prompts: ListedPrompt[] = [];
   const cursors = new Set<string>(), names = new Set<string>();
   let cursor: string | undefined;
@@ -140,7 +140,7 @@ export async function useNativeMcpPrompt(options: {
   readonly prepareOpeningPrompt: (fencedText: string) => Promise<string>;
   readonly workspace: string;
   readonly signal?: AbortSignal;
-  readonly session: Pick<SessionService, "sessionId" | "recordProjectedEvidence" | "assertWritable">;
+  readonly session: Pick<SessionService, "sessionId" | "assertWritable"> & { recordProjectedEvidence(row: Parameters<SessionService["recordProjectedEvidence"]>[0]): unknown };
 }): Promise<string> {
   const { session, selection, workspace, signal } = options;
   const { serverId, promptName, arguments: args } = selection;

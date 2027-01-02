@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { vi } from "vitest";
-import { runHookForward } from "../../src/adapters/hookForwarder.js";
+import { runHookForward } from "../../src/adapters/hookForward.js";
 import { claudeSessionSha256 } from "../../src/adapters/hookProviders/claudeCode.js";
 import { openClaudeEnvelope } from "../../src/adapters/hookProviders/claudeCodePayloads.js";
 import { installHookIntegration } from "../../src/adapters/hookIntegration.js";

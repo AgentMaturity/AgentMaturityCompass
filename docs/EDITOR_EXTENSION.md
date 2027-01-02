@@ -1,6 +1,6 @@
 # Use AMC from Visual Studio Code
 
-The AMC extension gives you an editor view of the effective harness, native session records, suite results and pending approvals. The extension package is in [`vscode-extension/`](../vscode-extension/README.md).
+With the AMC extension you ask an AI about marked lines, and you see session records, suite results and pending approvals in the editor. The extension package is in [`vscode-extension/`](../vscode-extension/README.md).
 
 ## Set up the extension
 
@@ -9,6 +9,23 @@ The AMC extension gives you an editor view of the effective harness, native sess
 3. Use AMC installed in that workspace's `node_modules/.bin/amc`, or set `amc.cliPath` in your VS Code user settings to the absolute path of an executable AMC CLI. On Windows use a directly executable launcher as the setting. The standard npm `.cmd` shim requires a shell. If several local folders are open, commands ask which folder to use.
 
 Use a CLI build that includes `amc harness show`, `amc session show`, `amc agent-loop verify`, `amc eval suite run`, and `amc approvals list`. Use the same workspace and vault environment as your terminal. Start VS Code from that environment if you need it to inherit vault or trust settings.
+
+## Ask about marked lines
+
+Mark some lines, press the right mouse button and choose **AMC: Ask about This**. Type your question. The answer opens
+beside your file as a page of plain text, with the number of its signed record. Without a mark, the command takes the
+whole file along. **AMC: Ask a Question** asks without a file. **Cancel** in the notice stops the AI.
+
+- Save the file first. AMC reads the lines from the disk, under the rules of [`amc ask --file`](ASK.md#files): only files
+  of the open folder, no `.env` files, no keys.
+- AMC asks the AI that you put in first place. To name another one, set `amc.ai` in your VS Code settings, for example
+  `ollama/llama3.2`.
+- A folder that AMC set up by itself opens on this computer. For a folder with a passphrase that you chose, write the
+  passphrase into a private file outside the folder and set `amc.passphraseFile` to its full path. VS Code takes both
+  settings only from you, never from a project.
+- The AI may read the files of the folder when it has signed rules for tools. It changes nothing.
+
+Nobody has tried these two commands inside VS Code yet. They were tried with a program that takes its place.
 
 ## Inspect a harness and its sessions
 
@@ -22,7 +39,7 @@ Choose **AMC: Run a Suite** and select a local YAML file. Each task and attempt 
 
 ## Review pending approvals
 
-Use **AMC: Show Pending Approvals**, enter the agent ID, and select a request from the read-only list. Choose **Open approve command** or **Open deny command** to draft the corresponding command in the integrated terminal. The draft includes the request digest from the approval inbox. Review the request, complete the decision mode where required, give the reason and reviewer credentials, then submit the command yourself. See [approval commands](SHIELD_ENFORCE_REFERENCE.md#amc-approvals-listshowapprovedeny).
+Use **AMC: Show Pending Approvals**, enter the agent ID, and see what waits: each line says what kind of step it is and when it was asked. The command or the changed lines are not in the list, because nobody signed in there. Choose a line, and `amc approvals` stands in the terminal. Press Enter to run it. It shows each question whole and takes your answer. The list itself answers nothing. See [approvals in the terminal](APPROVALS.md#answer-in-any-terminal).
 
 Quick Score and Dashboard also put their interactive commands in the terminal for you to submit. Lint and Doctor run directly and show their reports in the AMC output channel.
 
@@ -33,4 +50,5 @@ Quick Score and Dashboard also put their interactive commands in the terminal fo
 3. Run **List and Open Sessions**. Select the signed session and confirm that its ID and history appear in an untitled plain-text editor. Run **Verify a Session** with the independently recorded fingerprint. Check for **Session verified**, then repeat with a different fingerprint and check for **Session not verified**.
 4. Run **Run a Suite** on a disposable suite with two text graders, one expected to pass and one expected to fail. Confirm the displayed verdict for each grader and the stand-in model label.
 5. Use a disposable workspace with a pending approval. Open each draft and confirm that it stays at the terminal prompt without running. Check that the inbox still shows the request as pending.
-6. Run **Lint Agent Config** and **Doctor (Health Check)**. Confirm that each opens its report in the AMC output channel. Open the Quick Score and Dashboard drafts and cancel them.
+6. Mark some lines of a saved file and run **Ask about This**. Confirm that the answer opens beside the file and that nobody can type into it. Change the file without saving and confirm the refusal. Press **Cancel** during a long answer.
+7. Run **Lint Agent Config** and **Doctor (Health Check)**. Confirm that each opens its report in the AMC output channel. Open the Quick Score and Dashboard drafts and cancel them.

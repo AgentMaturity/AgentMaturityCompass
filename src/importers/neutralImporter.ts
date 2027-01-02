@@ -16,7 +16,9 @@ import { tracesFromCandidate } from "./traceMapping.js";
 import { parseDetectedCallbackTelemetry, parseCallbackTelemetry, callbackTelemetryTraces, callbackTelemetryWarnings,
   type ParsedCallbackTelemetry } from "./callbackTelemetryImport.js";
 import { ensureDir, readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { sha256Hex } from "../utils/hash.js";
+import { containsLiveKitReport } from "./livekitReport.js";
 import { canonicalize } from "../utils/json.js";
 import { neutralExternalEvidenceProfiles } from "./externalEvidenceExport.js";
 import { buildImportedDiagnosticReport, renderImportedReportMarkdown, normalizedImportBody, type NeutralImportProjection } from "./neutralImportPresentation.js";
@@ -188,28 +190,20 @@ export interface NeutralCollaborationTelemetryRef {
 
 const MAX_SCAN_FILES = 200, MAX_FILE_BYTES = 1_500_000;
 
-function importsRoot(workspace: string): string {
-  return join(resolve(workspace), ".amc", "imports");
-}
-
-function importRunsDir(workspace: string): string {
-  return join(importsRoot(workspace), "runs");
+function importsRoot(workspace: string, child: "manifests" | "runs" | "rollbacks" | "" = ""): string {
+  return join(resolve(workspace), ".amc", "imports", child);
 }
 
 function importRunDir(workspace: string, importId: string): string {
-  return join(importRunsDir(workspace), importId);
+  return containedPath(importsRoot(workspace, "runs"), "the import runs folder", importId);
 }
 
 function importManifestsDir(workspace: string): string {
-  return join(importsRoot(workspace), "manifests");
+  return importsRoot(workspace, "manifests");
 }
 
 function importManifestPath(workspace: string, importId: string): string {
-  return join(importManifestsDir(workspace), `${importId}.json`);
-}
-
-function rollbackDir(workspace: string): string {
-  return join(importsRoot(workspace), "rollbacks");
+  return containedPath(importManifestsDir(workspace), "the import manifests folder", `${importId}.json`);
 }
 
 function workspaceRelative(workspace: string, path: string): string {
@@ -493,6 +487,11 @@ function parseCandidates(input: { workspace: string; inputPath: string; agentId?
     } catch (error) {
       unsupported.push({ path: file, digest: sha256Hex(raw), format, kind: "malformed", reason: error instanceof SourceFormatError ? error.message
         : `Could not parse ${format.toUpperCase()}. Inspect the source locally for malformed records or an unsupported version; parser excerpts are omitted to protect source values.` });
+      continue;
+    }
+    if (containsLiveKitReport(parsed)) {
+      unsupported.push({ path: file, digest: sha256Hex(raw), format, kind: "unsupported-shape",
+        reason: "Use amc import FILE --livekit for hash-only voice reports." });
       continue;
     }
     const category = session || dshV4 || currentPi || dshSession || piSession || callbackTelemetry ? "event-log" : detectCategory(file, format, parsed);
@@ -911,6 +910,7 @@ function safeWorkspacePath(workspace: string, path: string): string | null {
 export function rollbackNeutralImport(input: { workspace: string; importId: string }): NeutralImportRollbackResult {
   const workspace = resolve(input.workspace);
   const manifestPath = importManifestPath(workspace, input.importId);
+  const runDir = importRunDir(workspace, input.importId);
   const manifest = loadNeutralImportManifest({ workspace, importId: input.importId });
   const paths = [...new Set([...manifest.writtenPaths, manifestPath])].sort((a, b) => b.length - a.length);
   const removed: NeutralImportRollbackEntry[] = [];
@@ -927,7 +927,6 @@ export function rollbackNeutralImport(input: { workspace: string; importId: stri
     rmSync(full, { force: true, recursive: true });
     removed.push({ path: full, status: "removed" });
   }
-  const runDir = importRunDir(workspace, input.importId);
   if (existsSync(runDir) && readdirSync(runDir).length === 0) {
     rmSync(runDir, { force: true, recursive: true });
   }
@@ -936,7 +935,7 @@ export function rollbackNeutralImport(input: { workspace: string; importId: stri
     importId: input.importId,
     rolledBackAt: new Date().toISOString(),
     manifestPath,
-    receiptPath: join(rollbackDir(workspace), `${input.importId}-${Date.now()}.json`),
+    receiptPath: join(importsRoot(workspace, "rollbacks"), `${input.importId}-${Date.now()}.json`),
     removed,
     originalsKept: "Retained original bytes are kept; retention policy, not rollback, governs their deletion."
   };

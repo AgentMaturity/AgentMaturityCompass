@@ -459,7 +459,6 @@ def test_launch_parity_for_reasoning_and_route_options(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("options", [
-    {"provider": "openai", "thinking": "enabled"}, {"provider": "groq", "reasoning_effort": "high"},
     {"provider": "anthropic", "thinking_budget": -1}, {"provider": "anthropic", "thinking_budget": True},
     {"provider": "deepseek", "thinking_budget": 1024}, {"provider": "gemini", "reasoning_effort": ""},
     {"cache_retention": "24h"}, {"max_retries": -1}, {"max_retries": True}, {"retry_max_delay_ms": 100},

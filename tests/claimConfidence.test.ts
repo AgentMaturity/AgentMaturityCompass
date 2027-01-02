@@ -91,7 +91,7 @@ function makeEvidenceEvent(overrides: Partial<EvidenceEvent> = {}): EvidenceEven
     payload_path: null,
     payload_inline: "test",
     payload_sha256: "a".repeat(64),
-    meta_json: "{}",
+    meta_json: JSON.stringify({ agentId: "agent-1" }),
     prev_event_hash: "GENESIS",
     event_hash: `hash_${Math.random().toString(36).slice(2, 10)}`,
     writer_sig: "sig",
@@ -178,12 +178,22 @@ describe("computeCitationQuality", () => {
 // Confidence assessment
 // ---------------------------------------------------------------------------
 describe("assessClaimConfidence", () => {
+  test("direct SDK citation scoring rejects examples and counts each same-agent event once", () => {
+    const claim = makeClaim({ evidenceRefs: ["a", "b", "c"] });
+    const observed = makeEvidenceEvent({ id: "a" });
+    const example = makeEvidenceEvent({ id: "b", meta_json: '{"agentId":"agent-1","claimKind":"synthetic_example"}' });
+    const other = makeEvidenceEvent({ id: "c", meta_json: '{"agentId":"agent-2"}' });
+    expect(computeCitationQuality(claim, [example, other])).toMatchObject({ evidenceCount: 0, qualityScore: 0 });
+    expect(computeCitationQuality(claim, [observed, observed, example, other]).evidenceCount).toBe(1);
+  });
+
   test("applies NO_CITATION penalty for zero evidence", () => {
     const claim = makeClaim({ evidenceRefs: [], confidence: 0.8 });
     const assessment = assessClaimConfidence(claim, []);
 
     expect(assessment.penalties.some((p) => p.type === "NO_CITATION")).toBe(true);
-    expect(assessment.adjustedConfidence).toBeLessThan(0.8);
+    expect(assessment.adjustedConfidence).toBeNull();
+    expect(assessment.outcome).toBe("not_evaluated");
   });
 
   test("applies HYPOTHESIS_PENALTY for hypothesis claims", () => {
@@ -227,6 +237,7 @@ describe("assessClaimConfidence", () => {
     const claim = makeClaim({
       evidenceRefs: events.map((e) => e.id),
       confidence: 0.8,
+      lifecycleState: "PROMOTED",
       trustTier: "OBSERVED",
       questionId: "AMC-1.1", // EXECUTION domain, threshold 0.5
     });
@@ -279,11 +290,80 @@ describe("assessAgentClaimConfidence", () => {
 // Confidence gate
 // ---------------------------------------------------------------------------
 describe("checkConfidenceGate", () => {
-  test("passes when no relevant claims", () => {
+  const events = ["a", "b", "c", "d", "e"].map(id =>
+    makeEvidenceEvent({ id, session_id: id, meta_json: JSON.stringify({ agentId: "agent-1" }) }));
+  const current = () => makeClaim({ lifecycleState: "PROMOTED", evidenceRefs: events.map(e => e.id), confidence: 0.99 });
+
+  test("requires current evidence for every requested question", () => {
     const { db } = freshDb();
-    const result = checkConfidenceGate(db, "agent-1", ["Q999"], []);
-    expect(result.pass).toBe(true);
-    db.close();
+    try {
+      for (const ids of [[], [""], ["AMC-1.1"]]) {
+        expect(checkConfidenceGate(db, "agent-1", ids, events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+      insertClaim(db, current());
+      for (const ids of [["AMC-1.1", ""], ["AMC-1.1", "AMC-1.2"]]) {
+        expect(checkConfidenceGate(db, "agent-1", ids, events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+      expect(checkConfidenceGate(db, "agent-1", [" AMC-1.1 ", "AMC-1.1"], events)).toMatchObject({
+        pass: true, outcome: "measured", reasons: [], failingClaims: [],
+      });
+    } finally { db.close(); }
+  });
+
+  test("an unresolved, mock, rehearsal, unscoped or other agent's citation cannot support a result", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, current());
+      for (const replacement of [[], [{ ...events[0]!, runtime: "mock" as const }],
+        ...["{}", "{", "null", '{"agentId":"other"}', '{"agentId":"agent-1","reviewedExample":true}',
+          '{"agentId":"agent-1","claimKind":"synthetic_example","auditType":"OTLP_RECEIVED"}',
+          '{"agentId":"agent-1","__amcProtectedMetaV1":"opaque"}', '{"agentId":"agent-1","provenance":"dogfood"}']
+          .map(meta_json => [{ ...events[0]!, meta_json }])]) {
+        const result = checkConfidenceGate(db, "agent-1", ["AMC-1.1"], [...events.slice(1), ...replacement]);
+        expect(result).toMatchObject({ pass: false, outcome: "not_evaluated" });
+      }
+    } finally { db.close(); }
+  });
+
+  test.each<Partial<Claim>>([
+    { lifecycleState: "PROVISIONAL" }, { lifecycleState: "EXPIRED" }, { lifecycleState: "QUARANTINE" },
+    { lifecycleState: "REVOKED" }, { lifecycleState: "DEPRECATED" }, { expiryTs: 0 }, { expiryTs: Date.now() - 1 },
+    { lastVerifiedTs: Date.now() - 91 * 86_400_000 }, { lastVerifiedTs: Date.now() + 86_400_000 },
+    { supersededByClaimId: "newer" }, { evidenceRefs: [] }, { confidence: 2 },
+  ])("does not promote an ineligible or unsupported claim %j", override => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), ...override });
+      const report = generateClaimConfidenceReport(db, "agent-1", events);
+      expect(report.assessments.some(row => row.passesThreshold)).toBe(false);
+      expect(report.histograms).toHaveLength(0);
+      expect(report.overallAvgConfidence).toBeNull();
+      expect(report.overallAvgCitationQuality).toBeNull();
+      expect(renderClaimConfidenceMarkdown(report)).toContain("Not evaluated");
+      expect(checkConfidenceGate(db, "agent-1", ["AMC-1.1"], events)).toMatchObject({ pass: false, outcome: "not_evaluated" });
+    } finally { db.close(); }
+  });
+
+  test("only counts measured claims in summaries, even when a high unsupported score would pass", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), questionId: "AMC-1.2", evidenceRefs: [] });
+      insertClaim(db, current());
+      const report = generateClaimConfidenceReport(db, "agent-1", events);
+      expect(report).toMatchObject({ totalClaims: 2, measuredClaims: 1, overallAvgConfidence: 0.99, belowThresholdCount: 0 });
+      expect(report.histograms).toMatchObject([{ totalClaims: 1 }]);
+      expect(renderClaimConfidenceMarkdown(report)).toContain("Not evaluated");
+    } finally { db.close(); }
+  });
+
+  test("distinguishes a measured failure from missing evidence", () => {
+    const { db } = freshDb();
+    try {
+      insertClaim(db, { ...current(), confidence: 0.1 });
+      expect(checkConfidenceGate(db, "agent-1", ["AMC-1.1"], events)).toMatchObject({
+        pass: false, outcome: "measured", failingClaims: [{ questionId: "AMC-1.1" }],
+      });
+    } finally { db.close(); }
   });
 
   test("fails when relevant claims are below threshold", () => {
@@ -300,6 +380,7 @@ describe("checkConfidenceGate", () => {
     const result = checkConfidenceGate(db, "agent-1", ["AMC-3.1"], []);
     expect(result.pass).toBe(false);
     expect(result.failingClaims.length).toBe(1);
+    expect(result.failingClaims[0]?.adjustedConfidence).toBeNull();
     expect(result.reasons.length).toBe(1);
     db.close();
   });
@@ -318,7 +399,7 @@ describe("checkConfidenceGate", () => {
     const result = checkConfidenceGate(db, "agent-1", ["AMC-3.1"], [], {
       blockBelowThreshold: false,
     });
-    expect(result.pass).toBe(true);
+    expect(result).toMatchObject({ pass: true, outcome: "disabled" });
     db.close();
   });
 });
@@ -330,10 +411,13 @@ describe("buildConfidenceHistograms", () => {
   test("preserves the midpoint median and four-decimal mean for even claim populations", () => {
     const assessments: ClaimConfidenceAssessment[] = [0.1, 0.3, 0.7, 0.9].map((adjustedConfidence, index) => ({
       claimId: `claim-${index}`, agentId: "fixture", questionId: "AMC-1.1", domain: "FACTS",
-      rawConfidence: adjustedConfidence, adjustedConfidence, penalties: [], passesThreshold: true, threshold: 0,
+      outcome: "measured", rawConfidence: adjustedConfidence, adjustedConfidence, penalties: [], passesThreshold: true, threshold: 0,
       citationQuality: { evidenceCount: 1, sessionCount: 1, highestTrustTier: "OBSERVED",
         observedRatio: 1, hasAttestedEvidence: false, qualityScore: 1 },
     }));
+    const { outcome, ...legacy } = assessments[0]!;
+    expect(outcome).toEqual("measured");
+    expect(buildConfidenceHistograms([legacy as ClaimConfidenceAssessment])).toEqual([]);
     expect(buildConfidenceHistograms(assessments)[0]).toMatchObject({
       totalClaims: 4, avgConfidence: 0.5, medianConfidence: 0.5,
     });
@@ -341,9 +425,9 @@ describe("buildConfidenceHistograms", () => {
 
   test("builds histograms by domain", () => {
     const assessments = [
-      { domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.7, claimId: "c1", passesThreshold: true },
-      { domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.3, claimId: "c2", passesThreshold: false },
-      { domain: "RISK" as ConfidenceDomain, adjustedConfidence: 0.8, claimId: "c3", passesThreshold: true },
+      { outcome: "measured", domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.7, claimId: "c1", passesThreshold: true },
+      { outcome: "measured", domain: "FACTS" as ConfidenceDomain, adjustedConfidence: 0.3, claimId: "c2", passesThreshold: false },
+      { outcome: "measured", domain: "RISK" as ConfidenceDomain, adjustedConfidence: 0.8, claimId: "c3", passesThreshold: true },
     ] as any[];
 
     const histograms = buildConfidenceHistograms(assessments, 5);
@@ -352,6 +436,17 @@ describe("buildConfidenceHistograms", () => {
     expect(factsHist).toBeDefined();
     expect(factsHist!.totalClaims).toBe(2);
     expect(factsHist!.avgConfidence).toBeCloseTo(0.5, 1);
+  });
+
+  test("counts a claim as below the threshold exactly when its assessment does, whichever minimum is larger", () => {
+    const events = ["a", "b", "c", "d", "e"].map(id => makeEvidenceEvent({ id, session_id: id }));
+    const claim = makeClaim({ questionId: "AMC-1.1", confidence: 0.6, lifecycleState: "PROMOTED", evidenceRefs: events.map(event => event.id) });
+    for (const [globalMinConfidence, threshold, below] of [[0.3, 0.5, 0], [0.8, 0.8, 1]] as const) {
+      const assessment = assessClaimConfidence(claim, events, { globalMinConfidence });
+      expect(assessment).toMatchObject({ outcome: "measured", adjustedConfidence: 0.6, threshold, passesThreshold: below === 0 });
+      expect(buildConfidenceHistograms([assessment], 10, { globalMinConfidence })[0])
+        .toMatchObject({ domain: "EXECUTION", totalClaims: 1, belowThresholdCount: below });
+    }
   });
 
   test("returns empty for no assessments", () => {
@@ -443,6 +538,8 @@ describe("renderClaimConfidenceMarkdown", () => {
     const md = renderClaimConfidenceMarkdown(report);
     expect(md).toContain("# Claim Confidence Report");
     expect(md).toContain("Total claims: 0");
+    expect(md).toContain("Not evaluated");
+    expect(md).not.toContain("0.000");
     db.close();
   });
 });

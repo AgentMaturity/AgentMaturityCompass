@@ -21,8 +21,8 @@ const utcInstantSchema = z.string().refine(isUtcInstant, "calendar instant must 
 const calendarCommon = {
   version: z.literal(1),
   timeZone: z.string().min(1).max(128).refine(isCanonicalTimeZone, "calendar timeZone must be an explicit canonical IANA timezone (or UTC); aliases are refused"),
-  tzdbVersion: z.string().refine(value => typeof process.versions.tz === "string" && value === process.versions.tz,
-    "calendar tzdbVersion must match the running Node timezone database; unsupported provenance is refused"),
+  /** The table of time zones it was signed under. Any table can be read; only the current one can start (calendarIsCurrent). */
+  tzdbVersion: z.string().regex(/^\d{4}[a-z]{1,2}$/, "calendar tzdbVersion must name a timezone database, for example 2026a"),
   startAt: utcInstantSchema,
   gap: z.literal("skip"),
   fold: z.literal("earlier"),
@@ -34,7 +34,11 @@ const wallTime = { hour: z.number().int().min(0).max(23), minute: z.number().int
 export const calendarScheduleSchema = z.discriminatedUnion("kind", [
   z.object({ ...calendarCommon, kind: z.literal("at"), at: utcInstantSchema }).strict(),
   z.object({ ...calendarCommon, kind: z.literal("daily"), ...wallTime }).strict(),
-  z.object({ ...calendarCommon, kind: z.literal("weekly"), weekday: z.number().int().min(0).max(6), ...wallTime }).strict()
+  z.object({ ...calendarCommon, kind: z.literal("weekly"), weekday: z.number().int().min(0).max(6), ...wallTime }).strict(),
+  /** Several days of one week, Sunday is 0. In order and without a repeat, so one choice has one signed form. */
+  z.object({ ...calendarCommon, kind: z.literal("days"), ...wallTime,
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7)
+      .refine(days => days.every((day, i) => i === 0 || day > days[i - 1]!), "calendar weekdays must be in order without a repeat") }).strict()
 ]).superRefine((calendar, context) => {
   if (calendar.kind === "at" && Date.parse(calendar.at) < Date.parse(calendar.startAt)) {
     context.addIssue({ code: "custom", path: ["at"], message: "calendar at must not precede startAt" });
@@ -42,6 +46,11 @@ export const calendarScheduleSchema = z.discriminatedUnion("kind", [
 });
 
 export type CalendarSchedule = z.infer<typeof calendarScheduleSchema>;
+
+/** A newer table can move the hour a person signed for, so times under another table wait for a new signature. */
+export function calendarIsCurrent(calendar: CalendarSchedule | undefined): boolean {
+  return calendar === undefined || calendar.tzdbVersion === process.versions.tz;
+}
 
 interface LocalTime { year: number; month: number; day: number; hour: number; minute: number; second: number }
 
@@ -87,6 +96,15 @@ function earlierInstant(format: Intl.DateTimeFormat, day: Date, hour: number, mi
   return earliest;
 }
 
+const clockOf = (timeZone: string) => new Intl.DateTimeFormat("en-CA-u-ca-iso8601-nu-latn", {
+  timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+});
+
+/** When a clock in this place shows this time on this day ("2026-12-25", 15, 0), or null when the clocks skip it. */
+export function wallInstant(timeZone: string, day: string, hour: number, minute: number): number | null {
+  return earlierInstant(clockOf(timeZone), new Date(`${day}T00:00:00Z`), hour, minute);
+}
+
 /**
  * Return one strictly future occurrence. Missed dates are skipped, and a fold
  * has one occurrence: its earlier instant, even when the later fold is future.
@@ -96,6 +114,7 @@ function earlierInstant(format: Intl.DateTimeFormat, day: Date, hour: number, mi
  */
 export function nextCalendarOccurrence(input: CalendarSchedule, afterUnixMs: number): number | null {
   const calendar = calendarScheduleSchema.parse(input);
+  if (!calendarIsCurrent(calendar)) throw new Error("calendar tzdbVersion must match the running Node timezone database; unsupported provenance is refused");
   if (!Number.isSafeInteger(afterUnixMs) || afterUnixMs < -1 || afterUnixMs > MAX_DATE_MS) {
     throw new Error("Calendar clock must be a safe integer from -1 through the representable Date range; -1 is only an initial lower bound.");
   }
@@ -105,10 +124,7 @@ export function nextCalendarOccurrence(input: CalendarSchedule, afterUnixMs: num
   }
   if (afterUnixMs === MAX_DATE_MS) return null;
   const startAt = Date.parse(calendar.startAt);
-  const format = new Intl.DateTimeFormat("en-CA-u-ca-iso8601-nu-latn", {
-    timeZone: calendar.timeZone,
-    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
-  });
+  const format = clockOf(calendar.timeZone);
   const firstDay = midnight(localTime(format, Math.max(afterUnixMs, startAt - 1)));
   // Bound work even if a future runtime's timezone data cannot resolve this
   // expression. A failure is explicit, never an implicit permission to run.
@@ -117,6 +133,7 @@ export function nextCalendarOccurrence(input: CalendarSchedule, afterUnixMs: num
     if (dayMs > MAX_DATE_MS) return null;
     const day = new Date(dayMs);
     if (calendar.kind === "weekly" && day.getUTCDay() !== calendar.weekday) continue;
+    if (calendar.kind === "days" && !calendar.weekdays.includes(day.getUTCDay())) continue;
     const candidate = earlierInstant(format, day, calendar.hour, calendar.minute);
     if (candidate !== null && candidate > afterUnixMs && candidate >= startAt) return candidate;
   }

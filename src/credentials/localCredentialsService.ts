@@ -11,16 +11,19 @@
  * against a freshly re-read disk, with the shadow question asked again at the
  * moment of writing rather than at the moment of asking.
  */
-import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { assertCredentialPassphrase, CREDENTIALS_LOCK_NAME, type CredentialVaultLockedError, openCredentialDocument, writeCredentialDocument } from "./credentialsVault.js";
 import { withControlFileLock, withControlFileLockAsync } from "../lifecycle/controlFileLock.js";
 import { denySessionSecretPaths } from "../sandbox/shellSecretPaths.js";
+import { opensPasswordStore } from "../utils/providerKeys.js";
 import { type CredentialRef, credentialRef, credentialRefName } from "./credentialRef.js";
 import { describeCredentialLayers, resolveCredentialLayers } from "./credentialResolution.js";
 import type { CredentialDescription, CredentialSource } from "./credentialSources.js";
 import { assertSettableCredentialValue } from "./credentialValue.js";
 import { assertUnshadowedWrite } from "./credentialsErrors.js";
+import { asStored, isProgramText, keyFrom, KeyProgramError, programIn, type KeyProgram } from "./keyProgram.js";
 import { patchCredentialsFile } from "./credentialsFileFormat.js";
-import { ensureCredentialsDirectory, writeCredentialsFileAtomic } from "./credentialsFileWriter.js";
+import { ensureCredentialsDirectory } from "./credentialsFileWriter.js";
 import {
   type CredentialsPaths,
   type CredentialsPathsInput,
@@ -30,7 +33,8 @@ import type { CredentialsService } from "./credentialsService.js";
 import {
   type CredentialsSnapshot,
   credentialLayersFor,
-  loadCredentialsSnapshot,
+  reservedCredentialName, planSignInName,
+  loadCredentialsSnapshot, NOTHING_READ,
   type ProjectEnvAdmitted,
   type ProjectEnvSkip
 } from "./credentialsSnapshot.js";
@@ -40,9 +44,6 @@ import {
   watchCredentialsFile
 } from "./credentialsWatcher.js";
 import { SerialWriteQueue } from "./credentialsWriteQueue.js";
-
-/** Lock name; the lock files land beside the store, inside the 0700 directory. */
-const CREDENTIALS_LOCK_NAME = "credentials";
 
 const DEFAULT_DEBOUNCE_MS = 100;
 const DEFAULT_LOCK_TIMEOUT_MS = 5_000;
@@ -61,6 +62,19 @@ function lockTurn(root: string): SerialWriteQueue {
   return turn;
 }
 
+/** Refuses a name under which AMC keeps nothing. `unset` does not ask it about a name that opens a password store: an entry under such a name can always be taken out. */
+function assertKeepable(name: string): void {
+  if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
+  if (opensPasswordStore(name)) throw new KeyProgramError(`AMC saves nothing under the name ${name}, because this name opens a password store. For your password program, set it where AMC starts. For a tool program, save the value under another name, such as MY_${name}, and name that one in amc mcp add: --env-ref ${name}=MY_${name}. Or add the program on the page Connections.`);
+}
+
+/** A key that somebody pastes never names a program: `setProgram` does that. */
+function assertKey(ref: CredentialRef, value: string): string {
+  const normalized = assertSettableCredentialValue(ref, value);
+  if (isProgramText(normalized)) throw new KeyProgramError("This is not a key.");
+  return normalized;
+}
+
 /** Why the in-memory snapshot changed. Carries no values, by construction. */
 export type CredentialsUpdateCause = "boot" | "watch" | "reload" | "write";
 
@@ -71,7 +85,7 @@ export interface CredentialsUpdate {
   readonly configuredCount: number;
 }
 
-export interface LocalCredentialsOptions extends CredentialsPathsInput {
+interface LocalCredentialsSettings extends Omit<CredentialsPathsInput, "projectDir"> {
   /** Operator services may exclude both repository and user dotenv layers. Defaults true. */
   readonly includeDotenv?: boolean;
   /**
@@ -86,6 +100,18 @@ export interface LocalCredentialsOptions extends CredentialsPathsInput {
    * verdict than the one at the door.
    */
   readonly env?: NodeJS.ProcessEnv;
+  /**
+   * For a process that can work without saved keys. One key file serves every workspace of a computer, but only the
+   * passphrase of the first opens it, so a process that stopped there would stop in all the others. With this a locked
+   * file does not throw at the start: `locked` says why, and the other layers answer. Later loads and all writes refuse as ever.
+   */
+  readonly allowLocked?: boolean;
+  /**
+   * The keys that a run can ask for, null for an AI that takes none. Without any, AMC does not open the key file, whatever
+   * stands in it. A file that is only locked stops the run just when one of these keys may be in it: a key from the
+   * environment still answers.
+   */
+  readonly needs?: readonly (CredentialRef | null)[];
   /** Watch for external edits. Default true. */
   readonly watch?: boolean;
   readonly debounceMs?: number;
@@ -99,6 +125,18 @@ export interface LocalCredentialsOptions extends CredentialsPathsInput {
    */
   readonly onReloadError?: (error: unknown) => void;
 }
+
+/**
+ * Where the AIs work, for the look before a password program starts: a program that stands in that folder is not started
+ * (./keyProgram.ts `fileToStart`). A store that reads a project directory takes that directory, unless `workspace` names
+ * another folder. A store that reads none (`projectDir: null`) says it in so many words: the folder, or `null` when there
+ * is no such folder. With `null` a program is not started when a folder above it holds `.amc`.
+ */
+type WhereAisWork =
+  | { /** Workspace root supplying the `project-env` layer. Defaults to the cwd. */ readonly projectDir?: string; readonly workspace?: string }
+  | { /** No project directory is read (./credentialsPaths.ts). */ readonly projectDir: null; readonly workspace: string | null };
+
+export type LocalCredentialsOptions = LocalCredentialsSettings & WhereAisWork;
 
 /**
  * Reads and writes credentials against the local layered store.
@@ -122,12 +160,19 @@ export class LocalCredentialsService implements CredentialsService {
   private snapshot: CredentialsSnapshot;
   private readonly includeDotenv: boolean;
   private readonly projectEnvAdmitted: ProjectEnvAdmitted | undefined;
+  /** Where the AIs work, for the look before a password program starts. Null: this store was told no folder. */
+  private readonly workspace: string | null;
   private reloadError: unknown = null;
+  /** The run needs no key (`needs`), so nothing is read, now or later. */
+  private readonly staysShut: boolean;
 
   constructor(options: LocalCredentialsOptions = {}) {
     this.includeDotenv = options.includeDotenv !== false;
     this.projectEnvAdmitted = options.projectEnvAdmitted;
     this.paths = resolveCredentialsPaths(options);
+    // The project directory unless another folder is named. A store without one that names none knows none (`null`).
+    this.workspace = options.workspace !== undefined ? options.workspace
+      : this.paths.projectEnvFile === null ? null : dirname(this.paths.projectEnvFile);
     // SH-SANDBOX-08: a store chosen by option (`--credentials-home`, `--credentials-file`, the SDK's and ACP's) is as
     // secret as one chosen by environment, and nothing in process.env names it: every confined shell denies it from now on.
     denySessionSecretPaths([this.paths.homeDir, this.paths.file]);
@@ -136,7 +181,10 @@ export class LocalCredentialsService implements CredentialsService {
     this.onUpdate = options.onUpdate ?? null;
     this.onReloadError = options.onReloadError ?? null;
 
-    this.snapshot = this.load();
+    const needs = options.needs?.filter(ref => ref !== null);
+    this.staysShut = needs?.length === 0;
+    this.snapshot = this.staysShut ? NOTHING_READ : this.load(options.allowLocked || needs !== undefined);
+    if (this.snapshot.locked !== null && needs?.some(ref => !this.describe(ref).configured)) throw this.snapshot.locked;
     this.publish("boot");
 
     if (options.watch === false || !this.prepareWatchDir()) {
@@ -175,17 +223,52 @@ export class LocalCredentialsService implements CredentialsService {
     return this.watcher.attached;
   }
 
+  /** Why the key file stayed closed at the start (`allowLocked`); null once a load has opened it. */
+  get locked(): CredentialVaultLockedError | null {
+    return this.snapshot.locked;
+  }
+
   /** The last reload failure whose snapshot was kept, or null. */
   get lastReloadError(): unknown {
     return this.reloadError;
   }
 
+  /** Throws `KeyProgramError` when the key stands in the person's password program and that program gives none, or AMC does not start it. */
   resolve(ref: CredentialRef): string | null {
+    const program = this.program(ref);
+    return program === null ? this.stored(ref) : keyFrom(program, this.workspace);
+  }
+
+  /** What stands there, without asking a password program. For looking whether something changed, never for a request. */
+  stored(ref: CredentialRef): string | null {
     return resolveCredentialLayers(this.layersFor(credentialRefName(ref))).value;
+  }
+
+  /** The password program that AMC asks for this key, or null. Only the encrypted key store can name one. */
+  program(ref: CredentialRef): KeyProgram | null {
+    const { value, source } = resolveCredentialLayers(this.layersFor(credentialRefName(ref)));
+    return value !== null && source === "file" ? programIn(value) : null;
+  }
+
+  /**
+   * From now on AMC asks this program for the key and keeps none. `check` is asked in the turn of this write, under the lock
+   * of the store, with what stands there under the name at that moment. When it throws, nothing is written.
+   */
+  async setProgram(ref: CredentialRef, program: KeyProgram, check?: (current: string | null) => void): Promise<void> {
+    const name = credentialRefName(ref);
+    assertKeepable(name);
+    assertUnshadowedWrite(ref, this.sourceOf(name));
+    await this.queue.run(() => this.writeUnderLock(ref, name, asStored(program), check));
   }
 
   describe(ref: CredentialRef): CredentialDescription {
     return describeCredentialLayers(this.layersFor(credentialRefName(ref)));
+  }
+
+  /** Does the key store hold a value under a name that opens a password store? Nothing reads it (`credentialLayersFor`), and `unset` takes it out. */
+  keepsUnused(ref: CredentialRef): boolean {
+    const name = credentialRefName(ref);
+    return opensPasswordStore(name) && this.snapshot.file.has(name);
   }
 
   /**
@@ -209,12 +292,18 @@ export class LocalCredentialsService implements CredentialsService {
       ...this.snapshot.projectEnv.keys(),
       ...this.snapshot.userEnv.keys()
     ]);
-    return [...seen].sort().map((name) => credentialRef(name));
+    return [...seen].filter(name => !reservedCredentialName(name)).sort().map(name => credentialRef(name));
+  }
+
+  /** Throws `CredentialVaultLockedError` when no passphrase is at hand, so a caller can say so before it asks for a key. */
+  assertPassphrase(): void {
+    assertCredentialPassphrase(this.paths, this.env);
   }
 
   async set(ref: CredentialRef, value: string): Promise<void> {
-    const normalized = assertSettableCredentialValue(ref, value);
+    const normalized = assertKey(ref, value);
     const name = credentialRefName(ref);
+    assertKeepable(name);
     // Refused at the door as well as at the write, so the common case fails
     // immediately instead of after waiting behind an unrelated queue.
     assertUnshadowedWrite(ref, this.sourceOf(name));
@@ -223,6 +312,7 @@ export class LocalCredentialsService implements CredentialsService {
 
   async unset(ref: CredentialRef): Promise<boolean> {
     const name = credentialRefName(ref);
+    if (reservedCredentialName(name)) throw new Error("This credential name is reserved for unlocking AMC.");
     assertUnshadowedWrite(ref, this.sourceOf(name));
     return this.queue.run(() => this.writeUnderLock(ref, name, null));
   }
@@ -230,14 +320,16 @@ export class LocalCredentialsService implements CredentialsService {
   /**
    * Read-compute-write under the store's cross-process lock (PXA-18). `compute`
    * receives the value as it stands on disk after the lock is held and returns
-   * the value to store, or `undefined` to leave it unchanged. Its awaited work,
+   * the value to store, null to remove it, or `undefined` to leave it unchanged. Its awaited work,
    * a token refresh for example, happens inside the lock, so a concurrent
    * modifier in this or another process sees its result instead of repeating it.
    * The write completes even if the caller stops waiting.
    */
-  async modify<T>(ref: CredentialRef, compute: (current: string | null) => Promise<{ readonly value?: string; readonly result: T }>,
+  async modify<T>(ref: CredentialRef, compute: (current: string | null) => Promise<{ readonly value?: string | null; readonly result: T }>,
     options: { readonly lockTimeoutMs?: number } = {}): Promise<T> {
     const name = credentialRefName(ref);
+    const plan = planSignInName(name);
+    if (!plan) assertKeepable(name);
     assertUnshadowedWrite(ref, this.sourceOf(name));
     ensureCredentialsDirectory(this.paths.homeDir);
     return this.queue.run(() => lockTurn(this.paths.homeDir).run(() => withControlFileLockAsync({
@@ -247,15 +339,16 @@ export class LocalCredentialsService implements CredentialsService {
       operation: async () => {
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
-        const { value, result } = await compute(this.resolve(ref));
+        const { value, result } = await compute(plan ? this.snapshot.file.get(name) ?? null : this.stored(ref));
         if (value === undefined) return result;
-        const normalized = assertSettableCredentialValue(ref, value);
+        const normalized = value === null ? null : assertKey(ref, value);
         // Re-judged after the awaited work, as in writeUnderLock.
         this.applySnapshot(this.load(), "reload");
         assertUnshadowedWrite(ref, this.sourceOf(name));
-        const patched = patchCredentialsFile({ path: this.paths.file, raw: this.readRaw(), name, value: normalized });
+        const current = openCredentialDocument(this.paths, this.env);
+        const patched = patchCredentialsFile({ path: this.paths.file, raw: current.text, name, value: normalized });
         if (patched.changed) {
-          writeCredentialsFileAtomic(this.paths.file, patched.text);
+          writeCredentialDocument(this.paths, patched.text, this.env, current.digest);
           this.applySnapshot(this.load(), "write");
         }
         return result;
@@ -272,6 +365,7 @@ export class LocalCredentialsService implements CredentialsService {
    * every provider, which is a far larger failure than the edit that caused it.
    */
   reload(): void {
+    if (this.staysShut) return;
     this.applySnapshot(this.load(), "reload");
     this.reloadError = null;
   }
@@ -282,8 +376,8 @@ export class LocalCredentialsService implements CredentialsService {
   }
 
   /** Every load goes through here, so none can leave out the folder-trust check. */
-  private load(): CredentialsSnapshot {
-    return loadCredentialsSnapshot(this.paths, this.includeDotenv, this.projectEnvAdmitted);
+  private load(allowLocked = false): CredentialsSnapshot {
+    return loadCredentialsSnapshot(this.paths, this.includeDotenv, this.projectEnvAdmitted, this.env, allowLocked);
   }
 
   /** Stops watching and waits for queued writes to settle. */
@@ -325,27 +419,7 @@ export class LocalCredentialsService implements CredentialsService {
     }
   }
 
-  private readRaw(): string {
-    try {
-      return readFileSync(this.paths.file, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-      throw error;
-    }
-  }
-
-  /**
-   * The write critical section.
-   *
-   * Order matters at every step and each step is here for a failure it prevents:
-   * the directory must exist at 0700 before the lock file is created in it; the
-   * lock must be held before the file is read, or two processes read the same
-   * bytes and one write disappears; the snapshot must be re-read *inside* the
-   * lock so the shadow question is asked about the world as it is now; and the
-   * patch must go through the document rather than a re-serialised object, so a
-   * concurrent addition of a different key survives this write.
-   */
-  private writeUnderLock(ref: CredentialRef, name: string, value: string | null): Promise<boolean> {
+  private writeUnderLock(ref: CredentialRef, name: string, value: string | null, check?: (current: string | null) => void): Promise<boolean> {
     ensureCredentialsDirectory(this.paths.homeDir);
     return lockTurn(this.paths.homeDir).run(() => withControlFileLock({
       root: this.paths.homeDir,
@@ -361,16 +435,19 @@ export class LocalCredentialsService implements CredentialsService {
         // outranks the file, and storing the value would promise a rotation
         // that no subsequent resolve would honour.
         assertUnshadowedWrite(ref, this.sourceOf(name));
+        // The caller's last word, with the value as the disk holds it now and nothing between this and the write.
+        check?.(this.stored(ref));
 
+        const current = openCredentialDocument(this.paths, this.env);
         const patched = patchCredentialsFile({
           path: this.paths.file,
-          raw: this.readRaw(),
+          raw: current.text,
           name,
           value
         });
         if (!patched.changed) return false;
 
-        writeCredentialsFileAtomic(this.paths.file, patched.text);
+        writeCredentialDocument(this.paths, patched.text, this.env, current.digest);
         this.applySnapshot(this.load(), "write");
         return true;
       }

@@ -1,0 +1,24 @@
+/* Old chats of other programs (oldChats/view.js). Every class here starts with o-. */
+.o-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 28px; }
+.o-find { display: flex; align-items: center; gap: 10px; flex: 1 1 22rem; max-width: 34rem; min-height: 48px; padding: 0 16px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--sunk); }
+.o-find input { flex: 1; min-width: 0; min-height: 46px; border: 0; background: none; font-size: 16px; }
+.o-find:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.o-find input:focus { outline: 0; }
+.o-list { display: grid; max-width: 62rem; margin: 22px 0; padding: 0; list-style: none; }
+.o-list li { border-top: 1px solid var(--line); }
+.o-list :is(a, label) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 24px; align-items: center; min-height: 64px; padding: 12px 10px; border-radius: 12px; color: inherit; text-decoration: none; }
+.o-list label { grid-template-columns: auto minmax(0, 1fr) auto; }
+.o-list :is(a, label):hover { background: var(--hover); }
+.o-list strong { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.o-list :is(small, .o-when) { color: var(--ink-2); font-size: 15px; }
+.o-list small { display: block; overflow-wrap: anywhere; }
+.o-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.o-list input { width: 22px; height: 22px; accent-color: var(--ink); }
+.o-turns { display: grid; gap: 26px; max-width: 52rem; margin: 30px 0; padding: 0; list-style: none; }
+.o-turns h2 { margin-bottom: 6px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.o-turns .o-you { padding: 16px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--solid); white-space: pre-wrap; overflow-wrap: anywhere; }
+.o-note { max-width: 46em; margin-top: 14px; color: var(--ink-2); }
+.o-how { max-width: 52rem; margin-top: 34px; }
+.o-how summary { min-height: 44px; font-weight: 600; cursor: pointer; }
+.o-how p { margin-top: 14px; color: var(--ink-2); }
+button.back { padding: 0; border: 0; background: none; }

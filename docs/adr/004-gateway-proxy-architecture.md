@@ -23,7 +23,7 @@ The gateway:
 - Records tool calls, responses, and behavioral signals
 - Supports OpenAI, Anthropic, Gemini, Grok, and OpenRouter routes
 - Is invisible to the agent — the agent doesn't know it's being observed
-- Supports 14 framework adapters for zero-code integration
+- See [adapter capabilities](../ADAPTER_COMPATIBILITY.md#built-in-declarations) for the supported launchers.
 
 ## Consequences
 - **Positive**: Zero code changes required — just point API calls through the proxy
@@ -31,4 +31,4 @@ The gateway:
 - **Positive**: Works with any framework via environment variable (`AMC_PROXY_URL`)
 - **Negative**: Adds latency (minimal — proxy is local)
 - **Negative**: Requires network path through the proxy
-- **Mitigation**: `amc wrap <adapter>` handles setup automatically
+- **Mitigation**: Use `amc adapters configure` to sign a profile before running the launcher.

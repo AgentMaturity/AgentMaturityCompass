@@ -1,20 +1,24 @@
+import { bytesWithoutPictures } from "./pictureTokens.js";
 import { randomUUID } from "node:crypto";
+import { searchFee, searchLimit } from "../llm/web/webLimits.js";
+import { agentNumbers, ownNumber } from "../governor/agentDailyLimit.js";
+import { readAgentRules, stopOf } from "../governor/agentRules.js";
 import { openLedger } from "../ledger/ledger.js";
 import type { SessionService } from "../session/sessionService.js";
 import type { ToolExecution } from "../tools/toolTypes.js";
 import { sha256Hex } from "../utils/hash.js";
 import { acceptUnknownOption, budgetForAgent, evaluateBudgetStatus, loadVerifiedBudgetsConfig, requestTokenCeiling } from "./budgets.js";
-import { budgetSessionAgent, LOCAL_STUB_USD_EXPOSURE, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "./nativeBudgetUsage.js";
+import { budgetSessionAgent, checkBudgetBeforeLock, LOCAL_STUB_USD_EXPOSURE, NATIVE_BUDGET_RESERVATION, projectBudgetUsage, readBudgetEvents } from "./nativeBudgetUsage.js";
 import { workspaceSelfTrust } from "../trust/trustContext.js";
 import { nativeUsdReservation, type NativeBudgetDispatch } from "./nativeUsdReservation.js";
 import { reserveExperimentModelRequest } from "./experimentBudget.js";
+import { busyWords, RECORDS_BUSY, recordsBusy } from "../ledger/recordsBusy.js";
 import { nativeUsdUnits } from "./nativeUsdAmount.js";
 import { STUB_DISPATCH_URL, STUB_PROVIDER_ID, STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { parseRequestHeaderMeta } from "../session/requestHeaderMeta.js";
 
 export class NativeBudgetRefusal extends Error {
-  readonly code = "AMC_NATIVE_BUDGET_REFUSED";
-  constructor(message: string) { super(message); this.name = "NativeBudgetRefusal"; }
+  constructor(message: string, readonly code: "AMC_NATIVE_BUDGET_REFUSED" | "AMC_AGENT_RULES_REFUSED" = "AMC_NATIVE_BUDGET_REFUSED") { super(message); this.name = "NativeBudgetRefusal"; }
 }
 
 /** The command a person runs to accept earlier unknown usage and continue; it signs the acceptance into budgets.yaml. */
@@ -60,6 +64,35 @@ function localStubDispatch(headerJson: string | undefined, dispatch: NativeBudge
     && dispatch.url === STUB_DISPATCH_URL && sha256Hex(dispatch.body) === header.requestDigest;
 }
 
+/**
+ * A ChatGPT plan and the Codex program choose the length of an answer themselves, so nothing AMC sends bounds it. When
+ * one ends without a size (a person pressed Stop), it counts as the bytes sent plus this many tokens. That is an
+ * assumption, not a bound. Without it, one stopped answer would refuse every question for the rest of the day.
+ */
+const ASSUMED_ANSWER_TOKENS = 50_000;
+const CHOOSE_THEIR_LENGTH: ReadonlySet<string> = new Set(["chatgpt", "helper-codex"]);
+
+/**
+ * A Gemini with a level of thinking has a longest answer, and Google does not say on the page of this interface whether
+ * the thinking counts toward it. So the thinking counts as that many tokens on top. Everything else in the body has to
+ * bound the request as usual.
+ */
+function geminiAssumedTokens({ body, url }: NativeBudgetDispatch): number | null {
+  const wire = JSON.parse(body.toString("utf8")) as { generationConfig?: { thinkingConfig?: { thinkingLevel?: unknown } } };
+  const { thinkingLevel, ...thinkingConfig } = wire.generationConfig?.thinkingConfig ?? {};
+  if (thinkingLevel === undefined) return null;
+  const rest = Buffer.from(JSON.stringify({ ...wire, generationConfig: { ...wire.generationConfig, thinkingConfig } }));
+  const bound = requestTokenCeiling(rest, url);
+  return bound === null ? null : bound + body.length - rest.length + ASSUMED_ANSWER_TOKENS;
+}
+
+function assumedTokens(headerJson: string | undefined, dispatch: NativeBudgetDispatch): number | null {
+  const header = headerJson === undefined ? null : parseRequestHeaderMeta(headerJson);
+  if (header?.providerId === "gemini" || header?.providerId === "gemini-audio") return geminiAssumedTokens(dispatch);
+  const { body, url } = dispatch;
+  return header && CHOOSE_THEIR_LENGTH.has(header.providerId) ? bytesWithoutPictures(body, JSON.parse(body.toString("utf8")), url) + ASSUMED_ANSWER_TOKENS : null;
+}
+
 type Spend = { kind: "llm"; nativeSessionId: string; headerEventId: string } |
   { kind: "tool"; nativeSessionId: string; toolToken: string; callId: string; actionClass: ToolExecution["actionClass"] };
 
@@ -75,6 +108,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
   if (process.env.AMC_NO_SIGN === "1") throw new NativeBudgetRefusal("native budget admission records a signed reservation; AMC_NO_SIGN=1 cannot reserve, so the dispatch is refused");
   const ledger = openLedger(workspace);
   try {
+    checkBudgetBeforeLock(workspace, ledger);
     ledger.db.transaction(() => {
       const config = loadVerifiedBudgetsConfig(workspace);
       const rows = readBudgetEvents(workspace, ledger, { trust: workspaceSelfTrust(workspace) });
@@ -85,12 +119,17 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
       if (rows.some(row => row.session_id === spend.nativeSessionId && row.event_type === "session/open") &&
           budgetSessionAgent(rows, spend.nativeSessionId) !== owner) throw new NativeBudgetRefusal("native budget identity differs from the session owner");
       const header = spend.kind === "llm" ? rows.find(row => row.id === spend.headerEventId && row.session_id === spend.nativeSessionId && row.event_type === "request/header") : undefined;
+      const parsed = header && parseRequestHeaderMeta(header.meta_json);
+      const maxSearches = parsed ? searchLimit(parsed) : 0;
       const budget = budgetForAgent(config, owner);
       if (!budget) throw new NativeBudgetRefusal("no signed budget applies to this native agent");
+      // The agent's own stricter rules: a lower number of actions a day, and nothing at all while AMC cannot check them.
+      const rules = readAgentRules(workspace, owner), own = spend.kind === "tool" ? agentNumbers(workspace, owner, rules, () => rows)(spend.actionClass) : stopOf(rules);
+      if (own !== null) throw new NativeBudgetRefusal(own, "AMC_AGENT_RULES_REFUSED");
       const now = Date.now();
       const usage = projectBudgetUsage(rows, owner, now, acceptUnknownOption(budget));
       let usd: ReturnType<typeof nativeUsdReservation> | { usdExposure: typeof LOCAL_STUB_USD_EXPOSURE } | undefined;
-      let ceiling: number | null = null;
+      let ceiling: number | null = null, assumed = false;
       if (spend.kind === "tool") {
         const limit = budget.daily.maxToolExecutes[spend.actionClass];
         if (limit !== undefined && usage.daily.toolExecutes[spend.actionClass] + usage.daily.toolPending[spend.actionClass] >= limit) {
@@ -98,6 +137,11 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
         }
         if (peek) return;
       } else {
+        if (maxSearches) {
+          const used = usage.daily.toolExecutes.NETWORK_EXTERNAL + usage.daily.toolPending.NETWORK_EXTERNAL;
+          const limit = Math.min(budget.daily.maxToolExecutes.NETWORK_EXTERNAL ?? Infinity, ownNumber(rules, "NETWORK_EXTERNAL") ?? Infinity);
+          if (used + maxSearches > limit) throw new NativeBudgetRefusal("daily web search budget exhausted");
+        }
         const stub = localStubDispatch(header?.meta_json, dispatch);
         if (usage.daily.llmRequests >= budget.daily.maxLlmRequests) {
           throw new NativeBudgetRefusal(capRefusal(`native model request budget exhausted: ${usage.daily.llmRequests} of ${budget.daily.maxLlmRequests} requests used today`, owner, true));
@@ -114,7 +158,10 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
         if (usage.minute.llmTokens >= budget.perMinute.maxLlmTokens) {
           throw new NativeBudgetRefusal(capRefusal(`native model token budget exhausted: ${usage.minute.llmTokens} of ${budget.perMinute.maxLlmTokens} tokens counted in the last minute`, owner, false));
         }
-        if (!stub && dispatch) ceiling = requestTokenCeiling(dispatch.body);
+        if (!stub && dispatch) {
+          ceiling = requestTokenCeiling(dispatch.body, dispatch.url);
+          if (ceiling === null) { ceiling = assumedTokens(header?.meta_json, dispatch); assumed = ceiling !== null; }
+        }
         if (stub) usd = { usdExposure: LOCAL_STUB_USD_EXPOSURE };
         else if (budget.daily.maxCostUsd !== null) {
           if (usage.daily.llmUnreservedCostRequests > 0) throw new NativeBudgetRefusal("USD exposure is unknown for a prior dispatch without a price reservation");
@@ -123,7 +170,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
           try { bound = nativeUsdReservation(budget, header.meta_json, dispatch, now); }
           catch (error) { throw new NativeBudgetRefusal(error instanceof Error ? error.message : "USD request bound is unavailable"); }
           usd = bound;
-          if (BigInt(usage.daily.llmBudgetCostUnits) + nativeUsdUnits(bound.reservedCostUsd) > nativeUsdUnits(budget.daily.maxCostUsd, false)) throw new NativeBudgetRefusal("USD budget exhausted by measured spend plus request reservations");
+          if (BigInt(usage.daily.llmBudgetCostUnits) + nativeUsdUnits(bound.reservedCostUsd) + nativeUsdUnits(searchFee(maxSearches)) > nativeUsdUnits(budget.daily.maxCostUsd, false)) throw new NativeBudgetRefusal("USD budget exhausted by measured spend plus request reservations");
         }
       }
       const sessionId = `native-budget-${randomUUID()}`;
@@ -132,7 +179,7 @@ function reserve(workspace: string, spend: Spend, agentId?: string, dispatch?: N
       const experiment = spend.kind === "llm" ? reserveExperimentModelRequest(workspace, owner, budget, header?.meta_json ?? "",
         dispatch, now, spend.headerEventId, spend.nativeSessionId) : undefined;
       const meta = { auditType: NATIVE_BUDGET_RESERVATION, agentId: owner, trustTier: "OBSERVED", reservationKey, ...spend, ...usd,
-        ...(ceiling === null ? {} : { tokenCeiling: ceiling }), ...experiment };
+        ...(maxSearches ? { maxSearches } : {}), ...(ceiling === null ? {} : { tokenCeiling: ceiling }), ...(assumed ? { tokenCeilingAssumed: true } : {}), ...experiment };
       ledger.startSession({ sessionId, runtime: "amc", binaryPath: "amc-native-budget-admission", binarySha256: sha256Hex("amc-native-budget-admission-v1") });
       // Inline, like the other audit rows: the small reservation record stays verifiable without the vault's blob key.
       ledger.appendEvidence({ sessionId, runtime: "amc", eventType: "audit", payload: JSON.stringify(meta), payloadExt: "json", inline: true, meta });
@@ -154,5 +201,5 @@ export function reserveNativeToolBudget(execution: ToolExecution, sessionId: str
   try {
     reserve(execution.workspace, { kind: "tool", nativeSessionId: sessionId, toolToken: execution.token, callId: execution.callId, actionClass: execution.actionClass }, execution.agentId, undefined, peek);
     return undefined;
-  } catch (error) { return error instanceof Error ? error.message : "native budget admission failed"; }
+  } catch (error) { return recordsBusy(error) ? busyWords(RECORDS_BUSY) : error instanceof Error ? error.message : "native budget admission failed"; }
 }

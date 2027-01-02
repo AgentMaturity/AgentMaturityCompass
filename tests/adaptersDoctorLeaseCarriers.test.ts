@@ -1,5 +1,5 @@
 import { createServer, request as httpRequest } from "node:http";
-import { mkdtempSync, rmSync, chmodSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, chmodSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -202,7 +202,7 @@ describe("lease carriers, adapters, and doctor", () => {
     }
   });
 
-  test("adapters signature tamper forces simulate mode behavior", async () => {
+  test("an unverifiable sandbox profile cannot run the command as a host process", async () => {
     const workspace = newWorkspace();
     const cfg: GatewayConfig = {
       listen: { host: "127.0.0.1", port: await pickFreePort() },
@@ -220,24 +220,30 @@ describe("lease carriers, adapters, and doctor", () => {
       lease: { allowQueryCarrier: false }
     };
     initGatewayConfig(workspace, cfg);
-    const init = adaptersInitCli(workspace);
-    writeFileSync(init.configPath, `${readFileSync(init.configPath, "utf8")}\n# tamper\n`, "utf8");
-    expect(adaptersVerifyCli(workspace).valid).toBe(false);
-
+    adaptersInitCli(workspace);
+    const init = adaptersConfigureCli({ workspace, agentId: "default", adapterId: "generic-cli", route: "/openai", model: "m", mode: "SANDBOX" });
     const runtime = await runStudioForeground({
       workspace,
       apiPort: await pickFreePort(),
       dashboardPort: await pickFreePort()
     });
     try {
-      const out = await adaptersRunCli({
-        workspace,
-        agentId: "default",
-        adapterId: "generic-cli",
-        command: ["node", "-e", "console.log(process.env.AMC_REQUESTED_MODE)"]
+      const marker = join(workspace, "unexpected-host-launch");
+      const run = (mode: unknown = "SUPERVISE") => adaptersRunCli({
+        mode: mode as "SUPERVISE",
+        workspace, agentId: "default", adapterId: "generic-cli",
+        command: ["node", "-e", "require('node:fs').writeFileSync(process.argv[1], 'unexpected')", marker]
       });
-      expect(out.forcedSimulate).toBe(true);
-      expect(out.exitCode).toBe(0);
+      await expect(run()).rejects.toThrow(/requires SANDBOX/);
+      for (const mode of ["sandbox", "typo", null]) await expect(run(mode)).rejects.toThrow(/mode/i);
+      expect(existsSync(marker)).toBe(false);
+      writeFileSync(init.configPath, `${readFileSync(init.configPath, "utf8")}\n# tamper\n`, "utf8");
+      expect(adaptersVerifyCli(workspace).valid).toBe(false);
+      await expect(run()).rejects.toThrow(/signed adapter profile/i);
+      expect(existsSync(marker)).toBe(false);
+      rmSync(init.configPath);
+      await expect(run()).rejects.toThrow(/signed adapter profile/i);
+      expect(existsSync(marker)).toBe(false);
     } finally {
       await runtime.stop();
     }

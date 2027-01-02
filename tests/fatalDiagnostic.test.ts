@@ -3,8 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
-import { writeFatalDiagnostic } from "../src/runtime/fatalDiagnostic.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fatalEventSeen, installFatalHandlers, setFatalShutdownHook, writeFatalDiagnostic } from "../src/runtime/fatalDiagnostic.js";
 
 /** DXA-10: a fatal process event leaves a bounded diagnostic with the original stack, and the exit is nonzero. */
 const dirs: string[] = [];
@@ -136,4 +136,54 @@ describe("fatal process diagnostics", () => {
     expect(text).not.toContain(key);
     expect(text).toContain("AMC_REDACTED");
   });
+});
+
+it("bounds repeated errors, missing stacks and long cause chains in the private fallback", () => {
+  const base = mkdtempSync(join(tmpdir(), "amc-fatal-fallback-"));
+  dirs.push(base);
+  const repeated = new Error("same");
+  delete repeated.stack;
+  const deep = Array.from({length: 10}).reduce<Error>(cause => new Error("nested", { cause }), repeated);
+  const error = new AggregateError([repeated, repeated, deep, ...Array.from({length: 15}, () => "other")], "group");
+  const file = writeFatalDiagnostic("uncaughtException", error, base, base);
+  expect(file).not.toBeNull();
+  const saved = JSON.parse(readFileSync(file!, "utf8")) as {error:{errors: unknown[]; errorsOmitted: number}};
+  expect(saved.error.errorsOmitted).toBe(2);
+  expect(saved.error.errors[0]).toMatchObject({message:"same", stack:""});
+  expect(saved.error.errors[1]).toMatchObject({circular:true});
+  expect(JSON.stringify(saved.error.errors[2])).toContain("cause chain deeper");
+});
+
+it("reports both fatal events and exits once even when the shutdown hook fails", async () => {
+  const cwd = workspace();
+  const report = vi.fn();
+  const stop = vi.fn().mockRejectedValue(new Error("cannot close"));
+  const handlers = new Map<string | symbol, (error: Error) => void>();
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(process, "cwd").mockReturnValue(cwd);
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    vi.spyOn(process.stdout, "on").mockReturnValue(process.stdout);
+    const on = vi.spyOn(process, "on").mockImplementation((name, listener) => {
+      handlers.set(name, listener);
+      return process;
+    });
+    installFatalHandlers(report);
+    on.mockRestore();
+    expect(fatalEventSeen()).toBe(false);
+    setFatalShutdownHook(stop, 1000);
+    handlers.get("uncaughtException")!(new Error("first"));
+    handlers.get("unhandledRejection")!(new Error("second"));
+    expect(fatalEventSeen()).toBe(true);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(exit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(report).toHaveBeenCalledWith(expect.stringContaining("Uncaught exception: first"));
+    expect(report).toHaveBeenCalledWith(expect.stringContaining("Unhandled rejection: second"));
+    expect(report).toHaveBeenCalledWith(expect.stringContaining("cannot close"));
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
 });

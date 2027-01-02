@@ -119,7 +119,7 @@ describe("remote shell rows", () => {
     expect((await toolset.seam.execute(bashCall({ command: "echo hi" }))).outcome).toBe("OK");
     expect(local.run).toHaveBeenCalledTimes(1);
     expect(confinement()[0]).toMatchObject({ enforcementLevel: "enforced", treeExitProven: true });
-    expect(howTo).toContain("under bash, nativeSandbox, egress, allowHosts in .amc/tools.yaml, then sign the file again: amc tools sign");
+    expect(howTo).toBe("an owner opens What an AI may do, or types in a terminal of their own: amc sandbox sites add api.example.test");
     expect(audits("NATIVE_SHELL_EGRESS")).toEqual([expect.objectContaining({ host: "api.example.test", port: 443, decision: "deny", reason: "not listed" })]);
   });
 });

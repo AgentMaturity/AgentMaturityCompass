@@ -1,93 +1,21 @@
-# LangChain (Node.js) Adapter
+# LangChain for Node through AMC
 
-Adapter ID: `langchain-node`  
-Runtime: Node.js 22+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
-The LangChain Node.js adapter captures evidence from LangChain.js agents. It uses the `createLangChainJsBridge` for deep instrumentation of tool calls, chain steps, and LLM interactions, all routed through the AMC gateway for signed evidence capture.
+This TypeScript example uses Node.js 22.23.1. The gateway does not observe a tool that only runs inside your program.
 
-## Prerequisites
+## Node.js
 
-- Node.js 22+
-- `langchain` and `@langchain/core` npm packages
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/langchain-node/index.ts).
 
 ```bash
-amc adapters run --agent my-agent --adapter langchain-node -- node my_agent.js
+npm install --prefix "$AMC_EXAMPLES/langchain-node" --ignore-scripts --no-audit --no-fund --package-lock=false
+amc adapters configure --agent default --adapter langchain-node --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter langchain-node -- node "$AMC_EXAMPLES/langchain-node/index.ts"
 ```
 
-## Setup
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-### 1. Auto-detect
-
-```bash
-amc adapters detect
-# Output: langchain-node -> node 22.x.x ✓
-```
-
-### 2. Configure
-
-```bash
-amc adapters configure \
-  --agent my-agent \
-  --adapter langchain-node \
-  --route /openai \
-  --model gpt-4o
-```
-
-## SDK Integration (LangChain JS Bridge)
-
-For first-class instrumentation, use the AMC JS bridge:
-
-```typescript
-import { createLangChainJsBridge } from "agent-maturity-compass";
-import { ChatOpenAI } from "@langchain/openai";
-
-const bridge = createLangChainJsBridge({
-  agentId: "my-agent",
-  gatewayBaseUrl: "http://localhost:3210/openai",
-});
-
-const llm = new ChatOpenAI({
-  model: "gpt-4o",
-  configuration: { baseURL: bridge.baseUrl, apiKey: bridge.leaseToken },
-});
-
-const response = await llm.invoke("Explain agent maturity levels.");
-```
-
-## Environment Variables Injected
-
-| Variable | Description |
-|----------|-------------|
-| `OPENAI_API_KEY` | Lease token (routed through gateway) |
-| `OPENAI_BASE_URL` | AMC gateway URL |
-| `AMC_AGENT_ID` | Agent identifier |
-| `AMC_LEASE_TOKEN` | Short-lived run lease |
-
-## Evidence Captured
-
-- LLM calls (model, tokens, latency)
-- Tool/function calls with arguments and results
-- Chain step execution traces
-- Process lifecycle events
-- Error traces and exit codes
-
-## Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| `ERR_MODULE_NOT_FOUND` | Ensure `@langchain/openai` is installed: `npm i @langchain/openai` |
-| Base URL mismatch | Check `amc up` is running; the bridge auto-resolves the gateway URL |
-| TypeScript errors | Use `@langchain/core` ≥ 0.3 for full type compatibility |
-
-## See Also
-
-- [LangChain Python Adapter](langchain-python.md)
-- [LangGraph Adapter](langgraph-python.md)
-- [Adapter Architecture](../ADAPTERS.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

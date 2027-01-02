@@ -1386,20 +1386,29 @@ Input payload:
 
 The example above is intentionally shortened. Production receipts should include at least three calibration rows and at least two judge scores per row unless thresholds are explicitly changed. If `thresholds.requireGraphProofForLlmJudge` is enabled, the graph proof must also satisfy metric-branch coverage, per-case report coverage, cost-estimate drift, signed evidence, and proof-hash checks. When `agentStockBenchmarkProof` is supplied or source refs claim AgentStock-style market ranking, the proof must satisfy source snapshot, future-outcome, leaderboard, appeal-resolution, replay pass-rate, signed-evidence, and proof-hash checks.
 
-Run it through the API:
+Save the input as `judge-calibration.json`. Use an isolated local Studio workspace for these examples. Supply its bootstrap admin token as `AMC_ADMIN_TOKEN` through your secret manager and keep shell tracing off. The commands use Studio's default port. If Studio prints another port, change 3212 below.
+
+The last request checks the receipt from the first request. With the shortened example, expect `data.verification.valid` in `verification.json` to be true and `data.ciGate.passed` in `score.json` to be false. The receipt is intact. One calibration row falls below the default minimum of three. Keep the gate closed until the sample and its results meet your policy.
 
 ```bash
-curl -sS -X POST http://127.0.0.1:3000/api/v1/score/judge-calibration \
-  -H 'content-type: application/json' \
-  --data @judge-calibration.json
-
-curl -sS -X POST http://127.0.0.1:3000/api/v1/watch/judge-calibration \
-  -H 'content-type: application/json' \
-  --data @judge-calibration.json
-
-curl -sS -X POST http://127.0.0.1:3000/api/v1/shield/judge-calibration/verify \
-  -H 'content-type: application/json' \
-  --data '{"receipt": { "...": "score response receipt" }}'
+(
+  set -eu
+  umask 077
+  : "${AMC_ADMIN_TOKEN:?Set the local Studio admin token first}"
+  folder=$(mktemp -d)
+  amc_calibration_request() {
+    printf 'x-amc-admin-token: %s\n' "$AMC_ADMIN_TOKEN" |
+      curl -q --fail-with-body --silent --show-error --noproxy '*' \
+        --header @- --header 'content-type: application/json' \
+        --data-binary "@$2" "http://127.0.0.1:3212/api/v1/$1" --output "$folder/$3.json"
+  }
+  amc_calibration_request score/judge-calibration judge-calibration.json score
+  amc_calibration_request watch/judge-calibration judge-calibration.json watch
+  node -e 'const {receipt} = require(process.argv[1]).data; if (!receipt) throw Error("Missing receipt"); console.log(JSON.stringify({receipt}))' \
+    "$folder/score.json" > "$folder/receipt.json"
+  amc_calibration_request shield/judge-calibration/verify "$folder/receipt.json" verification
+  printf 'Saved the four JSON files in %s\n' "$folder"
+)
 ```
 
 JSON output includes:
@@ -1426,11 +1435,13 @@ amc bench publish request \
   --agent default \
   --file .amc/bench/exports/workspace/workspace/latest.amcbench \
   --registry ./bench-registry \
-  --registry-key ./bench-registry/registry.key \
+  --registry-key <private key path printed by bench registry init> \
   --ack
 
 amc bench publish execute --approval-request <apprreq_id>
 ```
+
+`bench registry init` writes the registry key outside the registry directory; if a registry made by an earlier build was ever served to another machine, or its directory was ever copied or uploaded with `registry.key` in it, replace its key with `amc bench registry rotate-key` and have every client pin the new fingerprint again (see `docs/BENCH_REGISTRY.md`).
 
 ## Autonomy Span
 

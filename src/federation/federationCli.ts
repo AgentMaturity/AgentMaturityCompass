@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import YAML from "yaml";
+import { readWholeFile } from "../utils/readWholeFile.js";
+import { assertStartingFile } from "../utils/startingFile.js";
+import { federationConfigSchema } from "./federationSchema.js";
 import { captureOrgFiles, captureOrgPairs, assertOrgPairsCurrent, orgPairBytes } from "../org/preparedOrgPairs.js";
 import { captureFederationPublisherIdentity, ensureFederationPublisherKey } from "./federationIdentity.js";
 import {
   addFederationPeer, addFederationPeerAsync,
-  defaultFederationConfig,
+  defaultFederationConfig, federationConfigPath,
   initFederationStore, initFederationStoreAsync, FederationPairPublicationError,
   listFederationPeers,
   loadFederationConfig,
@@ -25,15 +29,27 @@ class FederationInitializationError extends Error {
     this.attemptedPath = cause instanceof FederationPairPublicationError ? cause.attemptedPath : null;
   }
 }
+/**
+ * The id that this workspace got when its federation was started, or null before that. The same command again keeps it,
+ * because partners know the workspace by it. A file with another name or other rules is the owner's and stays.
+ */
+function startedOrgId(workspace: string, orgName: string): string | null {
+  const path = federationConfigPath(workspace), there = readWholeFile(workspace, path, federationConfigSchema);
+  if (there === null) return null;
+  const { orgId, publisherKeyFingerprint } = there.federation, started = defaultFederationConfig({ orgName, publisherKeyFingerprint });
+  assertStartingFile(workspace, path, YAML.stringify({ federation: { ...started.federation, orgId } }));
+  return orgId;
+}
 function initPlan(params: InitInput) {
-  const workspace = params.workspace, orgName = params.orgName;
+  const workspace = params.workspace, orgName = params.orgName, orgId = startedOrgId(workspace, orgName);
   let publisher: ReturnType<typeof ensureFederationPublisherKey>;
   // Actual ensure may write its two custom secrets sequentially. Failure does not establish absence of an effect.
   try { publisher = ensureFederationPublisherKey(workspace); }
   catch (cause) { throw new FederationInitializationError("publisher-preparation", false, cause); }
   try {
     const beforeSign = captureFederationPublisherIdentity(workspace, publisher);
-    const config = defaultFederationConfig({ orgName, publisherKeyFingerprint: publisher.fingerprint });
+    const { federation } = defaultFederationConfig({ orgName, publisherKeyFingerprint: publisher.fingerprint });
+    const config = { federation: { ...federation, ...(orgId === null ? {} : { orgId }) } };
     return { workspace, config, beforeSign, publisherFingerprint: publisher.fingerprint };
   } catch (cause) { throw new FederationInitializationError("publisher-selection", true, cause); }
 }

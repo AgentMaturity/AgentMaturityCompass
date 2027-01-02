@@ -39,7 +39,7 @@ export function verifyAlternateBackendEvidence(
   expectedMonitorFingerprint: string | null,
   trust?: TrustContext,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number } = { now: Date.now() },
-  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor, closedPayloads?: string[]
 ): string[] {
   const marker = readSessionStoreMarker(workspace);
   if (marker === "postgres") return verifyPostgresEvidence(workspace, expectedMonitorFingerprint, trust, onSeals);
@@ -53,7 +53,7 @@ export function verifyAlternateBackendEvidence(
     if (!containedExists(workspace, ".amc/jsonl/sessions.jsonl")) {
       return ["jsonl session lifecycle log is missing; restore the original session records"];
     }
-    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals, onHeadAnchor);
+    return verifyJsonlEvidence(workspace, expectedMonitorFingerprint, trust, liveness, onQuarantine, onSeals, onHeadAnchor, closedPayloads);
   } catch {
     // Native diagnostics may include private filesystem paths or key/provider details.
     return ["jsonl session store could not be read: unreadable or unauthenticated evidence"];
@@ -62,7 +62,7 @@ export function verifyAlternateBackendEvidence(
 
 function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: string | null, trust: TrustContext | undefined,
   liveness: { readonly now: number; readonly legacyStaleAfterMs?: number },
-  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor): string[] {
+  onQuarantine?: ReportQuarantine, onSeals?: ReportSeals, onHeadAnchor?: ReportHeadAnchor, closedPayloads?: string[]): string[] {
   const root = realpathSync(workspace);
   const reader = openHistoryReader(root, root);
   try {
@@ -73,7 +73,7 @@ function verifyJsonlEvidence(workspace: string, expectedMonitorFingerprint: stri
       const rows = reader.store.readAllEvents();
       const records = [...readSessionRecords(workspace).values()];
       const stored = verifyStoredSessionEvents(workspace, rows, {
-        trust, ...(onQuarantine === undefined ? { sessionRecords: records, sealBackend: "jsonl" as const } : {}),
+        trust, closedPayloads, ...(onQuarantine === undefined ? { sessionRecords: records, sealBackend: "jsonl" as const } : {}),
         ...(expectedMonitorFingerprint ? { expectedMonitorFingerprint } : {})
       });
       const errors = [...stored.errors, ...sessionLifecycleIdentityErrors(rows, records)];

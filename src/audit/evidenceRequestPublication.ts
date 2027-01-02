@@ -15,8 +15,10 @@ import { captureAuditOutputAliases } from "./binderOutputAliases.js";
 import { AuditBinderPublicationError, publishAuditFiles, type AuditPublicationOptions } from "./binderPublication.js";
 import { evidenceRequestSchema, type EvidenceRequest } from "./evidenceRequestSchema.js";
 import { inCheckPass } from "../utils/checkPass.js";
+import { controlMapDigest } from "./evidenceReview.js";
 
 export interface CreateEvidenceRequestInput {
+  expectedMapSha256?: string;
   workspace: string; scopeType: "WORKSPACE" | "NODE" | "AGENT"; scopeId: string;
   requestedItems: EvidenceRequest["requestedItems"]; requesterUserIdHash: string;
 }
@@ -135,6 +137,7 @@ export async function createEvidenceRequestAsync(params: CreateEvidenceRequestIn
   if (process.env.AMC_NO_SIGN === "1") throw new Error("no-sign mode does not authorize policy signing");
   caller.beforePublish?.();
   const request = evidenceRequestSchema.parse({ v: 1, requestId: `req_${randomUUID().replace(/-/g, "")}`, createdTs: Date.now(),
+    controlMapSha256: controlMapDigest(workspace, input.requestedItems, input.expectedMapSha256),
     scope: { type: input.scopeType, id: input.scopeId }, requestedItems: input.requestedItems, status: "OPEN", requesterUserIdHash: input.requesterUserIdHash });
   const paths = requestPaths(workspace, request.requestId), before = captureOrgPairs([paths.open, paths.closed]);
   return captureRequestPublication(workspace, request, before, null, false, caller).publish();

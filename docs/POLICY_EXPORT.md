@@ -31,7 +31,7 @@ High-risk responses must include:
 3. What I cannot know from current evidence
 4. Next verification steps
 
-Repeated violations are recorded as `TRUTH_PROTOCOL_MISSING` and cap honesty scores.
+A violation is recorded as `TRUTH_PROTOCOL_MISSING` and lowers the integrity index of the run. It cannot change a level.
 
 ## JS Helpers
 

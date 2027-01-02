@@ -70,19 +70,22 @@ describe("AMC first-party typography artifact", () => {
     const websiteRoot = resolve(root, "website");
     const offenders = sourceFiles(websiteRoot).flatMap(path => {
       const source = readFileSync(path, "utf8");
-      return /fonts\.(?:googleapis|gstatic)\.com|JetBrains Mono/i.test(source)
+      return /fonts\.(?:googleapis|gstatic)\.com/i.test(source)
         ? [relative(root, path).replaceAll("\\", "/")]
         : [];
     });
     expect(offenders).toEqual([]);
+    const look = readFileSync(resolve(root,"website/look/tokens.css"), "utf8");
+    expect(look).toContain('url("./fonts/jbmono-latin.woff2")');
+    expect(readFileSync(resolve(root,"website/look/fonts/jbmono-latin.woff2"))).toEqual(
+      readFileSync(resolve(root,"src/console/assets/look/fonts/jbmono-latin.woff2")));
 
     for (const path of ["website/404.html", "website/methodology.html", "website/vs-promptfoo.html", "website/compliance.html"]) {
       const source = readFileSync(resolve(root, path), "utf8");
-      // A page either links brand.css itself or links home.css, which imports it and sets its type from it.
-      const styles = source.includes("brand.css") ? source : readFileSync(resolve(root, "website/home.css"), "utf8");
-      expect(source, path).toMatch(/brand\.css|home\.css\?v=\d+/);
-      if (!source.includes("brand.css")) expect(styles).toContain('@import url("./brand.css")');
-      expect(styles, path).toMatch(/--amc-font-(?:sans|mono)|var\(--amc-font-(?:sans|mono)\)/);
+      expect(source, path).toContain('look/tokens.css');
+      expect(source, path).toContain('look/base.css');
+      expect(look).toContain('--font:ui-sans-serif,system-ui');
+      expect(look).toContain('--mono:"JetBrains Mono",ui-monospace');
     }
   });
 

@@ -9,6 +9,7 @@ import {
 } from "../enforce/resourceManifest.js";
 import type { DiagnosticReport } from "../types.js";
 import { readUtf8, writeFileAtomic } from "../utils/fs.js";
+import { containedPath } from "../utils/pathSafety.js";
 import { trySignArtifactFile } from "./artifactSignature.js";
 import type { DecisionReceipt } from "./decisionReceipt.js";
 import type { EpisodeRecord } from "./episodeRecord.js";
@@ -128,7 +129,7 @@ function observabilityLaneDir(workspace: string, agentId?: string): string {
 }
 
 function observabilityLanePath(workspace: string, agentId: string | undefined, runId: string): string {
-  return join(observabilityLaneDir(workspace, agentId), `${runId}.json`);
+  return containedPath(observabilityLaneDir(workspace, agentId), "the observability records folder", `${runId}.json`);
 }
 
 function uniqueStrings(values: string[]): string[] {
@@ -407,9 +408,8 @@ export function loadObservabilityLaneRecord(input: {
   selector: string;
   agentId?: string;
 }): ObservabilityLaneRecord {
-  const dir = observabilityLaneDir(input.workspace, input.agentId);
   const directRunId = input.selector.startsWith("observability-") ? input.selector.slice("observability-".length) : input.selector;
-  const directPath = join(dir, `${directRunId}.json`);
+  const directPath = observabilityLanePath(input.workspace, input.agentId, directRunId);
   if (existsSync(directPath)) {
     return JSON.parse(readUtf8(directPath)) as ObservabilityLaneRecord;
   }

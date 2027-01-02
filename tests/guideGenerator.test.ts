@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   generateGuide,
   guideToHumanMarkdown,
@@ -300,6 +300,26 @@ describe("guideGenerator", () => {
     expect(content).not.toContain("Old guardrails");
     expect(content).toContain("Other stuff");
     expect(content).toContain("My Agent Rules");
+  });
+
+  const START = "<!-- AMC-GUARDRAILS-START -->", END = "<!-- AMC-GUARDRAILS-END -->";
+  it.each([
+    ["one start mark", END, `Mine.\n${START}\n# Old\n\nNever on Sunday.\n`],
+    ["one end mark", START, `Mine.\n# Old\n${END}\n\nNever on Sunday.\n`],
+    ["a second start mark before the end mark", END, `${START}\n# Old\n\nNever on Sunday.\n\n${START}\n# Old\n${END}\n`],
+    ["a second end mark", START, `${START}\n# Old\n${END}\nNever on Sunday.\n${END}\n`],
+    ["the marks in the wrong order", START, `${END}\nNever on Sunday.\n${START}\n`],
+  ])("applyGuardrails leaves a file with %s as it is and names the missing mark", (_case, missing, text) => {
+    const write = vi.fn();
+    expect(() => applyGuardrails("team/AGENTS.md", "# New", () => text, write)).toThrow(
+      `AMC cannot tell where its part of team/AGENTS.md begins and ends, because the mark ${missing} is missing. AMC left the file as it is.`);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("applyGuardrails changes only the first of two complete parts and nothing between them", () => {
+    const write = vi.fn(), text = `${START}\n# Old\n${END}\nNever on Sunday.\n${START}\n# Copy\n${END}\n`;
+    applyGuardrails("AGENTS.md", "# New", () => text, write);
+    expect(write).toHaveBeenCalledWith("AGENTS.md", text.replace("# Old", "# New"));
   });
 
   it("KNOWN_AGENT_CONFIGS includes standard files", () => {
@@ -684,5 +704,28 @@ describe("guideGenerator", () => {
     for (const s of guide.sections) {
       expect(Array.isArray(s.complianceGaps)).toBe(true);
     }
+  });
+});
+
+describe("framework notes in exported agent instructions", () => {
+  const guide = generateGuide({ overall: 1, questionScores: questionBank.slice(0, 3).map(q => makeScore(q.id, 1)), targetLevel: 3 });
+  it.each(["langchain", "crewai", "openai", "llamaindex"])("gives %s a scoped example without a phantom integration", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("amc adapters configure --agent default");
+    expect(md).toContain("--model-only");
+    expect(md).toContain("amc adapters run --agent default");
+    expect(md).toContain("examples/frameworks/README.md");
+    expect(md).toContain("Records");
+    expect(md).not.toMatch(/localhost:4200|from langchain.callbacks|AMC monitors all|all completions and tool calls/);
+  });
+  it.each(["autogen", "semantic-kernel"])("keeps %s recognition separate from qualification", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("historical");
+    expect(md).not.toMatch(/localhost:4200|your-key|import autogen/);
+  });
+  it.each(["claude-code", "gemini", "cursor", "kiro"])("does not promise enforcement from %s instructions", name => {
+    const md = guideToAgentMarkdown(guide, name);
+    expect(md).toContain("advisory");
+    expect(md).not.toMatch(/guardrails become|automatically on every session|auto-update when|guide --watch --apply/i);
   });
 });

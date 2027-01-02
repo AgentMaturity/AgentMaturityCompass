@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { clearAgentMarkersForTest } from "./helpers/agentMarkers.js";
 import { ensureSigningKeys } from "../src/crypto/keys.js";
 import { openLedger } from "../src/ledger/ledger.js";
 import { verifyLedgerIntegrity } from "../src/ledger/ledgerVerification.js";
-import { renderNativeSessionList } from "../src/setup/nativeInteractiveNavigation.js";
+import { listChats } from "../src/session/chatRows.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { appendDsarWorkflowStep, readDsarWorkflowSteps } from "../src/vault/dsarWorkflowRecords.js";
 
@@ -44,7 +45,8 @@ test("seals every signed request step and leaves those sessions out of the defau
   const first = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, first, searchBody());
   expect(listSessions().map(row => row.session_id)).toEqual([`dsar-${id}-1`, `dsar-${id}-2`]);
-  expect(renderNativeSessionList(workspace, "default", 20)).toEqual([]);
+  clearAgentMarkersForTest();
+  expect(listChats(workspace, "default").rows).toEqual([]);
   const prior = readDsarWorkflowSteps(workspace, id);
   appendDsarWorkflowStep(workspace, id, prior, closeBody());
   const all = readDsarWorkflowSteps(workspace, id);
@@ -94,4 +96,19 @@ test("a pending DSAR remains verifiable after the ordinary legacy liveness windo
   appendDsarWorkflowStep(workspace, id, [], openBody());
   const verified = verifyLedgerIntegrity(workspace, { now: Date.now() + 60 * 60_000 });
   expect(verified.chain.errors.filter(error => error.includes(id))).toEqual([]);
+});
+
+test("request cards put open requests first and show only the next step and identifier count", async () => {
+  const { listSubjectRequests } = await import("../src/vault/dsarRequestList.js");
+  const id = randomUUID(), other = randomUUID();
+  appendDsarWorkflowStep(workspace, id, [], { ...openBody(), type: "access", identifiers: ["a".repeat(64), "b".repeat(64)] });
+  expect(listSubjectRequests(workspace)).toMatchObject([{ id, next: "amc vault dsar search " + id + " --identifiers 2" }]);
+  appendDsarWorkflowStep(workspace, id, readDsarWorkflowSteps(workspace, id), searchBody());
+  expect(listSubjectRequests(workspace)[0]?.next).toBe("amc vault dsar review " + id);
+  appendDsarWorkflowStep(workspace, id, readDsarWorkflowSteps(workspace, id), { action: "review", reviewSha256: "c".repeat(64), exclusions: [] });
+  appendDsarWorkflowStep(workspace, other, [], openBody());
+  appendDsarWorkflowStep(workspace, other, readDsarWorkflowSteps(workspace, other), closeBody());
+  const cards = listSubjectRequests(workspace);
+  expect(cards).toMatchObject([{ id, done: false, next: "amc vault dsar export " + id + " --identifiers 2" }, { id: other, done: true, next: null }]);
+  expect(JSON.stringify(cards)).not.toContain("a".repeat(64));
 });

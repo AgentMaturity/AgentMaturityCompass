@@ -1,4 +1,6 @@
 import { verify } from "node:crypto";
+import { activeUserRecord } from "../auth/authApi.js";
+import { permitsTextRequest, type TextRequest } from "../gateway/textRequest.js";
 import { getPublicKeyHistory } from "../crypto/keys.js";
 import type { ActionClass } from "../types.js";
 import { agentLeaseRevocationId, leasePayloadSchema, type LeasePayload, type LeaseScope } from "./leaseSchema.js";
@@ -7,6 +9,7 @@ import { verifyCurrentPurposeCredentialSignature } from "../keys/purposeCredenti
 import { chainLeaf, loadDelegationChain, verifyChain } from "../agent/delegationChain.js";
 import { loadWorkloadTrustConfig } from "../identity/workload/workloadTrust.js";
 import { revokedLeaseIdSet } from "./leaseStore.js";
+import { inferenceEndpoint, inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { regulatedLeaseProfile } from "./regulatedProfile.js";
 
 function fromBase64Url(encoded: string): Buffer {
@@ -36,6 +39,8 @@ export interface VerifyLeaseOptions {
   expectedAgentId?: string;
   requiredScope?: LeaseScope;
   routePath?: string;
+  requestMethod?: string;
+  textRequest?: TextRequest;
   model?: string | null;
   revokedLeaseIds?: Set<string>;
   /** The class about to execute; a lease that names `executeActionClasses` must include it (AMC-1546). */
@@ -58,7 +63,8 @@ export interface VerifyLeaseResult {
  * validity and revocation), must end at this lease's agent and SPIFFE ID and outlive the lease. Any read that fails
  * refuses: a missing chain store, an unverifiable workload trust config or revocation list is never "no chain".
  */
-function delegationChainRefusal(workspace: string, payload: LeasePayload, revoked: Set<string> | undefined): string | null {
+export function delegationChainRefusal(workspace: string, payload: Pick<LeasePayload, "agentId" | "expiresTs" | "delegationChainDigest" |
+  "spiffeId" | "ancestorLeaseIds">, revoked: Set<string> | undefined): string | null {
   const chain = loadDelegationChain(workspace, payload.delegationChainDigest ?? "");
   if (chain === null || chain.digest !== payload.delegationChainDigest) return "delegation chain unavailable for this lease";
   const trust = loadWorkloadTrustConfig(workspace), revokedIds = revoked ?? revokedLeaseIdSet(workspace);
@@ -73,15 +79,93 @@ function delegationChainRefusal(workspace: string, payload: LeasePayload, revoke
   return null;
 }
 
-export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
+/**
+ * A lease issued for a user acts for that user, so it ends with them: they must be an active user of the signed
+ * users.yaml, read and verified on every check. A lease that names no one is not tied to a person and reads nothing.
+ * The words name no user, because a caller without an account can see them.
+ */
+export function leaseUserRefusal(workspace: string, principal: LeasePayload["principal"]): string | null {
+  if (principal === undefined) return null;
   try {
-    const [payloadB64, signatureB64, ...extra] = input.token.split(".");
-    if (!payloadB64 || !signatureB64 || extra.length > 0) {
-      return { ok: false, payload: null, error: "invalid lease format" };
-    }
+    return activeUserRecord(workspace, principal.userId) === null ? "lease refused: the user it was issued for is not an active user" : null;
+  } catch {
+    return "lease refused: the user list cannot be verified, so the user this lease was issued for cannot be checked";
+  }
+}
+
+export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
+  const decision = inspectLeaseToken(input);
+  if (decision.ok && decision.payload?.scopes.includes("workflow:trigger") &&
+    (input.requiredScope !== "workflow:trigger" || decision.payload.scopes.length !== 1))
+    return { ok: false, payload: null, error: "Workflow triggers do not grant agent access." };
+  if (decision.ok && decision.payload && limitedProfile(decision.payload) && !input.requiredScope) {
+    return { ok: false, payload: null, error: "A model or reporting lease cannot grant generic access." };
+  }
+  const refused = decision.ok ? leaseUserRefusal(input.workspace, decision.payload?.principal) : null;
+  return refused === null ? decision : { ok: false, payload: decision.payload, error: refused };
+}
+
+function limitedProfile(payload: LeasePayload): boolean {
+  return hasScope(payload, "gateway:text") || hasScope(payload, "gateway:inference") || hasScope(payload, "bridge:report");
+}
+
+// These scopes cannot widen a legacy credential. A mixed grant is unusable.
+// Verify the verb and path before reading a body, then compare the exact model.
+function verifyLimitedProfile(payload: LeasePayload, input: VerifyLeaseOptions): VerifyLeaseResult {
+  const denied = (error: string): VerifyLeaseResult => ({ ok: false, payload, error });
+  const textOnly = hasScope(payload, "gateway:text");
+  if (textOnly ? payload.scopes.length !== 1 : payload.scopes.some(scope => scope !== "gateway:inference" && scope !== "bridge:report")) {
+    return denied("lease scope denied: incompatible grants");
+  }
+  if (input.requiredScope === "bridge:report" && hasScope(payload, "bridge:report")) return { ok: true, payload };
+  if (input.requiredScope !== "gateway:llm" || (!textOnly && !hasScope(payload, "gateway:inference"))) {
+    return denied(`lease scope denied: ${input.requiredScope}`);
+  }
+  const [route] = payload.routeAllowlist, [model] = payload.modelAllowlist;
+  if (!route || !model || payload.routeAllowlist.length !== 1 || payload.modelAllowlist.length !== 1 ||
+      input.requestMethod !== "POST" || input.routePath !== route) return denied("lease route denied");
+  const operation = inferenceOperation(route);
+  if (payload.inferenceOperation !== operation) return denied("lease route denied: obtain a new grant for this operation");
+  if (operation) {
+    if (payload.v !== 1 || payload.scopes.length !== 1 || !hasScope(payload, "gateway:inference")
+      || !inferenceModelPattern.test(model)) return denied("lease scope denied: one direct inference grant required");
+    if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+    if (!permitsTextRequest(route, model, input.textRequest, input.model === undefined, operation))
+      return denied("lease scope denied: review the JSON fields permitted for this operation");
+    return { ok: true, payload };
+  }
+  try {
+    if (inferenceEndpoint(route.slice(0, route.indexOf("/", 1)), model) !== route) return denied("lease route denied");
+  } catch { return denied("lease route denied"); }
+  if (input.model !== undefined && input.model !== model) return denied("lease model denied");
+  if (textOnly && (!payload.destinationSha256 || input.textRequest?.destinationSha256 !== payload.destinationSha256)) {
+    return denied("lease route denied: review the current gateway destination");
+  }
+  if (textOnly && !permitsTextRequest(route, model, input.textRequest, input.model === undefined)) {
+    return denied("lease scope denied: use a JSON text message without tools or extra options");
+  }
+  return { ok: true, payload };
+}
+
+/** The parts of a token, before anybody checks who signed it. A token that does not read as a lease gives the words that say why. */
+export function readLeaseToken(token: string): { payload: LeasePayload; payloadBytes: Buffer; signature: Buffer } | string {
+  const [payloadB64, signatureB64, ...extra] = token.split(".");
+  if (!payloadB64 || !signatureB64 || extra.length > 0) return "invalid lease format";
+  try {
     const payloadBytes = fromBase64Url(payloadB64);
-    const signature = fromBase64Url(signatureB64);
     const payload = leasePayloadSchema.parse(JSON.parse(payloadBytes.toString("utf8")) as unknown);
+    return { payload, payloadBytes, signature: fromBase64Url(signatureB64) };
+  } catch (error) {
+    return String(error);
+  }
+}
+
+/** Inspection and revocation only. Access decisions must go through verifyLeaseToken. */
+export function inspectLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
+  try {
+    const read = readLeaseToken(input.token);
+    if (typeof read === "string") return { ok: false, payload: null, error: read };
+    const { payload, payloadBytes, signature } = read;
 
     const publicKeys = getPublicKeyHistory(input.workspace, "lease");
     // Preserve the legacy observation and its native throw boundary; neither mathematical verdict bypasses purpose admission.
@@ -112,7 +196,10 @@ export function verifyLeaseToken(input: VerifyLeaseOptions): VerifyLeaseResult {
     if (input.expectedWorkspaceId && payload.workspaceId !== input.expectedWorkspaceId) {
       return { ok: false, payload, error: "lease workspace mismatch" };
     }
-    if (input.requiredScope && !hasScope(payload, input.requiredScope)) {
+    if (input.requiredScope && limitedProfile(payload)) return verifyLimitedProfile(payload, input);
+    // The historical report routes checked gateway:llm and an unrestricted model. Keep those checks for old leases.
+    const legacyScope = input.requiredScope === "bridge:report" ? "gateway:llm" : input.requiredScope;
+    if (legacyScope && !hasScope(payload, legacyScope)) {
       return { ok: false, payload, error: `lease scope denied: ${input.requiredScope}` };
     }
     if (input.actionClass !== undefined && payload.executeActionClasses !== undefined && !payload.executeActionClasses.includes(input.actionClass)) {

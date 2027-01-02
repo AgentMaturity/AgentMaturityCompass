@@ -40,8 +40,8 @@ function harness(ledger = new ReadBeforeEditLedger()) {
     text: (name: string) => readFileSync(path(name), "utf8"),
     read: async (...names: string[]) => { for (const name of names) expect((await run("fs.read", { path: name })).ok).toBe(true); },
     apply: (text: string, mode: ToolMode = "EXECUTE") => run("apply_patch", { patch: text }, mode),
-    lastAudit: () => JSON.parse(records.filter((row) => row.eventType === "audit").at(-1)!.payload) as { fileChanges?: unknown[]; fileChange?: unknown; auditType: string },
-    lastMeta: () => records.filter((row) => row.eventType === "audit").at(-1)!.meta,
+    lastAudit: () => JSON.parse(records.filter((row) => row.eventType === "audit" && String(row.meta.auditType).startsWith("TOOL_CALL_")).at(-1)!.payload) as { fileChanges?: unknown[]; fileChange?: unknown; auditType: string },
+    lastMeta: () => records.filter((row) => row.eventType === "audit" && String(row.meta.auditType).startsWith("TOOL_CALL_")).at(-1)!.meta,
     /** The body called directly, as the journal sees it: a refusal that wrote nothing must be a DefiniteFailureError. */
     bodyOf: (name: string) => registry.visible().get(name)!.body
   };
@@ -72,6 +72,7 @@ describe("apply_patch", () => {
     expect(existsSync(h.path("b.txt"))).toBe(false);
     expect(existsSync(h.path("gone.txt"))).toBe(false);
     const audit = h.lastAudit();
+    expect(h.lastMeta().actionClass).toBe("WRITE_HIGH");
     expect(audit.auditType).toBe("TOOL_CALL_ALLOWED");
     expect(audit.fileChanges).toHaveLength(5);
     expect(audit.fileChanges).toMatchObject([
@@ -363,7 +364,7 @@ describe("apply_patch commit checks", () => {
     expect(outcome.output).toContain("not written: b.txt");
     expect(readFileSync(join(h.dir, "moved/b.txt"), "utf8")).toBe("B\n");
     expect(readFileSync(h.target, "utf8")).toBe("late change\n");
-    const audit = JSON.parse(h.records.filter((row) => row.eventType === "audit").at(-1)!.payload) as { fileChanges: Array<{ path: string }> };
+    const audit = JSON.parse(h.records.filter((row) => row.eventType === "audit" && String(row.meta.auditType).startsWith("TOOL_CALL_")).at(-1)!.payload) as { fileChanges: Array<{ path: string }> };
     expect(audit.fileChanges.map((entry) => entry.path)).toEqual(["a.txt", "moved/b.txt"]);
   });
 });

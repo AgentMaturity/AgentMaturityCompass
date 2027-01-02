@@ -48,10 +48,10 @@ async function latestJson(): Promise<Record<string, unknown>> {
 }
 
 describe("amc agent-loop run --continue", () => {
-  it("refuses with NO_SESSION_TO_CONTINUE when nothing is eligible, and never starts a new session", async () => {
+  it("explains how to begin a chat when nothing is eligible, and never starts a new session", async () => {
     const result = await run(["hello", "--continue"]);
     expect(result.failed).toBe(true);
-    expect(result.errors.join("\n")).toContain("NO_SESSION_TO_CONTINUE");
+    expect(result.errors.join("\n")).toContain("There is no chat in this folder yet. To begin one, type: amc chat");
     const ledger = openLedger(workspace, { readonly: true });
     try { expect(ledger.getAllEvents().filter(row => row.event_type === "session/open")).toHaveLength(0); } finally { ledger.close(); }
   });
@@ -92,7 +92,7 @@ describe("amc agent-loop run --stop", () => {
     const outcome = await runComposedTurn({
       workspace, agentId: "default", systemPrompt: "You are an AMC-governed agent.", prompt: "first", runLimits: { maxTurns: 1 },
       route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
-      routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null },
+      routes: [stubProviderRoute()], transport: stubProviderTransport(), credentials: { homeDir: home, env: {}, watch: false, projectDir: null, workspace: null },
       onReady: handle => { handle.queue("second"); }
     });
     expect(outcome.status).toBe("idle");
@@ -140,4 +140,23 @@ describe("amc agent-loop run --stop", () => {
       .toEqual([expect.objectContaining({ requestedBy: "run-limit", cause: { kind: "limit", condition: "max-turns", bound: 1 } })]);
     expect((await verifyAgentRun(workspace, first.summary!.sessionId)).integrityOk).toBe(true);
   });
+});
+
+it("chat --continue sends no question and explains how to check a changed record", async () => {
+  const first = await run(["first", "--keep-open"]);
+  const requests = () => events(first.summary!.sessionId).filter(row => row.event_type === "request/header").map(row => row.id);
+  const sent = requests();
+  expect(sent.length).toBeGreaterThan(0);
+  const ledger = openLedger(workspace);
+  try {
+    for (const name of ["protect_evidence_immutable", "no_update_evidence"]) ledger.db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+    expect(ledger.db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE id = (SELECT id FROM evidence_events WHERE session_id = ? AND event_type = 'user/message' ORDER BY rowid DESC LIMIT 1)").run(first.summary!.sessionId).changes).toBe(1);
+  } finally { ledger.close(); }
+  const program = new Command().exitOverride(), errors: string[] = [];
+  let failed = false;
+  registerAgentCommands(program, { log: () => {}, error: line => errors.push(line), fail: () => { failed = true; } });
+  await program.parseAsync(["agent-loop", "chat", "--continue", "second"], { from: "user" });
+  expect(failed).toBe(true);
+  expect(errors.join(" ").replace(/\s+/g, " ")).toBe("The record of this folder does not check out. AMC sends nothing to an AI until that is solved. To see what is wrong and what you can do, type: amc session check");
+  expect(requests()).toEqual(sent);
 });

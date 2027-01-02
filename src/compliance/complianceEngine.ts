@@ -3,14 +3,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import YAML from "yaml";
 import { getPublicKeyHistory } from "../crypto/keys.js";
+import { claimFields } from "../claims/eligibility/render.js";
 import { parseWindowToMs } from "../utils/time.js";
 import { pathExists, readUtf8 } from "../utils/fs.js";
 import { openLedger } from "../ledger/ledger.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { descopedReason, familyReview, type ComplianceFramework } from "./frameworks.js";
 import { defaultComplianceMapsFile } from "./builtInMappings.js";
-import { verifyAuditorSignatureBytes } from "../org/orgSignatureBytes.js";
-import { complianceMapsPath, publishComplianceMaps, publishComplianceMapsAsync, readComplianceMapsPair, type ComplianceMapsPublicationOptions } from "./complianceMapPublication.js";
+import {
+  complianceMapsNextStep, complianceMapsPath, publishComplianceMaps, publishComplianceMapsAsync, readComplianceMapsPair, verifyComplianceMapsBytes,
+  verifyComplianceMapsSignature, type ComplianceMapsPublicationOptions
+} from "./complianceMapPublication.js";
 import {
   complianceMapsSchema,
   type ComplianceCategoryResult,
@@ -21,7 +24,9 @@ import {
   type ComplianceReportJson
 } from "./mappingSchema.js";
 import { coverageScore } from "./coverageScorer.js";
+import { excludeFromLiveTraffic } from "../budgets/measuredUsage.js";
 import { countAttestedOnce, effectiveTrustTier, eventMeta, evidenceProducer, readerTrustFor } from "../claims/evidenceProvenance.js";
+import { evidenceForSessionVerification } from "../ledger/encryption/ledgerCipher.js";
 import { isDiagnosticGeneratedAudit } from "../diagnostic/runVerdictReceipt.js";
 import type { ClaimEnvelope, ResultState } from "../claims/eligibility/types.js";
 import { envelopeForAggregate, envelopeForUnverifiedResult } from "../claims/eligibility/adapters/results.js";
@@ -33,6 +38,8 @@ import {
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
 import { subjectRole, verifiedAssuranceByPack } from "./evidenceBinding.js";
 import { stationsForMapping } from "./stationTags.js";
+import { attributedValidationFinding } from "./validationDiagnosticFinding.js";
+import type { EvidenceEvent } from "../types.js";
 import type { Station } from "../domains/stations.js";
 
 /** Retained sync SDK API. Its checked signature is prepared before the first body replacement. */
@@ -55,18 +62,10 @@ export function loadComplianceMaps(workspace: string, explicitPath?: string): Co
   return complianceMapsSchema.parse(YAML.parse(readUtf8(path)) as unknown);
 }
 
-function verifyComplianceMapsBytes(workspace: string, path: string, body: Buffer | null, sidecar: Buffer | null): {
-  valid: boolean; signatureExists: boolean; reason: string | null; path: string; sigPath: string;
-} {
-  const sigPath = `${path}.sig`;
-  if (body === null) return { valid: false, signatureExists: false, reason: "compliance maps missing", path, sigPath };
-  if (sidecar === null) return { valid: false, signatureExists: false, reason: "compliance maps signature missing", path, sigPath };
-  return { ...verifyAuditorSignatureBytes(workspace, "COMPLIANCE_MAPS", body, sidecar), signatureExists: true, path, sigPath };
-}
 export class ComplianceMapsUntrustedError extends Error {
   readonly code = "COMPLIANCE_MAPS_UNTRUSTED";
   constructor(readonly path: string, reason: string | null) {
-    super(`COMPLIANCE_MAPS_UNTRUSTED: ${path} ${reason ?? "does not verify"}; fix or remove the file (plain \`amc compliance init\` rewrites the built-in set), nothing was merged or re-signed`);
+    super(`COMPLIANCE_MAPS_UNTRUSTED: ${path} ${reason ?? "does not verify"}; nothing was merged or signed. Next: ${complianceMapsNextStep(reason)}.`);
     this.name = "ComplianceMapsUntrustedError";
   }
 }
@@ -83,19 +82,14 @@ export function loadVerifiedComplianceMaps(workspace: string): ComplianceMapsFil
   if (!verdict.valid) throw new ComplianceMapsUntrustedError(path, verdict.reason);
   return complianceMapsSchema.parse(YAML.parse(pair.body.bytes.toString("utf8")) as unknown);
 }
-export function verifyComplianceMapsSignature(workspace: string, explicitPath?: string): ReturnType<typeof verifyComplianceMapsBytes> {
-  const path = explicitPath ? resolve(workspace, explicitPath) : complianceMapsPath(workspace);
-  try { const pair = readComplianceMapsPair(path); return verifyComplianceMapsBytes(workspace, path, pair.body?.bytes ?? null, pair.sidecar?.bytes ?? null); }
-  catch { return { valid: false, signatureExists: pathExists(`${path}.sig`), reason: "invalid compliance maps signature", path, sigPath: `${path}.sig` }; }
-}
-
-export { ComplianceMapsPublicationError } from "./complianceMapPublication.js";
+export { ComplianceMapsPublicationError, verifyComplianceMapsSignature } from "./complianceMapPublication.js";
 
 const STATUS_BY_RESULT: Readonly<Record<ResultState, ComplianceCategoryStatus>> = {
   pass: "SATISFIED", fail: "MISSING", not_evaluated: "NOT_EVALUATED"
 };
 const LIST_CAP = 24;
-const APPLICABILITY_NEEDED = "A compiled plan must record that this control applies before it can pass";
+/** Said wherever a person looks for a pass: complianceContext hands every evaluation `plan: null`, so none can come (S-19). */
+export const NO_PASS_YET = "No category can pass in this version of AMC: this report does not read which controls apply to you";
 
 function envelopeOf(producer: string, result: ControlResult): ClaimEnvelope {
   return { claimKind: result.claimKind, statusDimensions: result.dimensions,
@@ -117,7 +111,7 @@ function evaluateMapping(mapping: ComplianceMapping, evaluations: RequirementEva
     .filter((row) => row.result.dimensions.result === "fail" || row.result.dimensions.evidence !== "sufficient"
       || (row.result.claimKind !== "observed" && row.result.claimKind !== "independently_reviewed"))
     .map((row) => row.needed);
-  if (dimensions.applicability.state !== "applicable") needed.push(APPLICABILITY_NEEDED);
+  if (dimensions.applicability.state !== "applicable") needed.push(NO_PASS_YET);
   return {
     id: mapping.id,
     framework: mapping.framework,
@@ -128,6 +122,7 @@ function evaluateMapping(mapping: ComplianceMapping, evaluations: RequirementEva
     evidence: dimensions.evidence,
     dimensions,
     claimKind: claim.claimKind,
+    claimLabel: claimFields(claim).claimLabel,
     claimReasons: claim.reasons,
     notEvaluatedReasons: dimensions.result === "not_evaluated" ? reasons : [],
     reasons,
@@ -150,6 +145,7 @@ function unevaluatedMapping(mapping: ComplianceMapping, claim: ClaimEnvelope, me
     evidence: claim.statusDimensions.evidence,
     dimensions: claim.statusDimensions,
     claimKind: claim.claimKind,
+    claimLabel: claimFields(claim).claimLabel,
     claimReasons: claim.reasons,
     notEvaluatedReasons: [message],
     reasons: [message],
@@ -165,7 +161,7 @@ function untrustedMapping(mapping: ComplianceMapping, reason: string | null, now
   const message = `Compliance maps signature invalid (${reason ?? "unknown"}); categories are not evaluated against untrusted maps.`;
   const claim = envelopeForUnverifiedResult({ producer: `compliance:${mapping.framework}:${mapping.id}`, recordCount: 0,
     regulated: true, signatureValid: false, now });
-  return unevaluatedMapping(mapping, claim, message, "Run `amc compliance init` (or re-sign the maps), then `amc compliance verify`");
+  return unevaluatedMapping(mapping, claim, message, `Maps that AMC can check: ${complianceMapsNextStep(reason)}`);
 }
 
 /** A descoped category (ISO/IEC 42005): no evidence is read for it and coverage leaves it out (P1-45). */
@@ -188,6 +184,7 @@ export function generateComplianceReport(params: {
   trust?: import("../trust/trustContext.js").TrustContext;
   agentId?: string;
   window: string;
+  windowEndTs?: number;
   framework: ComplianceFramework;
   /** Keep only mappings whose stations include this one; the kept categories are evaluated exactly as without it. */
   station?: Station;
@@ -197,8 +194,9 @@ export function generateComplianceReport(params: {
   const agentId = resolveAgentId(workspace, params.agentId);
   const now = Date.now();
   const windowMs = parseWindowToMs(params.window);
-  const windowStartTs = now - windowMs;
-  const windowEndTs = now;
+  const windowEndTs = params.windowEndTs ?? now;
+  if (!Number.isSafeInteger(windowEndTs) || windowEndTs < 1 || windowEndTs > now) throw new Error("Invalid evidence window end.");
+  const windowStartTs = windowEndTs - windowMs;
   const path = params.mapsPath ? resolve(workspace, params.mapsPath) : complianceMapsPath(workspace);
   const body = pathExists(path) ? readFileSync(path) : null;
   if (body === null && params.mapsPath) throw new Error(`Compliance maps not found: ${path}`);
@@ -215,12 +213,16 @@ export function generateComplianceReport(params: {
     const chain = ledger.getAllEvents();
     const monitorKeys = monitorKeysOf(workspace);
     const reader = readerTrustFor(workspace);
+    const workspaceId = workspaceIdFromDirectory(workspace);
+    // A diagnostic run's policy finding names no agent itself; the signed rows it was read from do. The validation package
+    // and the GRC export attribute it by this same rule, so a violation they count is one this report shows (S-19).
+    const ofSubject = (event: EvidenceEvent) => subjectRole(event, agentId, "workspace") !== "none" ? event
+      : attributedValidationFinding(event, agentId, workspaceId, monitorKeys ?? [], ledger);
     const source: ComplianceEvidenceSource = {
-      workspaceId: workspaceIdFromDirectory(workspace),
+      workspaceId,
       agentId,
       // Events that could matter to this subject at any scope; the evidence contracts decide how each counts.
-      rows: chain.filter((event) => event.ts >= windowStartTs && event.ts <= windowEndTs
-        && subjectRole(event, agentId, "workspace") !== "none"),
+      rows: chain.filter((event) => event.ts >= windowStartTs && event.ts <= windowEndTs).flatMap((event) => ofSubject(event) ?? []),
       chainError: monitorKeys === null ? "this workspace has no monitor key to verify its ledger" : ledgerChainError(chain, monitorKeys, { workspace, ledger, trust: params.trust }),
       monitorKeys: monitorKeys ?? [],
       reader,
@@ -246,8 +248,9 @@ export function generateComplianceReport(params: {
     // Synthetic rows count for nothing, not even as SELF_REPORTED (P0-18); the workspace's own keys never attest, and an
     // attested event counts once, inside the window of its own time. A chain that does not verify vouches for no tier.
     // A diagnostic run's own audit rows are AMC bookkeeping, left out exactly as the diagnostic leaves them out.
-    const subjectRows = source.rows.filter((row) => subjectRole(row, agentId, "agent") === "positive" && evidenceProducer(row) !== "synthetic"
-      && !isDiagnosticGeneratedAudit(row.event_type, eventMeta(row)));
+    const subjectRows = source.rows.map(row => evidenceForSessionVerification(workspace, row))
+      .filter((row) => subjectRole(row, agentId, "agent") === "positive" && evidenceProducer(row) !== "synthetic"
+      && !excludeFromLiveTraffic(row, eventMeta(row)) && !isDiagnosticGeneratedAudit(row.event_type, eventMeta(row)));
     const tiers = new Map(subjectRows.map((row) => [row, source.chainError ? "SELF_REPORTED" : effectiveTrustTier(row, reader)]));
     for (const event of countAttestedOnce(subjectRows, (row) => tiers.get(row), { startTs: windowStartTs, endTs: windowEndTs })) {
       const tier = tiers.get(event);
@@ -280,7 +283,7 @@ export function generateComplianceReport(params: {
       nonClaims: [
         "This report provides evidence-backed signals only; it is not legal advice.",
         "Controls without control-bound AMC runtime evidence in the window are NOT_EVALUATED; absence of evidence is never a pass.",
-        "A category passes only when a compiled plan records that it applies; until then sufficient evidence is still not evaluated.",
+        `${NO_PASS_YET}. Complete evidence is still shown as not evaluated, and a failure is still shown as a failure.`,
         "Ledger evidence is verified against this workspace's own monitor key: a local audit trail, not a portable verdict.",
         "Owner attestations must be explicitly signed and are not inferred automatically."
       ]

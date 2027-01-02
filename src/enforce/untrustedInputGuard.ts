@@ -97,7 +97,7 @@ function argumentsRecognised(spec: { short: string; long?: readonly string[] }, 
   });
 }
 /** A program on the local list, named bare or by its system path, with only arguments the list recognises. */
-function localProgram(binary: unknown, argv: readonly unknown[]): boolean {
+export function localProgram(binary: unknown, argv: readonly unknown[]): boolean {
   if (typeof binary !== "string" || (binary.includes("/") && !SYSTEM_DIRS.has(dirname(binary)))) return false;
   const spec = Object.hasOwn(LOCAL_PROGRAMS, basename(binary)) ? LOCAL_PROGRAMS[basename(binary)] : undefined;
   return spec !== undefined && argumentsRecognised(spec, argv);
@@ -108,7 +108,7 @@ function localProgram(binary: unknown, argv: readonly unknown[]): boolean {
  * exist yet), or null when it cannot be told (a dangling link, an unreadable folder): such a path counts as outside.
  */
 function realPath(path: string): string | null {
-  const absolute = resolve(path);
+  const absolute = isAbsolute(path) ? path : resolve(path);
   try { return realpathSync.native(absolute); } catch { /* resolved below */ }
   try { lstatSync(absolute); return null; } catch { /* does not exist: walk up */ }
   const parent = dirname(absolute);
@@ -122,7 +122,7 @@ function roots(workspace: string): string[] {
 }
 const inside = (root: string, path: string) => { const rel = relative(root, path); return rel === "" || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)); };
 /** Whether `path`, followed through any symlink, lies in the project. */
-const inProject = (workspace: string, path: string) => { const real = realPath(path); return real !== null && roots(workspace).some((root) => inside(root, real)); };
+export const inProject = (workspace: string, path: string): boolean => { const real = realPath(path); return real !== null && roots(workspace).some((root) => inside(root, real)); };
 
 /**
  * Whether `path` is private data: a secret file by name, a credential store in the home folder, AMC's own authority
@@ -137,7 +137,7 @@ function secretPath(workspace: string, path: string): boolean {
 }
 
 /** What the arguments of a shell program reach: a URL, a path outside the workspace, a secret, or something AMC cannot read. */
-function argumentReach(workspace: string, argv: readonly unknown[]): { outside: boolean; secret: boolean; folder: boolean } {
+export function argumentReach(workspace: string, argv: readonly unknown[]): { outside: boolean; secret: boolean; folder: boolean } {
   let outside = false, secret = false, folder = false, words = false;
   for (const raw of argv) {
     const token = String(raw), option = !words && token.startsWith("-") && token !== "-";
@@ -147,7 +147,8 @@ function argumentReach(workspace: string, argv: readonly unknown[]): { outside: 
     const value = option ? token.slice(token.indexOf("=") + 1) : token;
     if (/:\/\/|[$`]/.test(value)) { outside = true; continue; }
     if (value === "") continue;
-    const path = value.startsWith("~") ? resolve(homedir(), value.slice(value.startsWith("~/") ? 2 : 1)) : resolve(workspace, value);
+    // As the program opens it: `link/..` is the folder above the place that the link leads to.
+    const path = value.startsWith("~") ? resolve(homedir(), value.slice(value.startsWith("~/") ? 2 : 1)) : isAbsolute(value) ? value : `${resolve(workspace)}/${value}`;
     if (!inProject(workspace, path)) outside = true;
     if (secretPath(workspace, path)) secret = true;
     // A path that is not there yet may be a folder by the time the program runs (an earlier part of the same command can
@@ -211,7 +212,7 @@ function actionWords(call: CallLabels): string {
 }
 
 /** The guard's setting. A setting AMC cannot read counts as on (enforce), so a broken file never loosens anything. */
-function inputGuardMode(workspace: string): { mode: InputGuardMode; unreadable: boolean } {
+export function inputGuardMode(workspace: string): { mode: InputGuardMode; unreadable: boolean } {
   const snapshot = inspectGuardrailControlStateReadOnly(workspace);
   if (snapshot.integrity === "invalid") return { mode: "enforce", unreadable: true };
   return { mode: snapshot.state?.untrustedInputGuard ?? "off", unreadable: false };

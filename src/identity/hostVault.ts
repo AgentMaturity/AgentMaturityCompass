@@ -1,14 +1,17 @@
-import { generateKeyPairSync, sign, verify } from "node:crypto";
-import { chmodSync } from "node:fs";
+import { createSecretKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { decryptVaultPayload, encryptVaultPayload, storedVaultIterations, VAULT_ITERATIONS, type VaultEnvelope } from "../vault/vaultCrypto.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { withControlFileLock } from "../lifecycle/controlFileLock.js";
+import { ensureContainedDir } from "../utils/containedFs.js";
 import { canonicalize } from "../utils/json.js";
 
 const payloadSchema = z.object({
   v: z.literal(1),
+  operatorRoot: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   createdTs: z.number().int(),
   auditorPrivateKeyPem: z.string().min(1),
   sessionPrivateKeyPem: z.string().min(1),
@@ -91,22 +94,19 @@ function hostVaultPaths(hostDir: string): {
   };
 }
 
-function readEnvelope(hostDir: string): VaultEnvelope {
-  const paths = hostVaultPaths(hostDir);
-  if (!pathExists(paths.vaultFile)) {
-    throw new Error(`Host vault file not found: ${paths.vaultFile}`);
-  }
-  return JSON.parse(readUtf8(paths.vaultFile)) as VaultEnvelope;
+const envelopes = new WeakMap<HostVaultPayload, string>();
+
+function vaultWrite<T>(hostDir: string, operation: () => T) {
+  return withControlFileLock({ root: ensureContainedDir(hostDir, "host-vault"), name: "vault", operation });
 }
 
-function readPayload(hostDir: string, passphrase: string): HostVaultPayload {
-  const envelope = readEnvelope(hostDir);
+function readPayload(hostDir: string, passphrase: string, raw = readUtf8(hostVaultPaths(hostDir).vaultFile)): HostVaultPayload {
+  const envelope = JSON.parse(raw) as VaultEnvelope;
   const decrypted = decryptVaultPayload(envelope, passphrase).toString("utf8");
   const parsed = payloadSchema.parse(JSON.parse(decrypted) as unknown);
-  return {
-    ...parsed,
-    secrets: toSafeSecretMap(parsed.secrets)
-  };
+  const payload = { ...parsed, secrets: toSafeSecretMap(parsed.secrets) };
+  envelopes.set(payload, sha256Hex(raw));
+  return payload;
 }
 
 function writePayload(hostDir: string, payload: HostVaultPayload, passphrase: string, auditorPub: string, sessionPub: string): void {
@@ -115,7 +115,9 @@ function writePayload(hostDir: string, payload: HostVaultPayload, passphrase: st
   // A rewrite keeps the host vault's own iteration count; a new host vault gets the current default.
   const iterations = pathExists(paths.vaultFile) ? storedVaultIterations(readUtf8(paths.vaultFile)) : VAULT_ITERATIONS;
   const encrypted = encryptVaultPayload(Buffer.from(JSON.stringify(payload), "utf8"), passphrase, iterations);
-  writeFileAtomic(paths.vaultFile, JSON.stringify(encrypted, null, 2), 0o600);
+  const raw = JSON.stringify(encrypted, null, 2);
+  writeFileAtomic(paths.vaultFile, raw, 0o600);
+  envelopes.set(payload, sha256Hex(raw));
   try {
     chmodSync(paths.vaultFile, 0o600);
   } catch {
@@ -168,7 +170,13 @@ export function initHostVault(hostDir: string, passphrase?: string): {
     sessionPrivateKeyPem,
     secrets: Object.create(null) as Record<string, string>
   };
-  writePayload(hostDir, payload, phrase, auditorPublicKeyPem, sessionPublicKeyPem);
+  // First setup can start with a missing host root. The contained lock directory needs a real parent.
+  mkdirSync(hostDir, { recursive: true, mode: 0o700 });
+  if (!lstatSync(hostDir).isDirectory()) throw new Error("Host vault setup requires a real host directory.");
+  vaultWrite(hostDir, () => {
+    if (hostVaultExists(hostDir)) throw new Error("Host vault already exists. Unlock it with the existing passphrase.");
+    writePayload(hostDir, payload, phrase, auditorPublicKeyPem, sessionPublicKeyPem);
+  });
   unlockHostVault(hostDir, phrase);
   return {
     vaultFile: hostVaultPaths(hostDir).vaultFile,
@@ -183,6 +191,7 @@ export function unlockHostVault(hostDir: string, passphrase?: string): void {
   if (!phrase || phrase.length === 0) {
     throw new Error("Host vault passphrase is required.");
   }
+  lockHostVault(hostDir);
   const payload = readPayload(hostDir, phrase);
   const session = sessionFor(hostDir);
   session.unlocked = true;
@@ -232,25 +241,45 @@ function unlockedPayload(hostDir: string): HostVaultPayload {
   if (!refreshed.unlocked || !refreshed.payload) {
     throw new Error("Host vault is locked.");
   }
-  return refreshed.payload;
+  try {
+    if (!refreshed.passphrase) throw new Error("Host vault is locked.");
+    const raw = readUtf8(hostVaultPaths(hostDir).vaultFile);
+    if (envelopes.get(refreshed.payload) !== sha256Hex(raw))
+      refreshed.payload = readPayload(hostDir, refreshed.passphrase, raw);
+    return refreshed.payload;
+  } catch (error) {
+    lockHostVault(hostDir);
+    throw error;
+  }
 }
 
-function persistCurrentPayload(hostDir: string): void {
-  const session = sessionFor(hostDir);
-  if (!session.unlocked || !session.payload || !session.passphrase) {
-    throw new Error("Host vault is locked.");
-  }
-  const paths = hostVaultPaths(hostDir);
-  const auditorPub = readUtf8(paths.auditorPub);
-  const sessionPub = readUtf8(paths.sessionPub);
-  writePayload(hostDir, session.payload, session.passphrase, auditorPub, sessionPub);
+/** All writers refresh after taking the same lock. A stale process cannot discard another owner's pairing. */
+function updatePayload(hostDir: string, update: (next: HostVaultPayload) => void): HostVaultPayload {
+  return vaultWrite(hostDir, () => {
+    const current = unlockedPayload(hostDir);
+    const session = sessionFor(hostDir);
+    if (!session.passphrase) throw new Error("Host vault is locked.");
+    const next = { ...current, secrets: toSafeSecretMap(current.secrets) };
+    update(next);
+    const paths = hostVaultPaths(hostDir);
+    writePayload(hostDir, next, session.passphrase, readUtf8(paths.auditorPub), readUtf8(paths.sessionPub));
+    session.payload = next;
+    return next;
+  });
+}
+
+/** Kept outside the secret map so a caller cannot request this key by name. */
+export function hostFactorKey(hostDir: string, create: boolean) {
+  let payload = unlockedPayload(hostDir);
+  if (!payload.operatorRoot && create)
+    payload = updatePayload(hostDir, next => { next.operatorRoot ??= randomBytes(32).toString("hex"); });
+  if (!payload.operatorRoot) throw new Error("Authenticator key unavailable.");
+  return createSecretKey(Buffer.from(payload.operatorRoot, "hex"));
 }
 
 export function setHostVaultSecret(hostDir: string, key: string, value: string): void {
   assertSafeSecretKey(key);
-  const payload = unlockedPayload(hostDir);
-  payload.secrets[key] = value;
-  persistCurrentPayload(hostDir);
+  updatePayload(hostDir, next => { next.secrets[key] = value; });
 }
 
 export function getHostVaultSecret(hostDir: string, key: string): string | null {
@@ -266,9 +295,7 @@ export function listHostVaultSecrets(hostDir: string): string[] {
 
 export function deleteHostVaultSecret(hostDir: string, key: string): void {
   assertSafeSecretKey(key);
-  const payload = unlockedPayload(hostDir);
-  delete payload.secrets[key];
-  persistCurrentPayload(hostDir);
+  updatePayload(hostDir, next => { delete next.secrets[key]; });
 }
 
 function privateKeyPem(hostDir: string, kind: "auditor" | "session"): string {

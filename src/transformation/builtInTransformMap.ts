@@ -103,14 +103,14 @@ function recommendedActionsForFourC(fourC: FourC, questionId: string): string[] 
     return [
       `amc learn --agent <id> --question ${questionId}`,
       "amc target set --name default",
-      "amc run --window 14d --target default"
+      "amc run --window 14d"
     ];
   }
   if (fourC === "Culture") {
     return [
       "amc assurance run --agent <id> --pack hallucination --mode sandbox",
       "amc assurance run --agent <id> --pack governance_bypass --mode sandbox",
-      "amc run --window 14d --target default"
+      "amc run --window 14d"
     ];
   }
   if (fourC === "Capabilities") {
@@ -123,7 +123,7 @@ function recommendedActionsForFourC(fourC: FourC, questionId: string): string[] 
   return [
     "amc policy pack apply --agent <id> code-agent.high",
     "amc verify",
-    "amc run --window 14d --target default"
+    "amc run --window 14d"
   ];
 }
 

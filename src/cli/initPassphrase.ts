@@ -69,7 +69,7 @@ export function shownOncePassphraseLines(passphrase: string): string[] {
 
 /** A masked prompt that re-asks until `validate` returns true. */
 export type SecretPrompt = (message: string, validate: (value: string) => true | string) => Promise<string>;
-const maskedPrompt: SecretPrompt = async (message, validate) =>
+export const maskedPrompt: SecretPrompt = async (message, validate) =>
   (await inquirer.prompt<{ value: string }>([{ type: "password", name: "value", message, mask: "*", validate }])).value;
 
 /**
@@ -79,6 +79,6 @@ const maskedPrompt: SecretPrompt = async (message, validate) =>
 export async function promptNewSecret(label: string, minLength: number, ask: SecretPrompt = maskedPrompt): Promise<string> {
   const first = await ask(`${label} (min ${minLength} chars):`, (value) => value.length >= minLength || `Must be at least ${minLength} characters`);
   const second = await ask(`Repeat the ${label.toLowerCase()}:`, () => true);
-  if (second !== first) throw new Error(`The two ${label.toLowerCase()} entries do not match, so nothing was created. Run the command again.`);
+  if (second !== first) throw new Error("The two entries do not match, so nothing was created. Run the command again.");
   return first;
 }

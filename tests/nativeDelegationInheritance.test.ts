@@ -253,7 +253,7 @@ describe("native child cancellation and inherited governance", () => {
         routes: [{ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL],
           adapter: { ...scripted, capabilities: ANTHROPIC_CAPABILITIES } }], transport: silentTransport,
         config: { maxStepsPerTurn: 2, maxParallelToolCalls: 1 },
-        credentials: { homeDir: join(workspace, "fixture-credentials"), env: {}, watch: false, projectDir: null },
+        credentials: { homeDir: join(workspace, "fixture-credentials"), env: {}, watch: false, projectDir: null, workspace: null },
         approvalGate: { actionClass: "READ_ONLY", riskTier: "low", answerers: [{ name: "fixture-reviewer", answer: async () => "allow" }] },
         delegation: { maxDepth: 2, scope: ["READ_ONLY"], stopConditions: ["max-turns:1", "timeout-ms:30000"],
           grant: capability => { tools.registry.define(delegateTool(capability)); } }
@@ -298,7 +298,7 @@ describe("native child cancellation and inherited governance", () => {
         route: { providerId: LOOP_PROVIDER, model: LOOP_MODEL, params: { max_tokens: 256 } },
         routes: [{ providerId: LOOP_PROVIDER, baseUrl: "https://fixture.invalid", credentialRef: null, models: [LOOP_MODEL], adapter }],
         transport, config: { maxStepsPerTurn: 2, maxParallelToolCalls: 1 },
-        credentials: { homeDir: join(root, "credentials"), env: {}, watch: false, projectDir: null },
+        credentials: { homeDir: join(root, "credentials"), env: {}, watch: false, projectDir: null, workspace: null },
         harness: { amcHome: process.env.AMC_HOME! },
         delegation: { maxDepth: 1, scope: ["READ_ONLY"], grant: capability => { tools.registry.define(delegateTool(capability)); } }
       });

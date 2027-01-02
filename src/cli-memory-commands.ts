@@ -38,9 +38,9 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .command("writeback <episode>")
     .description("Write governed reasoning memory from an EpisodeRecord (held for review until accepted)")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
-    .option("--consumer <csv>", "allowed consumers", "score,recommendation,fixer,studio")
-    .option("--ttl-days <n>", "days until expiry", "90")
-    .option("--review-days <n>", "days until review", "30")
+    .option("--consumer <csv>", "allowed consumers. Add native only for summaries the agent may recall after review", "score,recommendation,fixer,studio")
+    .option("--ttl-days <n>", "days until expiry (default: the days set for this agent, or 90)")
+    .option("--review-days <n>", "days until review (default: the days set for this agent, or 30)")
     .option("--summary <text>", "override generated summary")
     .option("--json", "print JSON")
     .action(async (episode: string, opts: { agent?: string; consumer?: string; ttlDays?: string; reviewDays?: string; summary?: string; json?: boolean }) => {
@@ -53,8 +53,8 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
           .split(",")
           .map((value) => value.trim())
           .filter((value) => value.length > 0) as ReasoningMemoryConsumer[],
-        ttlDays: Number.parseInt(opts.ttlDays ?? "90", 10) || 90,
-        reviewDays: Number.parseInt(opts.reviewDays ?? "30", 10) || 30,
+        ttlDays: Number.parseInt(opts.ttlDays ?? "", 10) || undefined,
+        reviewDays: Number.parseInt(opts.reviewDays ?? "", 10) || undefined,
         summaryOverride: opts.summary
       });
       if (opts.json) {
@@ -73,10 +73,21 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .option("--query <text>", "filter memory by text or evidence ref")
     .option("--limit <n>", "maximum items", "20")
     .option("--pending", "list items held from loading (waiting for review, unverified or unreadable), with the reason")
+    .option("--rebuild-native", "rebuild native.md from current signed individual reviews without granting access")
     .option("--record-existing [listSha256]", "one time, as a person: print the items written before review was required; with the list digest it printed, sign that list so they keep loading")
     .option("--session-token-file <file>", "with --record-existing <listSha256>: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .option("--json", "print JSON")
-    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
+    .action(async (opts: { agent?: string; consumer?: string; query?: string; limit?: string; pending?: boolean; rebuildNative?: boolean; recordExisting?: boolean | string; json?: boolean; sessionTokenFile?: string }) => {
+      if (opts.rebuildNative) {
+        if (opts.pending || opts.recordExisting !== undefined) throw new Error("Run --rebuild-native separately from a review or listing.");
+        const { chosenAgentId } = await import("./fleet/chosenAgent.js");
+        const { resolveAgentId } = await import("./fleet/paths.js");
+        const { refreshNativeMemory } = await import("./learning/nativeMemory.js");
+        const agentId = resolveAgentId(process.cwd(), chosenAgentId(process.cwd(), opts.agent ?? activeAgent()));
+        refreshNativeMemory(process.cwd(), agentId);
+        console.log(opts.json ? json({ agentId, rebuilt: true }) : `Rebuilt native.md for ${agentId}.`);
+        return;
+      }
       if (opts.recordExisting !== undefined) {
         const { previewExistingReasoningMemory, recordExistingReasoningMemory } = await import("./learning/reasoningMemoryReview.js");
         try {
@@ -143,7 +154,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
     .description("Show one reasoning memory item, or accept or reject one held for review")
     .option("--agent <agentId>", "agent ID (overrides global --agent)")
     .option("--accept <digest>", "accept the pending item with this exact ID and the digest show printed: it loads from now on (signed record)")
-    .option("--reject <digest>", "reject the pending item with this exact ID and the digest show printed: its text is removed (signed record)")
+    .option("--reject <digest>", "remove the text of a pending or active item using the digest show printed and record the signed decision")
     .option("--json", "print JSON")
     .option("--session-token-file <file>", "with --accept or --reject: owner sign-in from amc approvals login, instead of typing the vault passphrase")
     .action(async (selector: string, opts: { agent?: string; accept?: string; reject?: string; json?: boolean; sessionTokenFile?: string }) => {
@@ -177,6 +188,7 @@ export function registerMemoryCommands(program: Command, activeAgent: () => stri
       }
       console.log(`${id(item.memoryId)}: ${text(item.lessonType, 64)} ${text(item.status, 64)}`);
       console.log(`Digest: ${digest(item.itemSha256)}`);
+      if (item.allowedConsumers.includes("native")) console.log("Accepting this item permits recall by this agent and its model until expiry or rejection.");
       console.log(quoted(item.summary));
       console.log(`Evidence: ${Array.isArray(item.evidenceRefs) ? item.evidenceRefs.map((ref) => text(ref?.ref, 512)).join(", ") : INVALID}`);
     });

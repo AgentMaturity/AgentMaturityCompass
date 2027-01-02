@@ -5,6 +5,7 @@
  * local audit trail, not portable trust (P0-09). A signature shows who signed the plan, not that it is right.
  */
 import { resolve } from "node:path";
+import { CONTROL_PLAN_REVIEW_TOOL } from "../../approvals/approvalSchemas.js";
 import { createApprovalForIntent, type ApprovalRequestInput } from "../../approvals/approvalEngine.js";
 import { signDigestWithPolicy, verifySignedDigest } from "../../crypto/signing/signer.js";
 import { fragmentWeakenings, keyed, weakenings, type Rules } from "../../domains/operatingProfiles/operatingProfileActivation.js";
@@ -14,16 +15,17 @@ import { digestOf } from "../digest.js";
 import { diffPlans } from "./diff.js";
 import type { CompiledPlan, EffectiveRuntimePolicy, EvidencePlan, SignedPlan } from "./types.js";
 
-export const CONTROL_PLAN_REVIEW_TOOL = "catalog.plan.activate";
+export { CONTROL_PLAN_REVIEW_TOOL } from "../../approvals/approvalSchemas.js";
 const hexOf = (digest: string): string => digest.replace(/^sha256:/, "");
 
 /** The approval intent a plan review is bound to; P1-12 checks the decision with verifyApprovalForExecution. */
-export function planReviewIntent(plan: CompiledPlan) {
+export function planReviewIntent(plan: CompiledPlan, storageRegistrySha256?: string) {
   return {
     intentId: `control-plan-${hexOf(plan.digest).slice(0, 32)}`,
     toolName: CONTROL_PLAN_REVIEW_TOOL,
     actionClass: "SECURITY" as const,
-    intentPayload: { planDigest: plan.digest, policyDigest: plan.runtimePolicy.policyDigest, profileId: plan.profile.profileId }
+    intentPayload: { planDigest: plan.digest, policyDigest: plan.runtimePolicy.policyDigest, profileId: plan.profile.profileId,
+      ...(storageRegistrySha256 ? { storageRegistrySha256 } : {}) }
   };
 }
 
@@ -119,6 +121,8 @@ export interface SignPlanInput {
   allowWeakening?: boolean;
   /** When set, also create an approval request bound to the plan digest under this agent id. */
   reviewAgentId?: string | null;
+  /** A4 binds the destination the owner reviewed to the plan decision. */
+  storageRegistrySha256?: string;
   /** Passed to that request; it may only raise the signed rule (A4 regulated plan activation, design §5.3). */
   quorumFloor?: ApprovalRequestInput["quorumFloor"];
   /** Who raises that request (P1-78); `amc catalog compile` passes the CLI's OS user. Optional: A4 names none. */
@@ -144,7 +148,7 @@ export function signPlan(input: SignPlanInput): { signed: SignedPlan; weakenings
   const signature = signDigestWithPolicy({ workspace, kind: "CONTROL_PLAN", digestHex: hexOf(input.plan.digest) });
   const approvalRequestId = input.reviewAgentId
     ? createApprovalForIntent({
-      workspace, agentId: input.reviewAgentId, ...planReviewIntent(input.plan), ...(input.initiator === undefined ? {} : { initiator: input.initiator }),
+      workspace, agentId: input.reviewAgentId, ...planReviewIntent(input.plan, input.storageRegistrySha256), ...(input.initiator === undefined ? {} : { initiator: input.initiator }),
       requestedMode: "EXECUTE", effectiveMode: "EXECUTE", riskTier: "high",
       leaseConstraints: { scopes: [], routeAllowlist: [], modelAllowlist: [] }, quorumFloor: input.quorumFloor
     }).approval.approvalRequestId

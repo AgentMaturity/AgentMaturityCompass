@@ -1,5 +1,6 @@
 /** Provider-reported prompt pressure and reviewed, exact-route compaction settings. */
 import { z } from "zod";
+import { CUT_THE_ANSWER } from "../../llm/modelAbilities.js";
 import { parseModelMetadataSnapshot } from "../../llm/modelCatalog.js";
 import type { TokenUsage } from "../../session/sessionTypes.js";
 import { PROMPT_TOKENS_FORMULA, promptTokensFor } from "../../session/surfaceCompactionValidation.js";
@@ -12,7 +13,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = Object.freeze({
   keepRecentSteps: 2,
   pruneMinBytes: 4096,
   summarize: true,
-  maxPerTurn: 3
+  maxPerTurn: 64
 });
 
 /** Shared by runtime settings and signed presets; absent fields inherit independently. */
@@ -47,7 +48,7 @@ export function resolveCompactionConfig(input: Partial<CompactionConfig>): Compa
 }
 
 type Selection = { readonly providerId: string; readonly model: string };
-function selectedSettings(input: Partial<CompactionConfig>, route: Selection): Partial<CompactionConfig> {
+export function selectedSettings(input: Partial<CompactionConfig>, route: Selection): Partial<CompactionConfig> {
   const { modelOverrides, ...raw } = input;
   const present = (settings: Partial<CompactionConfig>): Partial<CompactionConfig> => Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
   const base = present(raw);
@@ -61,47 +62,61 @@ function selectedSettings(input: Partial<CompactionConfig>, route: Selection): P
 export type CompactionRule = "reserve" | "smaller-of";
 const DEFAULT_RESERVE_TOKENS = 16384;
 
+/** The answer limit in a request's params, by the name each provider gives it. */
+function answerLimit(params: Record<string, unknown> | undefined): number {
+  const config = params?.generationConfig as Record<string, unknown> | undefined;
+  return Math.max(0, ...[params?.max_tokens, params?.max_completion_tokens, params?.max_output_tokens, config?.maxOutputTokens].filter(value => typeof value === "number"));
+}
+
 /**
  * Capture defaults only from this selected route's immutable snapshot, never from a model-name guess. Under `smaller-of`
  * the default reserve is kept only when it fires no later than the threshold ratio (W - 16384 <= threshold * W);
  * otherwise no reserve is set and the ratio decides, so the receipt records the condition that fired.
+ * A run that lets one answer take more than 16384 tokens keeps that much free, up to half of the window: without it the
+ * provider would refuse the question before the compaction comes.
+ * The size of a model outside the catalog comes from a person or from the company's list. There the ratio decides, unless
+ * the answer needs more room: then the compaction comes while its own question still fits beside that room.
  */
-export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
+export function resolveRouteCompaction(input: Partial<CompactionConfig> | undefined, route: Selection & { readonly params?: Record<string, unknown> }, metadata: unknown, rule: CompactionRule = "reserve"): CompactionConfig {
   if (input !== undefined) resolveCompactionConfig(input);
   const selected = selectedSettings(input ?? {}, route), snapshot = parseModelMetadataSnapshot(metadata);
   const window = snapshot?.providerId === route.providerId && snapshot.model === route.model ? snapshot.contextWindowTokens : null;
   const effectiveWindow = selected.contextWindowTokens === undefined ? window : selected.contextWindowTokens;
   const threshold = selected.threshold ?? DEFAULT_COMPACTION.threshold;
-  const reserveFits = effectiveWindow !== null && effectiveWindow > DEFAULT_RESERVE_TOKENS
-    && (rule === "reserve" || effectiveWindow - DEFAULT_RESERVE_TOKENS <= threshold * effectiveWindow);
+  const size = effectiveWindow ?? 0, room = Math.min(answerLimit(route.params), Math.floor(size / 2)), reserve = Math.max(DEFAULT_RESERVE_TOKENS, room);
+  const early = room + Math.floor(Math.min(room, DEFAULT_RESERVE_TOKENS / 2, size / 5)); // the last answer goes into that question too
+  const comesEarly = window === null && size - early < threshold * size && !CUT_THE_ANSWER.includes(route.providerId);
+  const reserveFits = effectiveWindow !== null && effectiveWindow > reserve
+    && (rule === "reserve" || effectiveWindow - reserve <= threshold * effectiveWindow);
   return resolveCompactionConfig({
-    ...(window === null ? {} : { contextWindowTokens: window, reserveTokens: reserveFits ? DEFAULT_RESERVE_TOKENS : null }),
+    ...(window === null ? comesEarly ? { reserveTokens: early } : {} : { contextWindowTokens: window, reserveTokens: reserveFits ? reserve : null }),
     ...selected,
     ...(selected.threshold !== undefined && selected.reserveTokens === undefined ? { reserveTokens: null } : {})
   });
 }
 
 /** Explicit CLI fields take precedence over exact signed preset fields. The driver supplies catalog defaults later. */
-export function compactionFromFlags(flags: { readonly contextWindow?: string | undefined; readonly compactThreshold?: string | undefined;
+export function compactionFromFlags(flags: { readonly provider?: string | undefined; readonly contextWindow?: string | undefined; readonly compactThreshold?: string | undefined; readonly keepRecentSteps?: string | undefined;
   readonly autoSummary?: boolean | undefined; readonly autoCompact?: boolean | undefined }, preset?: Partial<CompactionConfig>,
   route?: Selection): Partial<CompactionConfig> | undefined {
   if (preset !== undefined) resolveCompactionConfig(preset);
   if (flags.autoCompact === false) {
-    if (flags.contextWindow !== undefined || flags.compactThreshold !== undefined || flags.autoSummary === false) {
-      throw new Error("--no-auto-compact turns automatic compaction off; --context-window, --compact-threshold and --no-auto-summary cannot be combined with it.");
+    // Ollama gets the size with every request, also when AMC shortens nothing.
+    const sizeAlone = (route?.providerId ?? flags.provider) === "ollama";
+    if ((flags.contextWindow !== undefined && !sizeAlone) || flags.compactThreshold !== undefined || flags.keepRecentSteps !== undefined || flags.autoSummary === false) {
+      throw new Error("--no-auto-compact turns automatic compaction off; --context-window, --compact-threshold, --keep-recent-steps and --no-auto-summary cannot be combined with it.");
     }
     return { contextWindowTokens: null }; // the explicit opt-out wins over reviewed route defaults and signed preset fields
   }
   if (flags.contextWindow === undefined && preset === undefined) {
-    if (flags.compactThreshold !== undefined || flags.autoSummary === false) {
-      throw new Error("--compact-threshold and --no-auto-summary require --context-window; unused options are not ignored.");
-    }
-    return undefined;
+    if (flags.autoSummary === false) throw new Error("--no-auto-summary requires --context-window; unused options are not ignored.");
+    if (flags.compactThreshold === undefined && flags.keepRecentSteps === undefined) return undefined; // alone they count for the size that AMC knows of the model
   }
   const inherited = route === undefined ? preset ?? {} : selectedSettings(preset ?? {}, route);
   const input = { ...inherited,
     ...(flags.contextWindow === undefined ? {} : { contextWindowTokens: Number(flags.contextWindow) }),
     ...(flags.compactThreshold === undefined ? {} : { threshold: Number(flags.compactThreshold), reserveTokens: null }),
+    ...(flags.keepRecentSteps === undefined ? {} : { keepRecentSteps: Number(flags.keepRecentSteps) }),
     ...(flags.autoSummary === false ? { summarize: false } : {}) };
   resolveCompactionConfig(input);
   return input;

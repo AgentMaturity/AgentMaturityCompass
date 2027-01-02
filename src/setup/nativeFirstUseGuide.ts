@@ -4,18 +4,29 @@ import { join, resolve } from "node:path";
 import { credentialRef } from "../credentials/credentialRef.js";
 import type { CredentialDescription } from "../credentials/credentialSources.js";
 import { CredentialsFileParseError, CredentialsFilePermissionsError } from "../credentials/credentialsStoreErrors.js";
+import { CredentialVaultLockedError } from "../credentials/credentialsVault.js";
 import { LocalCredentialsService } from "../credentials/localCredentialsService.js";
 import { projectEnvAdmitted, skippedProjectEnvWords } from "../security/workspaceTrust.js";
 import { STUB_PROVIDER_MODEL } from "../agent/stubProvider.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "../llm/providers/ollamaContract.js";
 import { credentialOptionalOrigin, OPENAI_COMPATIBLE_ROUTES, openaiCompatibleRouteFor } from "../llm/providers/openaiCompatibleRoutes.js";
+import { AI_COMPANIES, keyOfAnotherCompany } from "../llm/aiCompanies.js";
 import { defaultCredentialRefFor, nativeRouteDefaults } from "../llm/nativeRouteDefaults.js";
+import { agentKeys, type AiPlace, type AisUnreadable, hostOf, keyAtOwnAddress, keyForAgent, ownPlace } from "../llm/workspaceAis.js";
+import { aiName } from "../you/aboutYouCompanies.js";
 
 const COMPATIBLE = OPENAI_COMPATIBLE_ROUTES.map(route => route.providerId);
 /** Every provider the native CLI/ACP route inventory admits (see cli-agent-options.ts), in the order the guide offers them. */
 export const NATIVE_FIRST_USE_PROVIDERS: readonly string[] = Object.freeze(["openai", "openai-responses", "anthropic", "deepseek", "gemini", "gemini-audio", "ollama", ...COMPATIBLE, "stub"]);
 export type NativeFirstUseProvider = string;
 export const NATIVE_FIRST_USE_PROVIDER_LIST = `openai (Chat Completions), openai-responses, anthropic, deepseek, gemini, gemini-audio, ollama (local model server), ${COMPATIBLE.join(", ")} (OpenAI-compatible), or stub`;
+/** The AIs that a chat can use, by the names that a person knows. */
+export const chatAiNames = (): string => [...new Set(NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub").map(aiName))].join(", ");
+/** The company as a person writes it: AMC's own name for it, the name of its AI, or the name of the company, also as "LM-Studio" or "lm studio". Null: AMC does not know it. */
+export function companyNamed(written: string): string | null {
+  const bare = (name: string): string => name.toLowerCase().replace(/[-_.\s]/g, ""), word = bare(written), all = NATIVE_FIRST_USE_PROVIDERS.filter(id => id !== "stub");
+  return all.find(id => bare(id) === word) ?? all.find(id => bare(aiName(id)) === word) ?? AI_COMPANIES.find(({ name }) => bare(name) === word)?.id ?? null;
+}
 function isNativeFirstUseProvider(value: string): value is NativeFirstUseProvider {
   return NATIVE_FIRST_USE_PROVIDERS.includes(value);
 }
@@ -162,26 +173,39 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     }))
   };
   const provider = options.provider as NativeFirstUseProvider;
+  // An owner may have given this company another address, with a key of its own. Both count together (src/llm/workspaceAis.ts).
+  let own: AiPlace | null = null;
+  if (provider !== "stub") {
+    try { own = ownPlace(cwd, provider); } catch (error) { return finish("blocked", (error as AisUnreadable).code, (error as AisUnreadable).message); }
+    if (own !== null && baseUrl !== null && baseUrl !== own.baseUrl) return finish("blocked", "OTHER_ADDRESS", `Questions for ${provider} go to ${hostOf(own)} in this workspace. Leave out --base-url.`);
+    if (own !== null && requestedRef !== undefined && requestedRef !== own.keyName && !agentKeys(cwd).some(one => one.keyName === requestedRef && one.baseUrl === own!.baseUrl)) return finish("blocked", "OTHER_ADDRESS", keyAtOwnAddress(own));
+  }
   // The run's own rule: a default reference goes only to the provider's own origin, never to an --base-url override.
   // ollama keeps an explicit reference only for an operator-configured authenticated origin; it is never assumed.
-  const defaultRef = defaultCredentialRefFor(provider, baseUrl ?? undefined);
-  const ref = provider === "stub" ? null : requestedRef ?? (defaultRef === null ? null : credentialRef(defaultRef));
+  const defaultRef = own === null ? defaultCredentialRefFor(provider, baseUrl ?? undefined) : own.keyName;
+  let ref = provider === "stub" ? null : requestedRef ?? (defaultRef === null ? null : credentialRef(defaultRef));
   if (provider === "stub" && (options.baseUrl !== undefined || options.credential !== undefined || (options.model !== undefined && options.model !== STUB_PROVIDER_MODEL))) {
     return finish("blocked", "STUB_OPTIONS_UNUSED", `The local demonstration uses ${STUB_PROVIDER_MODEL} without a credential reference. Omit --base-url, --credential and --model.`);
+  }
+  const origin = own?.baseUrl ?? effectiveOrigin(provider, baseUrl);
+  if (ref !== null && origin !== null) {
+    try { ref = credentialRef(keyForAgent(cwd, agentId, { providerId: provider, baseUrl: origin, credentialRef: ref })!); }
+    catch (error) { return finish("blocked", "AGENT_KEY", (error as Error).message); }
   }
   const model = provider === "stub" ? STUB_PROVIDER_MODEL : options.model?.trim() ? options.model : null;
   result = { ...result, provider, model, choices: [], recheck: nativeAction("guide", "--provider", provider, ...endpointArgs,
     ...(model === null ? [] : ["--model", model]), ...(ref === null ? [] : ["--credential", ref]), ...overrides) };
-  const origin = effectiveOrigin(provider, baseUrl);
   if (provider !== "stub" && origin === null) {
     return finish("blocked", "PROVIDER_ORIGIN_REQUIRED", `${provider} has no default origin: rerun with --base-url (Azure OpenAI: https://<resource>.openai.azure.com/openai) and --credential <reference>.`);
   }
   if (ref === null && !credentialOptional(provider, origin)) {
-    const own = nativeRouteDefaults(provider);
-    return finish("blocked", "CREDENTIAL_REF_REQUIRED", own?.defaultCredentialRef && own.defaultBaseUrl
-      ? `${provider} uses its default reference ${own.defaultCredentialRef} only against its own origin (${own.defaultBaseUrl}). Name the reference for ${origin} explicitly with --credential.`
+    const usual = nativeRouteDefaults(provider);
+    return finish("blocked", "CREDENTIAL_REF_REQUIRED", usual?.defaultCredentialRef && usual.defaultBaseUrl
+      ? `${provider} uses its default reference ${usual.defaultCredentialRef} only against its own origin (${usual.defaultBaseUrl}). Name the reference for ${origin} explicitly with --credential.`
       : `${provider} has no default credential reference for ${origin}; rerun with --credential <reference>.`);
   }
+  const foreign = requestedRef === undefined || provider === "stub" || own !== null ? null : keyOfAnotherCompany(provider, baseUrl ?? undefined, requestedRef);
+  if (foreign !== null) return finish("blocked", "CREDENTIAL_OF_ANOTHER_COMPANY", foreign);
   let store: LocalCredentialsService | undefined;
   try {
     const directory = pathKind(join(cwd, ".amc"));
@@ -190,7 +214,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
     if (directory === "missing") return finish("needs-setup", "WORKSPACE_MISSING", "Initialize this workspace explicitly, then rerun the guide. This is a setup recommendation; the guide has created nothing.", action("amc", "init", "--minimal"));
     if (directory !== "directory" || config !== "file") return finish("blocked", "WORKSPACE_INCOMPLETE", "The existing .amc path lacks the expected directory or config file. Inspect it before changing setup; the guide will not overwrite it.", action("amc", "doctor"));
     store = new LocalCredentialsService({
-      watch: false, projectDir: cwd, projectEnvAdmitted,
+      watch: false, projectDir: cwd, projectEnvAdmitted, needs: [ref],
       ...(options.credentialsHome === undefined ? {} : { homeDir: options.credentialsHome }),
       ...(options.credentialsFile === undefined ? {} : { path: options.credentialsFile }),
       ...(options.env === undefined ? {} : { env: options.env }),
@@ -224,6 +248,7 @@ export async function inspectNativeFirstUse(options: NativeFirstUseOptions): Pro
       action("chmod", error.kind === "file" ? "600" : "700", error.path));
     if (error instanceof CredentialsFileParseError) return finish("blocked", error.code,
       `Repair the credentials file ${JSON.stringify(error.path)}${error.position ? ` at line ${error.position.line}, column ${error.position.column}` : ""}, then rerun the guide. File content is withheld.`);
+    if (error instanceof CredentialVaultLockedError) return finish("blocked", "CREDENTIAL_LOCKED", error.message);
     return finish("blocked", "LOCAL_INSPECTION_FAILED", "Could not read local setup. Check workspace and credential-file access, then rerun the guide.");
   } finally {
     if (store !== undefined) await store.close();
@@ -239,6 +264,7 @@ const SET_CREDENTIAL_WORDS = "Set the reference using the masked terminal prompt
 export async function missingCredentialGuidance(options: NativeFirstUseOptions): Promise<string | null> {
   try {
     const guide = await inspectNativeFirstUse(options);
+    if (guide.code === "AGENT_KEY" || guide.code === "CREDENTIAL_LOCKED") return guide.message;
     if (guide.status !== "needs-credential" || guide.credential === null || guide.nextAction === null) return null;
     const ref = guide.credential.ref;
     const skipped = guide.message.slice(SET_CREDENTIAL_WORDS.length).trim(); // HL-24: the skipped-.env sentence, if any

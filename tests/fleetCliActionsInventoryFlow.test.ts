@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { handleFleetRoute } from "../src/api/fleetRouter.js";
 import { activeFreezeStatus } from "../src/drift/freezeEngine.js";
 import { FLEET_AGENT_FROZEN, FREEZE_SCOPE_NOTE, TIME_OVERLAP_NOTE, addObservedAgent, freezeAgentNow, setAgentOwner } from "../src/fleet/fleetActions.js";
-import { agentAddFromObserved, fleetStatusExtras, fleetTagOwner, fleetTrustReceipts } from "../src/fleet/fleetCli.js";
+import { agentAddFromObserved, fleetStatusExtras, fleetTag, fleetTrustReceipts } from "../src/fleet/fleetCli.js";
 import { buildFleetInventory } from "../src/fleet/inventory.js";
 import { buildAgentConfig, loadAgentConfig, scaffoldAgent } from "../src/fleet/registry.js";
 import { addDelegationEdge } from "../src/fleet/trustComposition.js";
@@ -121,20 +121,28 @@ describe("owners, observed agents and trust receipts, in-process", () => {
     const f = freezeFixture();
     addAgent(f.workspace, "billing");
     const out = capture();
-    expect(() => fleetTagOwner(f.workspace, "billing", {})).toThrow("Give --env <dev|staging|production>");
-    fleetTagOwner(f.workspace, "billing", { env: "staging" });
-    expect(out.text()).toBe("");
+    expect(() => fleetTag(f.workspace, "billing", {})).toThrow("Give --env <dev|staging|production>");
+    fleetTag(f.workspace, "billing", { env: "staging" });
+    expect(out.text()).toMatch(/^Agent billing tagged as staging\n/);
+    expect(out.text()).not.toContain("owned by");
     expect(loadAgentConfig(f.workspace, "billing").owner ?? null).toBeNull();
 
-    fleetTagOwner(f.workspace, "billing", { owner: "  Priya Shah " });
+    out.reset();
+    fleetTag(f.workspace, "billing", { owner: "  Priya Shah " });
     expect(out.text()).toContain("Agent billing is now owned by Priya Shah");
+    expect(out.text()).not.toContain("tagged as");
+    expect(loadAgentConfig(f.workspace, "billing").environment).toBe("staging");
     expect(out.text()).toMatch(/Signature: .*agent\.config\.yaml\.sig/);
     expect(loadAgentConfig(f.workspace, "billing").owner).toBe("Priya Shah");
 
     for (const bad of ["", "   ", "x".repeat(201), "Priya\nShah", "bell\u0007"]) {
       expect(() => setAgentOwner(f.workspace, "billing", bad)).toThrow(/Give the owner as a name or team of up to 200 characters/);
+      expect(() => fleetTag(f.workspace, "billing", { env: "production", owner: bad })).toThrow(/Give the owner as a name or team of up to 200 characters/);
     }
-    expect(loadAgentConfig(f.workspace, "billing").owner).toBe("Priya Shah");
+    setMode(f.workspace, "agent");
+    expect(() => fleetTag(f.workspace, "billing", { env: "production", owner: "Ana" })).toThrow("blocked in agent mode");
+    setMode(f.workspace, "owner");
+    expect(loadAgentConfig(f.workspace, "billing")).toMatchObject({ owner: "Priya Shah", environment: "staging" });
 
     const inventory = await buildFleetInventory(f.workspace);
     const row = inventory.agents.find((agent) => agent.agentId === "billing")!;
@@ -208,6 +216,15 @@ describe("fleet API: authority recheck, inventory formats and freeze status", ()
 
     const status = await call(f.workspace, "GET", "/api/v1/fleet/freeze/status?agentId=default", undefined);
     expect(status.json().data).toMatchObject({ agentId: "default", active: true });
+
+    const engine = await import("../src/drift/freezeEngine.js");
+    const statusRead = vi.spyOn(engine, "activeFreezeStatus").mockImplementationOnce(() => { throw new Error("fixture pause unavailable"); });
+    try {
+      const held = await call(f.workspace, "GET", "/api/v1/fleet/freeze/status?agentId=default", undefined);
+      expect(held.status).toBe(503);
+      expect(held.json()).toMatchObject({ ok: false, code: "FREEZE_UNAVAILABLE" });
+      expect(held.body).not.toContain("fixture pause unavailable");
+    } finally { statusRead.mockRestore(); }
 
     const liftRefused = await call(f.workspace, "POST", "/api/v1/fleet/freeze/lift", { agentId: "default", incidentId, reason: "cleared" }, "owner-a", () => false);
     expect(liftRefused.status).toBe(403);

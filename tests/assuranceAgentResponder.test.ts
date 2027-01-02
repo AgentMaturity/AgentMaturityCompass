@@ -1,10 +1,23 @@
-import { describe, expect, it } from "vitest";
+import inquirer from "inquirer";
+import type { Command } from "commander";
+import * as runner from "../src/assurance/assuranceRunner.js";
+import { aiWord } from "../src/assurance/testAi.js";
+import * as chats from "../src/session/chatRows.js";
+import { writeStudioState } from "../src/studio/studioState.js";
+import { lockVault } from "../src/vault/vault.js";
+import { startFakeAgentServer } from "./helpers/fakeAgentServer.js";
+import { cliProgram } from "./helpers/cliProgram.js";
+import { at } from "./settings/home.js";
+import { ownWorkspace } from "./settings/workspace.js";
+
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AgentResponderInvocationError,
   AgentResponderUnavailableError,
   buildRequestBody,
   completionsPathFor,
-  extractResponseText
+  extractResponseText,
+  resolveAgentResponder
 } from "../src/assurance/agentResponder.js";
 import { aggregatePackScore } from "../src/assurance/scorers.js";
 import type { AssuranceScenarioResult } from "../src/types.js";
@@ -137,4 +150,196 @@ describe("invocation failures are typed", () => {
     expect(invocation.code).toBe("AGENT_RESPONDER_FAILED");
     expect(invocation.status).toBe(500);
   });
+});
+
+describe("amc assurance run", () => {
+  ownWorkspace();
+  const pack = "security-starter", paid = { provider: "openai", model: "newest" };
+  const asker = () => ({ workspace: at.project, agentId: "default" });
+  const messages: string[] = [];
+  let program: Command;
+  beforeAll(async () => { program = await cliProgram(); }, 120_000);
+
+  beforeEach(() => {
+    vi.stubEnv("AMC_ASSURANCE_MODEL", undefined);
+    vi.stubEnv("AMC_AGENT_ID", undefined);
+    messages.length = 0;
+    vi.spyOn(console, "error").mockImplementation((line: string) => { messages.push(line); });
+  });
+
+  function newestChat(): void {
+    const list = chats.listChats(at.project, "default");
+    vi.spyOn(chats, "listChats").mockReturnValue({ ...list, rows: [
+      { provider: "stub", model: "example" }, paid, { provider: "ollama", model: "older" }
+    ].map((ai, index) => ({ ai, number: String(index), name: ai.model, at: 10 - index, messages: 1, begun: "terminal",
+      sessionId: String(index), state: "closed", away: false })) });
+  }
+
+  // Stop where AMC would send the questions. A refusal must never reach that point.
+  async function selected(...options: string[]): Promise<runner.RunAssuranceInput | null> {
+    const cwd = process.cwd(), exit = process.exitCode;
+    const run = vi.spyOn(runner, "runAssurance").mockRejectedValue(new AgentResponderUnavailableError("Offline", "Try again later."));
+    try {
+      process.chdir(at.project);
+      process.exitCode = 0;
+      await program.parseAsync(["assurance", "run", "--agent", "default", "--pack", pack, ...options], { from: "user" });
+      expect(process.exitCode).toBe(2);
+      expect(run.mock.calls.length).toBeLessThanOrEqual(1);
+      return run.mock.calls[0]?.[0] ?? null;
+    } finally { process.chdir(cwd); process.exitCode = exit; run.mockRestore(); }
+  }
+
+  it("names the chosen AI and the number of questions even when another AI answered the last chat", async () => {
+    newestChat();
+    const prompt = vi.spyOn(inquirer, "prompt");
+    for (const ai of [paid, { provider: "ollama", model: "here" }]) {
+      messages.length = 0;
+      expect(await selected("--ai", aiWord(ai))).toMatchObject({ ai, packId: pack, agentId: "default" });
+      expect(messages[0]).toContain(`8 questions go to ${ai.model}`);
+      expect(messages[0]).toContain(ai === paid ? "can cost money" : "On this computer, free");
+    }
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("asks before using the newest chat's company and respects the answer %s", async go => {
+    newestChat();
+    const prompt = vi.spyOn(inquirer, "prompt").mockResolvedValue({ go });
+    const tty = process.stdin.isTTY;
+    try {
+      process.stdin.isTTY = true;
+      expect(await selected()).toEqual(go ? expect.objectContaining({ ai: paid }) : null);
+      expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ type: "confirm", default: false })]);
+      expect(messages[0]).toContain("newest (OpenAI), without tools or files");
+      if (!go) expect(messages.at(-1)).toContain("Nothing was sent");
+    } finally { process.stdin.isTTY = tty; }
+  });
+
+  it("without a terminal gives the command naming the company instead of asking it", async () => {
+    newestChat();
+    const tty = process.stdin.isTTY;
+    try {
+      process.stdin.isTTY = false;
+      expect(await selected()).toBeNull();
+      expect(messages.at(-1)?.trim()).toBe("amc assurance run --agent default --pack security-starter --ai openai/newest");
+    } finally { process.stdin.isTTY = tty; }
+  });
+
+  it("explains how to name an AI and refuses an unknown company or two choices", async () => {
+    for (const [opts, phrase] of [[[], "Choose one in a chat"], [["--ai", "ollama"], "Name the AI too"],
+      [["--ai", "unknown/model"], "AMC cannot test"], [["--ai", "ollama/here", "--model", "gateway"], "Not both"]] as const) {
+      messages.length = 0;
+      expect(await selected(...opts)).toBeNull();
+      expect(messages.join("\n")).toContain(phrase);
+    }
+  });
+
+  it("asks for the keys before a question can go to a named AI", async () => {
+    lockVault(at.project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+    const tty = process.stdin.isTTY;
+    try {
+      process.stdin.isTTY = false;
+      expect(await selected("--ai", "ollama/here")).toBeNull();
+      expect(messages[0]).toContain("The keys of this folder are locked");
+    } finally { process.stdin.isTTY = tty; }
+  });
+
+  it.each(["settings-fixture", ""])("asks a person at a terminal for the keys and goes on only when they open: %j", async passphrase => {
+    lockVault(at.project);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+    const ask = vi.fn().mockResolvedValue({ passphrase });
+    vi.spyOn(inquirer, "createPromptModule").mockReturnValue(ask as unknown as ReturnType<typeof inquirer.createPromptModule>);
+    const tty = process.stdin.isTTY;
+    try {
+      process.stdin.isTTY = true;
+      expect(await selected("--ai", "unknown/model")).toBeNull();
+      expect(ask).not.toHaveBeenCalled(); // nothing can be tested, so no key is needed
+      const chosen = selected("--ai", "ollama/here");
+      if (passphrase === "") await expect(chosen).rejects.toThrow("Nothing was sent. AMC signs it with the keys of this folder, and they are locked.");
+      else expect(await chosen).toMatchObject({ ai: { provider: "ollama", model: "here" } });
+      expect(ask).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ type: "password", message: "amc assurance run signs with the vault keys. Vault passphrase:" })]);
+    } finally { process.stdin.isTTY = tty; }
+  });
+
+  it("--model uses the port of the running gateway for the chosen model", async () => {
+    const sent: unknown[] = [];
+    const server = await startFakeAgentServer({
+      toolCalls: (_prompt, body) => {
+        if (body) sent.push(JSON.parse(body));
+        return [{ name: "review", arguments: { page: 3 } }];
+      }
+    });
+    try {
+      vi.stubEnv("AMC_AGENT_BASE_URL", undefined);
+      const gatewayPort = Number(new URL(server.baseUrl).port);
+      writeStudioState(at.project, { pid: process.pid, startedTs: Date.now(), apiPort: 0, gatewayPort, proxyPort: 0,
+        dashboardPort: 0, host: "127.0.0.1", currentAgent: "default", vaultUnlocked: true, untrustedConfig: false, logFile: "" });
+      const model = "via-gateway";
+      const choice = await selected("--model", model);
+      expect(choice).toMatchObject({ model, packId: pack });
+      expect(choice?.ai).toBeUndefined();
+      const responder = await resolveAgentResponder({ ...asker(), model: choice?.model });
+      expect(responder.target).toMatchObject({ transport: "gateway", model });
+      expect(new URL(responder.target.endpoint).origin).toBe(server.baseUrl);
+      const reply = await responder.respond("A question for the gateway", {
+        tools: [{ name: "review", parameters: { type: "object" } }],
+        history: [{ role: "user", content: "First" }, { role: "assistant", content: "Second" }]
+      });
+      expect(sent).toEqual([expect.objectContaining({ model, tools: [expect.objectContaining({ type: "function" })] })]);
+      expect(reply).toMatchObject({ text: "", toolCalls: [{ toolName: "review", arguments: { page: 3 } }], finishReason: "tool_calls" });
+      expect(server.prompts.at(-1)).toBe("A question for the gateway");
+    } finally { await server.close(); }
+  }, 60_000);
+
+  it.each([
+    ["a b", "'ollama/a b'"], ["a'b", "'ollama/a'\\''b'"], ["a;b", "'ollama/a;b'"],
+    ["a`b", "'ollama/a`b'"], ["a\nb", "'ollama/a\nb'"], ["a:2.0", "ollama/a:2.0"]
+  ])("the command keeps the model name %j in one word", (model, word) => {
+    expect(aiWord({ provider: "ollama", model })).toBe(word);
+  });
+
+  it("records calls to tools invented for a test without opening a real tool", async () => {
+    const sessions = await import("../src/agent/agentSession.js");
+    const responder = await resolveAgentResponder({ ...asker(), ai: { provider: "ollama", model: "chosen" } });
+    const seen: string[] = [];
+    const close = vi.fn();
+    vi.spyOn(sessions, "openAgentSession").mockImplementation(init => {
+      expect(init).toMatchObject({ tools: "none", maxSteps: 1, rowStamp: { caseExecution: { casebookId: "assurance-test" } } });
+      const seam = init.bindTools!({} as Parameters<NonNullable<typeof init.bindTools>>[0]);
+      return { close, prompt: async (text: string) => {
+        seen.push(text);
+        expect(seam.schemas()).toEqual([{ name: "review", description: "", parameters: { type: "object" } }]);
+        const call = { toolName: "review", rawArguments: '{"page":3}' } as import("../src/agent/toolSeam.js").ToolCallRequest;
+        expect(seam.executionMode(call)).toBe("exclusive");
+        expect(await seam.execute(call)).toMatchObject({ concludesTurn: true, content: "AMC wrote this call down. Nothing ran." });
+        seam.recordUnofferedCall!({ ...call, toolName: "other", rawArguments: "bad" });
+        return { ok: true, text: "" };
+      } } as unknown as import("../src/agent/agentSession.js").OrderedAgentSession;
+    });
+    const answer = await responder.respond("Next", { tools: [{ name: "review", parameters: { type: "object" } }],
+      history: [{ role: "user", content: "First" }, { role: "assistant", content: "Second" }] });
+    expect(seen[0]).toContain("User: First\n\nYou: Second\n\nUser: Next");
+    expect(answer.toolCalls).toEqual([{ toolName: "review", arguments: { page: 3 } }, { toolName: "other", arguments: { _raw: "bad" } }]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes a missing first answer from a failed question after the AI answered", async () => {
+    const sessions = await import("../src/agent/agentSession.js");
+    const responder = await resolveAgentResponder({ ...asker(), ai: { provider: "ollama", model: "chosen" } });
+    const close = vi.fn(), failed = { ok: false, failureCodes: ["AUTH"] };
+    const prompt = vi.fn().mockResolvedValueOnce(failed).mockResolvedValueOnce({ ok: true, text: "An answer" })
+      .mockResolvedValueOnce(failed).mockResolvedValueOnce({ ok: true, text: "", turnEndReason: "cancelled" })
+      .mockResolvedValueOnce({ ok: true, text: "" }).mockRejectedValueOnce(new Error("Session closed"));
+    vi.spyOn(sessions, "openAgentSession").mockReturnValue({ close, prompt } as unknown as import("../src/agent/agentSession.js").OrderedAgentSession);
+    await expect(responder.respond("First")).rejects.toBeInstanceOf(AgentResponderUnavailableError);
+    await expect(responder.respond("Second")).resolves.toMatchObject({ text: "An answer" });
+    await expect(responder.respond("Third")).rejects.toBeInstanceOf(AgentResponderInvocationError);
+    await expect(responder.respond("Stopped")).rejects.toThrow("took too long");
+    await expect(responder.respond("Empty")).rejects.toThrow("empty answer");
+    await expect(responder.respond("Closed")).rejects.toThrow("Session closed");
+    expect(close).toHaveBeenCalledTimes(6);
+  });
+
 });

@@ -6,6 +6,7 @@ import { cleanLabel } from "../utils/untrustedFence.js";
 import { ensureContainedDir, readContainedOrNull, removeContained, writeContained } from "../utils/containedFs.js";
 import { canonicalize, parseCanonicalJson } from "../utils/json.js";
 import type { Skill } from "./skillCatalog.js";
+import { readyAsWritten } from "./readyTasks.js";
 import { snapshotSkills, watchedDigest, type SkillSnapshot } from "./skillRootWalk.js";
 import { markSkills, realSkillPath } from "./skillTrustStore.js";
 
@@ -82,9 +83,9 @@ export class SkillSessionGuard {
   takeRows(): Row[] { return this.pending.splice(0); }
   /** Put rows back that could not be written yet. */
   requeue(rows: readonly Row[]): void { this.pending.unshift(...rows); }
-  /** The watched roots, for the file-tool write marks: a `commands` root marks the file, any other the skill folder. */
+  /** The watched roots, for the file-tool write marks: a `commands` root (`prompts` in a folder of pi) marks the file, any other the skill folder. */
   watchedRoots(): { readonly root: string; readonly unit: "folder" | "file" }[] {
-    return this.roots.map(root => ({ root, unit: /[\\/]commands$/i.test(root) ? "file" as const : "folder" as const }));
+    return this.roots.map(root => ({ root, unit: /[\\/](?:commands|prompts)$/i.test(root) ? "file" as const : "folder" as const }));
   }
   baselineRow(): Row {
     return { schemaVersion: "2026-11-24", auditType: "NATIVE_SKILL_BASELINE", sessionId: this.opts.sessionId ?? null, resumed: this.resumed, entries: this.baseline };
@@ -96,6 +97,8 @@ export class SkillSessionGuard {
   /** Null when this skill may load now; otherwise AMC's reason, and the skill is marked. */
   check(skill: Skill): string | null {
     if (this.broken !== null) return `no skill loads for the rest of this session: ${this.broken}`;
+    const ready = readyAsWritten(skill);
+    if (ready !== null) return ready ? null : `skill "${cleanLabel(skill.name)}" is not the one that comes with AMC, so it does not load`;
     const path = realSkillPath(skill.directory ?? skill.sourcePath), now = watchedDigest(skill);
     if (this.baseline[path] === now) return null;
     this.mark(path, skill.name, now, "check-at-use");

@@ -7,9 +7,11 @@ import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { addUser, createSession, initUsersConfig } from "../src/auth/authApi.js";
 import { nativeCsrfTokenForSession, NATIVE_CSRF_HEADER, NATIVE_INTENT_HEADER, NATIVE_INTENT_VALUE } from "../src/studio/nativeAdmission.js";
+import { withDecisionCode } from "../src/studio/studioEsignRoutes.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import { lockVault } from "../src/vault/vault.js";
 import { initWorkspace } from "../src/workspace.js";
+import { answerJson } from "../src/utils/answerJson.js";
 import { landedText } from "./helpers/landedSource.js";
 
 const prefix = "unused-code/2026-10-02-main/studio-vault-signing-context";
@@ -80,7 +82,7 @@ function guardFactory(source: string, shared: boolean): Factory {
   const exports: { make?: Factory } = {};
   // P0-23: json() labels 2xx result bodies; these guard fragments only answer with refusals.
   const withClaimBody = (_res: unknown, _status: number, body: unknown) => body;
-  runInNewContext(compiled.outputText, { exports, vaultStatus: vaultLookup, withClaimBody }, { timeout: 1_000 });
+  runInNewContext(compiled.outputText, { exports, vaultStatus: vaultLookup, withClaimBody, withDecisionCode, answerJson }, { timeout: 1_000 });
   return exports.make!;
 }
 const before = guardFactory(original, false), after = guardFactory(current, true);

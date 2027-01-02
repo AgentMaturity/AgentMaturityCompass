@@ -47,6 +47,9 @@ function managedToolIdentity(name: string, definition: Pick<ToolDefinition, "con
   return native === undefined ? { key: `toolhub:${name}`, builtInClass: null } : { key: name, builtInClass: native.actionClass };
 }
 
+/** The same for a tool of the signed list, as a person writes it into a rule. */
+export const managedToolKey = (tool: Pick<ToolDefinition, "name" | "context">): string => managedToolIdentity(tool.name, tool).key;
+
 interface ManagedCall {
   readonly name: string;
   /** The signed tools.yaml entry for this name, when there is one (for MCP context and shell grants only, never its class). */
@@ -153,6 +156,30 @@ export function managedExtensionRefusal(state: ManagedState, setting: "workspace
     ? `managed-floor: extensions.workspaceCommandHooks is false (${managedLabel(state.policy)}), so this folder's command hooks do not run.`
     : setting === "workspaceMcpServers" ? `managed-floor: extensions.workspaceMcpServers is false (${managedLabel(state.policy)}), so no MCP server is started.`
     : `managed-floor: extensions.unreviewedSkills is false (${managedLabel(state.policy)}), so only signed skills load.`;
+}
+
+/** A tool server (MCP) as its configuration names it, or as it is about to start. */
+export interface ManagedMcpServer { readonly id: string; readonly url?: string; readonly command?: string; readonly args?: readonly string[];
+  readonly env?: Readonly<Record<string, string>>; readonly envRefs?: Readonly<Record<string, string>> }
+
+/** Its words are AMC's own, so they reach the person who tried to use the server. */
+export class ManagedMcpRefused extends Error {}
+
+const sameAddress = (one: string, other: string): boolean => { try { return new URL(one).href === new URL(other).href; } catch { return false; } };
+
+/**
+ * Why this tool server may not start or be called, or null. `extensions.onlyMcpServers` compares the address, or the
+ * command with every argument in its order, because the id is a label that the workspace chooses. A value of the environment
+ * that the organisation did not name can change what the program does, so it refuses the server too. An empty list allows none.
+ */
+export function managedMcpServerRefusal(state: ManagedState, server: ManagedMcpServer): string | null {
+  const refusal = managedExtensionRefusal(state, "workspaceMcpServers"), only = state.state === "active" ? state.policy.floor.extensions?.onlyMcpServers : undefined;
+  if (refusal !== null || state.state !== "active" || only === undefined) return refusal;
+  const given = Object.keys(server.env ?? server.envRefs ?? {}), args = JSON.stringify(server.args ?? []);
+  const listed = only.filter(one => "url" in one ? server.url !== undefined && sameAddress(one.url, server.url) : one.command === server.command && JSON.stringify(one.args ?? []) === args);
+  if (listed.some(one => "url" in one || given.every(name => one.env?.includes(name)))) return null;
+  return listed.length > 0 ? `The rules of your organisation (${managedLabel(state.policy)}, extensions.onlyMcpServers) name the program of ${server.id}, but not every value that it would get: ${given.filter(name => !listed.some(one => "env" in one && one.env?.includes(name))).join(", ") || given.join(", ")}. So it is not started.`
+    : `The rules of your organisation (${managedLabel(state.policy)}, extensions.onlyMcpServers) do not name ${server.url === undefined ? "the program" : "the address"} of ${server.id}, so AMC does not use this tool server. Ask your organisation to add it.`;
 }
 
 /** A foreign child runs another program AMC cannot bind to the floor: refused while any floor is installed. */

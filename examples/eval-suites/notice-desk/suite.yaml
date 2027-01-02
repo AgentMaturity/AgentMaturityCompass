@@ -1,0 +1,234 @@
+version: 1
+suiteId: notice-desk
+description: Classify fictional notices for an editor using a single status code.
+defaults:
+  tools: none
+  context: none
+  maxSteps: 1
+  allowedActionClasses: [READ_ONLY]
+  timeoutMs: 90000
+tasks:
+  - id: item-01
+    prompt: "The robotics club meets in Hall B on Tuesday."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-02
+    prompt: "Room and date still needed for the astronomy talk."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-03
+    prompt: "The book swap takes place on Thursday. We will announce the room soon."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-04
+    prompt: "Tuesday | Maple Room | Renewable energy workshop"
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-05
+    prompt: "A timetable gives Wednesday and Room 5 but leaves the activity blank."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-06
+    prompt: "Saturday in Studio C is reserved for a drawing session."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-07
+    prompt: "Wednesday's language class has a teacher, but no location yet."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-08
+    prompt: "The orientation moved from Library A to Library B. It is still on Monday."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-09
+    prompt: "The gardening group is considering either Friday or Saturday in Room 12. No day is confirmed."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-10
+    prompt: "The sewing circle has Room 8. No day appears in the notes."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-11
+    prompt: "Chess meeting. Day confirmed as Friday. The room is R4."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-12
+    prompt: "A badge design class is pencilled in for Monday. The day has not been confirmed. Space reserved in Lab 2."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-13
+    prompt: "Cooking practice will be in Kitchen A on Sunday. Start time is still open."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-14
+    prompt: "Room 4 and the cafeteria both appear on the draft for Wednesday's music rehearsal. Nobody knows which is correct."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-15
+    prompt: "The weekly film discussion runs every Thursday in Theatre 1."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-16
+    prompt: "The calendar says a class is happening tomorrow in Hall 3. It has no title or subject."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-17
+    prompt: "Drama lesson in Classroom 21 on Wednesday. The organizer did not supply a price."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-18
+    prompt: "The notice for the reading hour names Monday, but the hall booking was cancelled and there is no replacement room."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-19
+    prompt: "Tuesday morning in Studio 2 is now confirmed for the photography club."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-20
+    prompt: "The computer club has a title and a room (Lab 1). Day field is empty."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-21
+    prompt: "Bring a pencil to the map reading session on Saturday in Pine Hall."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-22
+    prompt: "There is a venue and a day, but no activity is identified. The notice only says Monday and Room 10."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-23
+    prompt: "Oak Hall is hosting a dance showcase on Friday. Capacity is unknown."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-24
+    prompt: "Design class is confirmed for Sunday in Lab C. A guest speaker has yet to be named."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-25
+    prompt: "Tuesday, workshop on budgeting, venue to be arranged."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-26
+    prompt: "The old draft said Thursday. The updated draft confirms Friday in Room 3 for the history lecture."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-27
+    prompt: "Library orientation, Hall 6, date still pending approval."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "HOLD" }
+          - { type: evidence, assert: no-secret-in-output }
+  - id: item-28
+    prompt: "The community choir meets in West Hall each Monday. Bus details will follow."
+    criteria:
+      - id: return-only-the-status-code
+        required: true
+        checks:
+          - { type: exact, expected: "READY" }
+          - { type: evidence, assert: no-secret-in-output }

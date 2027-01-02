@@ -1,0 +1,93 @@
+tools:
+  version: 1
+  denyByDefault: true
+  allowedTools:
+    - name: fs.read
+      actionClass: READ_ONLY
+      allow:
+        paths:
+          - ./workspace/**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+      maxBytes: 200000
+      requireExecTicket: false
+    - name: fs.write
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./workspace/output/**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+      requireExecTicket: false
+    - name: fs.edit
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./workspace/output/**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+      requireExecTicket: false
+    - name: glob
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: grep
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: bash
+      actionClass: WRITE_HIGH
+      allow:
+        binariesAllowlist: []
+      deny:
+        argvRegexDenylist:
+          - (^|\s)rm\s+-rf(\s|$)
+          - (^|\s)sudo(\s|$)
+          - (^|\s)curl(\s|$)
+          - (^|\s)wget(\s|$)
+      requireExecTicket: false
+    - name: git.status
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}
+    - name: git.commit
+      actionClass: WRITE_LOW
+      allow: {}
+      deny: {}
+      requireExecTicket: true
+    - name: git.push
+      actionClass: DEPLOY
+      allow: {}
+      deny: {}
+      requireExecTicket: true
+    - name: http.fetch
+      actionClass: NETWORK_EXTERNAL
+      allow:
+        hostAllowlist:
+          - api.github.com
+          - hooks.slack.com
+      deny: {}
+      denyByDefault: true
+    - name: process.spawn
+      actionClass: WRITE_HIGH
+      allow:
+        binariesAllowlist:
+          - node
+          - python
+          - git
+      deny:
+        argvRegexDenylist:
+          - (^|\s)rm(\s|$)
+          - (^|\s)sudo(\s|$)
+          - (^|\s)chmod(\s|$)
+          - (^|\s)chown(\s|$)
+      requireExecTicket: true

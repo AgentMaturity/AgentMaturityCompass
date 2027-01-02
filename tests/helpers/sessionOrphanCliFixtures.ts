@@ -5,6 +5,7 @@ import { registerAgentCommands } from "../../src/cli-agent-commands.js";
 import { registerLateStageCliCommands } from "../../src/cli-late-stage-commands.js";
 import { registerSessionCommands } from "../../src/cli-session-commands.js";
 import { openSessionEventStore } from "../../src/persistence/openSessionEventStore.js";
+import type { SessionEventStore } from "../../src/persistence/sessionEventStore.js";
 import { buildSessionOpenMeta } from "../../src/session/sessionOpenMeta.js";
 import { SessionService } from "../../src/session/sessionService.js";
 import { SESSION_GENESIS } from "../../src/session/sessionTypes.js";
@@ -24,6 +25,11 @@ export function openInput() {
 
 export function nativeEnvelope(seq: number, previous: string, turn: number | null) {
   return { v: 1, sessionId: orphan, seq, prevSessionEventHash: previous, turn, step: null, surface: { op: "none" }, synthetic: false };
+}
+
+/** As earlier versions of AMC closed a session: its last entry and its seal in two commits, so that one can stand without the other. */
+export function inTwoCommits(store: SessionEventStore): void {
+  Object.defineProperty(store, "together", { value: undefined });
 }
 
 /** Use real store writes and interrupt one lifecycle operation. No evidence files or database rows are edited. */
@@ -53,6 +59,7 @@ export function inject(backend: Backend, stage: Stage): void {
       return;
     }
     service.open(openInput());
+    inTwoCommits(store);
     vi.spyOn(store, "sealSession").mockImplementationOnce(() => { throw injected; });
     expect(() => service.close({ reason: "completed" })).toThrow(injected);
   } finally { service.disposeWithoutClosing(); }

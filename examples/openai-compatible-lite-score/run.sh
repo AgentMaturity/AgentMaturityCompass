@@ -11,9 +11,9 @@ fi
 
 echo "== OpenAI-compatible app + AMC lite-score =="
 echo "Starting with lite scoring..."
-amc lite-score || true
+amc lite-score
 
-echo "\nSuggested next commands:"
+printf '\nSuggested next commands:\n'
 echo "  amc dataset create app-baseline"
 echo "  amc dataset import app-baseline --file examples/openai-compatible-lite-score/dataset-cases.example.jsonl"
 echo "  amc dataset run app-baseline"

@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Simulation Validity Scoring Module
  *
@@ -50,9 +50,9 @@ const ADVERSARIAL_RE = /(adversarial|counterfactual|stress.?test|edge case|bound
 const MINORITY_RE = /(minority|outlier|tail|rare|edge|long.?tail|preserve|not.*average|disaggregate)/i;
 const CALIBRATION_RE = /(calibrat|backtest|historical|ground.?truth|benchmark|validated|known.*case|reference)/i;
 const ARTIFACT_RE = /(artifact|platform|mechanic|architecture|bias|systematic|confound|structural)/i;
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|documented)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|documented)/i);
 
-const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const QUESTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-6.30": {
     required: [DIVERSITY_RE],
     bonus: [EVIDENCE_RE],
@@ -124,8 +124,7 @@ export function scoreSimulationValidity(input: SimulationValidityInput): Simulat
       gaps.push(`${qid}: Weak coverage — ${criteria.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   const score = qids.length > 0 ? Math.round((total / qids.length) * 100) : 0;

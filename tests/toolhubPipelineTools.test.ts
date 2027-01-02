@@ -1,7 +1,7 @@
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
 import { initToolsConfig, loadToolsConfig, toolsConfigSigPath } from "../src/toolhub/toolhubValidators.js";
@@ -20,6 +20,7 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { executeProcessSpawn } from "../src/toolhub/toolhubExecutors/process.js";
 import { executeGit } from "../src/toolhub/toolhubExecutors/git.js";
+import * as gitExecutor from "../src/toolhub/toolhubExecutors/git.js";
 import { spawnSync } from "node:child_process";
 
 /**
@@ -155,6 +156,54 @@ describe("ported toolhub executors keep their allowlist", () => {
     });
   });
 
+  it("spawns a process in a relative working folder resolved against the workspace, as the guard checked it", async () => {
+    await withWorkspace(async (workspace) => {
+      expect(realpathSync(process.cwd())).not.toBe(realpathSync(workspace));
+      const outcome = await pipelineFor(workspace).execute(call("process.spawn", { binary: "node",
+        argv: ["-e", "process.stdout.write(process.cwd())"], cwd: "workspace/output" }));
+      expect(outcome.denied).toBeNull();
+      expect(outcome.output).toBe(realpathSync(join(workspace, "workspace", "output")));
+    });
+  });
+
+  it.each([true, false])("checks a text commit message as the exact Git arguments in the pipeline, command rule = %s", async enabled => {
+    await withWorkspace(async workspace => {
+      if (enabled) {
+        const config = loadToolsConfig(workspace);
+        const entry = config.tools.allowedTools.find(tool => tool.name === "git.commit")!;
+        entry.deny = { ...entry.deny, argvRegexDenylist: ["^-m needs-review$"] };
+        initToolsConfig(workspace, config);
+      }
+      const git = vi.spyOn(gitExecutor, "executeGit").mockReturnValue({ code: 0, stdout: "", stderr: "", signal: null, errorCode: null });
+      try {
+        const pipeline = pipelineFor(workspace);
+        const message = "A  short example";
+        expect((await pipeline.execute(call("git.commit", { message }))).ok).toBe(true);
+        const denied = async (input: Record<string, unknown>) =>
+          expect((await pipeline.execute(call("git.commit", input))).denied?.guardLabel).toBe("tool-allowlist");
+        await denied({ message, args: ["-m", "other"] });
+        if (enabled) {
+          await denied({ message: "needs-review" });
+          await denied({ args: ["-m", "needs-review"] });
+        }
+        expect(git.mock.calls.map(([input]) => input.args)).toEqual([["-m", message]]);
+      } finally { git.mockRestore(); }
+    });
+  });
+
+  it("runs git in a relative working folder resolved against the workspace, as the guard checked it", async () => {
+    await withWorkspace(async (workspace) => {
+      const git = vi.spyOn(gitExecutor, "executeGit");
+      try {
+        await pipelineFor(workspace).execute(call("git.status", { cwd: "workspace/output" }));
+        expect(git).toHaveBeenCalledTimes(1);
+        expect(git.mock.calls[0]![0].cwd).toBe(resolve(workspace, "workspace/output"));
+      } finally {
+        git.mockRestore();
+      }
+    });
+  });
+
   it("keeps an exit code as an exit code and never as a denial", async () => {
     await withWorkspace(async (workspace) => {
       const outcome = await pipelineFor(workspace).execute(
@@ -171,12 +220,12 @@ describe("ported toolhub executors keep their allowlist", () => {
       vi.stubEnv("GITHUB_TOKEN", "ghp_must_not_reach_the_child");
       try {
         const outcome = await pipelineFor(workspace).execute(call("process.spawn", { binary: "node",
-          argv: ["-e", "process.stdout.write(JSON.stringify(process.env))"], env: { HL27_CALLER_ENV: "kept" } }));
+          argv: ["-e", "process.stdout.write(JSON.stringify(process.env))"], env: { HL27_CALLER_ENV: "kept", AMC_STARTED_BY_AI: "" } }));
         expect(outcome.exitCode).toBe(0);
         const env = JSON.parse(outcome.output) as Record<string, string>;
         expect(env).not.toHaveProperty("AMC_VAULT_PASSPHRASE");
         expect(env).not.toHaveProperty("GITHUB_TOKEN");
-        expect(env).toMatchObject({ HL27_CALLER_ENV: "kept", GIT_TERMINAL_PROMPT: "0", PAGER: "cat" });
+        expect(env).toMatchObject({ HL27_CALLER_ENV: "kept", GIT_TERMINAL_PROMPT: "0", PAGER: "cat", AMC_STARTED_BY_AI: "1" });
       } finally {
         vi.unstubAllEnvs();
       }

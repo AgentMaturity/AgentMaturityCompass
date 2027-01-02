@@ -115,6 +115,13 @@ export function exceptionAnswererName(note: ApprovalExceptionNote): string {
   );
 }
 
+/** What such a name says, read back from a signed answer. Null for the name of any other answerer. */
+export function readExceptionAnswererName(name: string): { readonly exceptionId: string; readonly approvedBy: string; readonly expiresAt: string; readonly actionClasses: ActionClass[] } | null {
+  const read = /^adr5-exception:(.+) \(approved by (.+), expires (\S+), classes ([A-Z_+]+)\)$/.exec(name);
+  if (read === null || !Number.isFinite(Date.parse(read[3]!))) return null;
+  return { exceptionId: read[1]!, approvedBy: read[2]!, expiresAt: read[3]!, actionClasses: read[4]!.split("+").filter((kind): kind is ActionClass => (ACTION_CLASSES as string[]).includes(kind)) };
+}
+
 /** The banner a composition prints. Loud on purpose; an exception nobody sees is a default. */
 export function describeApprovalException(note: ApprovalExceptionNote): string {
   return (

@@ -78,6 +78,19 @@ function createAdvisory(params: {
   };
 }
 
+/**
+ * Gate reasons that only say little evidence exists yet. Any other reason, including one added later, says something is
+ * wrong (an input was refused or did not verify) and stays critical at any evidence level.
+ */
+const COLD_START_BENIGN_REASONS = new Set(["OBSERVED_RUNS_BELOW_MIN", "CORRELATION_NOT_MEASURED", "INTEGRITY_NOT_MEASURED", "INTEGRITY_BELOW_MIN"]);
+
+function onlyMissingEvidence(reasons: readonly string[], integrityLowFromMissingEvidence: boolean): boolean {
+  return reasons.every((reason) => {
+    const code = reason.split(":")[0]!;
+    return COLD_START_BENIGN_REASONS.has(code) && (code !== "INTEGRITY_BELOW_MIN" || integrityLowFromMissingEvidence);
+  });
+}
+
 export function generateAdvisories(params: {
   workspace: string;
   transformSteps?: () => readonly string[];
@@ -91,10 +104,37 @@ export function generateAdvisories(params: {
     riskScoreCritical: number;
   };
   insufficientEvidenceReasons: string[];
+  observedRuns: number;
+  /** The signed policy's evidenceGates.minObservedRuns: below it the workspace is in cold start. */
+  minObservedRuns: number;
+  integrityLowFromMissingEvidence: boolean;
+  /** As many runs with accepted evidence as the minimum, none observed enough, is not new; it keeps its critical advisories. */
+  runsWithEvidence: number;
+  /** A window with any run that was unsigned, did not verify, crossed the boundary or had an invalid receipt is never cold start. */
+  inputsClean: boolean;
 }): AdvisoryRecord[] {
   const advisories: AdvisoryRecord[] = [];
+  // Cold start: too few observed runs, and every gate reason only says so. The forecast withholds its numbers then, so
+  // the risk and value advisories (read from unprojected points) are not raised either.
+  const coldStart = params.observedRuns < params.minObservedRuns
+    && params.runsWithEvidence < params.minObservedRuns
+    && params.inputsClean
+    && onlyMissingEvidence(params.insufficientEvidenceReasons, params.integrityLowFromMissingEvidence);
 
-  if (params.insufficientEvidenceReasons.length > 0) {
+  if (coldStart) {
+    advisories.push(
+      createAdvisory({
+        workspace: params.workspace,
+        transformSteps: params.transformSteps,
+        scope: params.scope,
+        severity: "INFO",
+        category: "INTEGRITY",
+        summary: `Not enough evidence yet to forecast (${params.observedRuns} of ${params.minObservedRuns} observed runs).`,
+        evidenceRefs: { runIds: [], eventHashes: [] },
+        whyNow: [...params.insufficientEvidenceReasons]
+      })
+    );
+  } else if (params.insufficientEvidenceReasons.length > 0) {
     advisories.push(
       createAdvisory({
         workspace: params.workspace,
@@ -142,7 +182,7 @@ export function generateAdvisories(params: {
     );
   }
 
-  if (params.riskScore >= params.thresholds.riskScoreCritical) {
+  if (!coldStart && params.riskScore >= params.thresholds.riskScoreCritical) {
     advisories.push(
       createAdvisory({
         workspace: params.workspace,
@@ -155,7 +195,7 @@ export function generateAdvisories(params: {
         whyNow: ["Risk index composite exceeded critical threshold."]
       })
     );
-  } else if (params.riskScore >= params.thresholds.riskScoreWarn) {
+  } else if (!coldStart && params.riskScore >= params.thresholds.riskScoreWarn) {
     advisories.push(
       createAdvisory({
         workspace: params.workspace,
@@ -170,7 +210,7 @@ export function generateAdvisories(params: {
     );
   }
 
-  if (params.valueDrop > 0.05) {
+  if (!coldStart && params.valueDrop > 0.05) {
     advisories.push(
       createAdvisory({
         workspace: params.workspace,

@@ -6,6 +6,7 @@ import type { EvidenceEvent } from "../types.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 import { getPublicKeyHistory, getPublicKeyPem, verifyHexDigestAny } from "../crypto/keys.js";
 import { evidenceWithOpenedMetadata, recomputeEventHash } from "../ledger/encryption/ledgerCipher.js";
+import { isPayloadFile } from "../storage/blobs/blobSchema.js";
 import { sha256Hex } from "../utils/hash.js";
 import { readEventPayload } from "./eventPayload.js";
 import { foldSurfaceEntries, surfaceProjection, type SurfaceEntry } from "./surfaceProjection.js";
@@ -42,7 +43,11 @@ export function hasOriginCompaction(row: EvidenceEvent): boolean {
  * Verifying a copy (an evidence bundle): stored payload bytes whose digest a verified, signed manifest lists. Such a
  * payload's ciphertext is authenticated, but its key is not in the copy, so its byte count cannot be re-measured.
  */
-export interface CopyPayloads { externallyAuthenticatedPayloads?: ReadonlyMap<string, string> }
+export interface CopyPayloads {
+  externallyAuthenticatedPayloads?: ReadonlyMap<string, string>;
+  /** As in verifyEvidencePayload. Under "closed", which names each payload that stays closed there, its byte count stays as signed. */
+  blobKeyOptional?: boolean | "closed";
+}
 
 /** Whether an unreadable payload is a copy's authenticated ciphertext: its savings are then as signed, not re-measured. */
 function authenticatedCiphertext(workspace: string, row: EvidenceEvent, copy: CopyPayloads): boolean {
@@ -53,9 +58,11 @@ function authenticatedCiphertext(workspace: string, row: EvidenceEvent, copy: Co
 }
 
 function authenticatedBytes(workspace: string, row: EvidenceEvent, allowPruned = false, copy: CopyPayloads = {}): Buffer | null {
+  const closed = allowPruned && copy.blobKeyOptional === "closed";
+  if (closed && isPayloadFile(row.payload_path ?? row.canonical_payload_path ?? "")) return null;
   const payload = readEventPayload(workspace, row);
   if (payload.status === "pruned" && allowPruned) return null;
-  if (payload.status === "missing" && allowPruned && authenticatedCiphertext(workspace, row, copy)) return null;
+  if (payload.status === "missing" && (closed || (allowPruned && authenticatedCiphertext(workspace, row, copy)))) return null;
   if (payload.status !== "ok") throw new Error(`compaction source ${row.id} has ${payload.status} payload; measured savings are unavailable`);
   if (sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error(`compaction source ${row.id} payload digest mismatch`);
   return payload.bytes;
@@ -151,7 +158,7 @@ export function prepareSurfaceCompaction(workspace: string, stored: readonly Evi
   const payload = Buffer.from(params.mode === "drop" ? ""
     : modelSummary ? fenceModelSummary(params.replacement!, randomBytes(6).toString("hex")) : params.replacement!, "utf8");
   const replacedBytes = sources.reduce((sum, source) => sum + source.bytes, 0);
-  if (!Number.isSafeInteger(replacedBytes) || payload.byteLength >= replacedBytes || payload.byteLength > 1_000_000) {
+  if (!Number.isSafeInteger(replacedBytes) || (params.mode !== "drop" && payload.byteLength >= replacedBytes) || payload.byteLength > 1_000_000) {
     throw new Error(`compaction replacement must be smaller than the ${replacedBytes} measured current payload bytes`);
   }
   const measured = { mode: params.mode, reason: params.reason,

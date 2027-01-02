@@ -61,7 +61,12 @@ export interface CanonicalToolRequest {
   argumentsReviewable: boolean;
   /** Set by a provider mapping table: control denies when the signed config gives the tool a lower class. */
   minimumActionClass?: ActionClass;
+  /** The other program opens every file it finds below the named folder. AMC sees only that folder, so no path rule can hold it back. */
+  searchesContent?: true;
 }
+
+/** The tool of each program that searches the content of files. The others that take a folder only list names. */
+const CONTENT_SEARCH: Readonly<Partial<Record<HookProvider, string>>> = { "claude-code": "Grep", pi: "grep", "gemini-cli": "search_file_content" };
 
 export const providerSchema = z.enum(HOOK_PROVIDERS);
 export const controlDecisionSchema = z.enum(["allow", "deny", "ask"]);
@@ -569,6 +574,6 @@ export function canonicalToolRequests(
 
   return {
     commandPlan: null,
-    requests: request ? [{ ...request, segment: null }] : [],
+    requests: request ? [{ ...request, ...(CONTENT_SEARCH[provider] === toolName ? { searchesContent: true as const } : {}), segment: null }] : [],
   };
 }

@@ -1,45 +1,27 @@
-# OpenAI Agents SDK + AMC
+# OpenAI Agents SDK through AMC
 
-An OpenAI Agents SDK app with tool use, routed through the AMC Gateway.
+Choose one implementation. The built-in adapter launches Node. Use the generic adapter for Python. The sample disables SDK tracing. Local handoffs require separate evidence.
 
-## What It Does
+First follow [the setup guide](../frameworks/README.md) to start AMC in a fresh workspace and set `AMC_EXAMPLES` to this checkout's `examples` folder. Use fictional data and keep provider credentials in the gateway process. Use a fresh Python environment for each dependency set.
 
-- Creates a **TravelAdvisor** agent with weather and population tools
-- Agent decides which tools to call, then provides a travel recommendation
-- AMC captures all LLM calls and tool invocations via the gateway
+## OpenAI Agents for Python
 
-## Prerequisites
-
-- Python ≥ 3.10
-- AMC CLI installed with the checksum-verified GitHub Release installer (npm is not public yet; see the root README)
-- An OpenAI API key
-
-## Install
+[Read the program](../openai-agents-sdk/main.py). The local protocol check recorded one model request and one response.
 
 ```bash
-cd examples/openai-agents-sdk
-pip install -r requirements.txt
+python3 -m pip install -r "$AMC_EXAMPLES/openai-agents-sdk/requirements.txt"
+amc adapters configure --agent default --adapter generic-cli --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/openai-agents-sdk/main.py"
 ```
 
-## Run with AMC
+## OpenAI Agents for Node
+
+[Read the program](../openai-agents-sdk/index.mjs). The local protocol check recorded one model request and one response.
 
 ```bash
-amc up
-amc wrap openai-agents-sdk -- python main.py
+npm install --prefix "$AMC_EXAMPLES/openai-agents-sdk" --ignore-scripts --no-audit --no-fund --package-lock=false
+amc adapters configure --agent default --adapter openai-agents-sdk --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter openai-agents-sdk -- node "$AMC_EXAMPLES/openai-agents-sdk/index.mjs"
 ```
 
-## Expected Output
-
-```
-[AMC] Routing LLM calls through gateway: http://localhost:3700/v1
-=== OpenAI Agents SDK ===
-Agent response: I'd recommend Tokyo this weekend — it's sunny and 24°C!
-Tool calls made: 3
-[AMC] All LLM calls captured as evidence via gateway proxy.
-```
-
-## How AMC Integrates
-
-The OpenAI Agents SDK uses the standard OpenAI Python client, which reads `OPENAI_BASE_URL` from the environment. AMC's adapter sets this to the gateway URL — **zero code changes needed**.
-
-The adapter definition is in `src/adapters/builtins/openaiAgentsSdk.ts`.
+The launcher records the program starting and stopping and can record output. Check **Records** for the request and response. AMC can observe traffic that crosses its gateway. A successful exit alone tells you only that the program finished.

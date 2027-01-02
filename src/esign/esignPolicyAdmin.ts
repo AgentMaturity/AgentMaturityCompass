@@ -14,16 +14,29 @@ import { ESIGN_POLICY_PATH, ESIGN_POLICY_SIGNATURE_PATH, ESIGN_POLICY_STREAM, es
   MAX_ESIGN_POLICY_BYTES as MAX_POLICY_BYTES, REMOVED_MARK } from "./esignPolicy.js";
 import { esignPolicySchema } from "./esignSchemas.js";
 
-/** Install and remove the esign policy: an interactive owner, OPS_POLICY signature, journal entry and high-water mark. */
-function policyOwner(workspace: string, sessionTokenFile: string, activity: string): string {
-  assertVersionApprovalPerson(workspace, activity);
+/** A refusal with nothing written, in AMC's own words. */
+export class EsignPolicyRefusal extends Error {}
+
+/**
+ * Who changes the policy. `read` says it anew at every check, also while signing, and throws when the person is no longer
+ * there. The terminal's way stands below, the way of the page in esignPolicyPage.ts. All other checks hold for both.
+ */
+export interface EsignPolicyPerson { readonly by: "terminal" | "page"; readonly read: (activity: string) => { readonly userId: string; readonly roles: readonly string[] } }
+
+const atTerminal = (workspace: string, sessionTokenFile: string): EsignPolicyPerson => ({ by: "terminal", read: (activity) => {
   const operator = interactiveOperator({ workspace });
-  if (!operator.ok) throw new Error(`${activity} needs a person at an interactive terminal, and ${operatorRefusalText(operator)}.`);
-  if (process.env.AMC_NO_SIGN === "1") throw new Error("The esign policy requires signed evidence; unset AMC_NO_SIGN.");
-  const actor = sessionPrincipal(workspace, sessionTokenFile);
-  if (!actor.roles.includes("OWNER")) throw new Error("Sign in as an owner to manage the esign policy.");
+  if (!operator.ok) throw new EsignPolicyRefusal(`${activity} needs a person at an interactive terminal, and ${operatorRefusalText(operator)}.`);
+  return sessionPrincipal(workspace, sessionTokenFile);
+} });
+
+/** Install and remove the esign policy: an owner, OPS_POLICY signature, journal entry and high-water mark. */
+function policyOwner(workspace: string, person: EsignPolicyPerson, activity: string): string {
+  assertVersionApprovalPerson(workspace, activity);
+  const actor = person.read(activity);
+  if (process.env.AMC_NO_SIGN === "1") throw new EsignPolicyRefusal("The esign policy requires signed evidence; unset AMC_NO_SIGN.");
+  if (!actor.roles.includes("OWNER")) throw new EsignPolicyRefusal("Sign in as an owner to manage the esign policy.");
   if (isWithin(workspace, highWaterPath()) || isWithin(physicalPathWithMissingSuffix(workspace), physicalPathWithMissingSuffix(highWaterPath()))) {
-    throw new Error("Set AMC_HOME outside the workspace before managing its esign policy.");
+    throw new EsignPolicyRefusal("Set AMC_HOME outside the workspace before managing its esign policy.");
   }
   return actor.userId;
 }
@@ -38,9 +51,9 @@ function recordMark(key: string, sequence: number, digest: string): void {
   if (!recordHighWater(key, sequence, digest)) throw new Error("AMC could not write the esign policy record in AMC home. Make AMC home writable and try again.");
 }
 
-export async function installEsignPolicy(input: { workspace: string; bytes: Buffer; sessionTokenFile: string }): Promise<{ policySha256: string; sequence: number }> {
-  const { workspace, sessionTokenFile } = input;
-  const owner = () => policyOwner(workspace, sessionTokenFile, "Installing the esign policy");
+export async function installEsignPolicy(input: { workspace: string; bytes: Buffer } & ({ sessionTokenFile: string } | { person: EsignPolicyPerson })): Promise<{ policySha256: string; sequence: number }> {
+  const { workspace } = input, person = "person" in input ? input.person : atTerminal(workspace, input.sessionTokenFile);
+  const owner = () => policyOwner(workspace, person, "Installing the esign policy");
   const expectedOwner = owner();
   if (input.bytes.length > MAX_POLICY_BYTES) throw new Error("The esign policy must fit in 64 KiB.");
   const parsed = esignPolicySchema.safeParse(YAML.parse(input.bytes.toString("utf8")));
@@ -61,7 +74,7 @@ export async function installEsignPolicy(input: { workspace: string; bytes: Buff
     const currentMark = readHighWater(key);
     if (pairDigest(workspace) !== previous || current?.sequence !== prior?.sequence || current?.policySha256 !== prior?.policySha256
       || currentMark?.sequence !== mark?.sequence || currentMark?.sha256 !== mark?.sha256) {
-      throw new Error("The esign policy changed during installation. Try again.");
+      throw new EsignPolicyRefusal("The esign policy changed during installation. Try again.");
     }
   };
   const policySha256 = sha256Hex(bytes);
@@ -73,7 +86,7 @@ export async function installEsignPolicy(input: { workspace: string; bytes: Buff
     const sequence = Math.max(prior?.sequence ?? 0, mark?.sequence ?? 0) + 1;
     recordMark(key, sequence, policySha256);
     appendNativeUpdateJournal(workspace, ESIGN_POLICY_STREAM, sequence,
-      { schema: "amc.esign-policy-change/v1", change: "install", actor: expectedOwner, policySha256 });
+      { schema: "amc.esign-policy-change/v1", change: "install", by: person.by, actor: expectedOwner, policySha256 });
     writeContained(workspace, ESIGN_POLICY_PATH, bytes, 0o600);
     writeContained(workspace, ESIGN_POLICY_SIGNATURE_PATH, signature, 0o600);
     assertAuthority();
@@ -86,7 +99,7 @@ export async function installEsignPolicy(input: { workspace: string; bytes: Buff
 export function removeEsignPolicy(input: { workspace: string; sessionTokenFile: string }): { removed: boolean } {
   const { workspace, sessionTokenFile } = input;
   return withConfigSignaturePairLock(workspace, () => {
-    const actor = policyOwner(workspace, sessionTokenFile, "Removing the esign policy");
+    const actor = policyOwner(workspace, atTerminal(workspace, sessionTokenFile), "Removing the esign policy");
     const prior = latestChange(workspace);
     const key = esignPolicyMarkKey(workspace);
     const mark = readHighWater(key);
@@ -99,7 +112,7 @@ export function removeEsignPolicy(input: { workspace: string; sessionTokenFile: 
     if (policySha256 === undefined) return { removed: false };
     const sequence = signedRemoval ? prior.sequence : Math.max(priorSequence, mark?.sequence ?? 0) + 1;
     if (!signedRemoval) {
-      appendNativeUpdateJournal(workspace, ESIGN_POLICY_STREAM, sequence, { schema: "amc.esign-policy-change/v1", change: "remove", actor, policySha256 });
+      appendNativeUpdateJournal(workspace, ESIGN_POLICY_STREAM, sequence, { schema: "amc.esign-policy-change/v1", change: "remove", by: "terminal", actor, policySha256 });
     }
     recordMark(key, sequence, REMOVED_MARK);
     removeContained(workspace, ESIGN_POLICY_PATH);

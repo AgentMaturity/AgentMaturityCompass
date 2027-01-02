@@ -257,11 +257,11 @@ amc sector pack list --station health
 # Score an agent against a sector pack (the registered command is `pack run`; the agent comes from the global --agent selector)
 amc --agent my-agent sector pack run --pack digital-health-record --baseline
 
-# Get compliance gaps for a pack
-amc sector gaps --pack clinical-trials --agent my-agent
+# Show the compliance gaps of an agent in a domain (`amc sector list` names the domains)
+amc sector gaps --domain health --agent my-agent
 
 # Full sector report
-amc sector report --pack drug-discovery --agent my-agent --output reports/drug-discovery.md
+amc sector report --domain health --agent my-agent --output reports/health.md
 ```
 
 ---

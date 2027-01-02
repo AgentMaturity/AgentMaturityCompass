@@ -19,6 +19,8 @@ import type { EvalTask } from "../eval/suiteSchema.js";
 const SPLIT_SEED = "amc-evolve/v1";
 const FAMILY_TAG = "family:";
 const MIN_TEST_FAMILIES = 5;
+/** The tag AMC-Bench puts on its held-out tasks (examples/eval-suites/b-*); the loop never tunes on them. */
+const HELD_OUT_TAG = "amc-bench:holdout";
 /** The case digest's version: 2 hashes an omitted `required` like `required: true` (version 1 did not). */
 export const CASE_DIGEST_VERSION = 2;
 
@@ -85,8 +87,15 @@ function refuseRepeatedContent(families: readonly EvolveFamily[]): void {
 }
 const pick = (families: readonly EvolveFamily[], keys: readonly string[]): EvolveFamily[] => families.filter((family) => keys.includes(family.key));
 
+/** Refuses a suite holding AMC-Bench held-out cases: the loop's main and safety suites both decide what is kept, so neither may hold them. */
+export function refuseHeldOut(loaded: LoadedSuite, name: string): void {
+  const heldOut = loaded.suite.tasks.filter((task) => task.tags.includes(HELD_OUT_TAG)).length;
+  if (heldOut > 0) throw new Error(`${name} holds ${heldOut} case${heldOut === 1 ? "" : "s"} tagged ${HELD_OUT_TAG}; held-out cases are never used for tuning, so give the loop a suite without them. Nothing was run.`);
+}
+
 /** Train, select and test families, about half, a quarter and a quarter. Refuses when test would hold fewer than five families. */
 export function drawSplits(loaded: LoadedSuite): EvolveSplits {
+  refuseHeldOut(loaded, "the suite");
   const families = familiesOf(loaded);
   refuseRepeatedContent(families);
   const population = (rows: readonly EvolveFamily[]) => rows.map((family) => ({ id: family.key, stratum: "all" }));

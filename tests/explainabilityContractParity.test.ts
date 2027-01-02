@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { ARCHIVED_PACKAGE_ENTRIES_SHA256, ARCHIVED_PACKAGE_MANIFEST_SHA256, packageEntriesSha256 } from "./helpers/packageEntries.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { compileFunction } from "node:vm";
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { getQuestionSet } from "../src/diagnostic/questionSets.js";
@@ -58,7 +59,7 @@ function originalModule<T>(file: string, applyForwardEdits = true): T {
   // Both original modules execute intact. Their value dependencies are the actual unchanged modules.
   const dependencies: Record<string, unknown> = { "../utils/hash.js": realHash, "../utils/json.js": realJson,
     ...(source.includes('from "./levelSemantics.js"') ? { "./levelSemantics.js": levelSemantics } : {}) };
-  new Function("exports", "require", compiled.outputText)(exports, (specifier: string) => {
+  compileFunction(compiled.outputText, ["exports", "require"], { filename: file })(exports, (specifier: string) => {
     if (!(specifier in dependencies)) throw new Error("Unexpected original dependency: " + specifier);
     return dependencies[specifier];
   });
@@ -87,7 +88,7 @@ for (const expression of expressions) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
   try {
-    fixtures.push(new Function("getQuestionSet", "DAY_MS", compiled)(getQuestionSet, 24 * 60 * 60 * 1000) as Input);
+    fixtures.push(compileFunction(compiled, ["getQuestionSet", "DAY_MS"])(getQuestionSet, 24 * 60 * 60 * 1000) as Input);
   } catch (error) {
     // Only self-contained literal fixture calls are selected; references to test-local setup are held.
     if (!(error instanceof ReferenceError)) throw error;
@@ -107,7 +108,7 @@ const obsInput = structuredClone(fixtures.find(input => {
   const report = originalQuestion.buildQuestionExplainabilityReport(input);
   return report.replayable && !report.failClosed && input.rows.length === 1;
 })!);
-obsInput.rows[0].obsStudioDrilldownLens = [new Function("buildWatchObsStudioSourceArtifactLinks", obsCode)(buildWatchObsStudioSourceArtifactLinks)];
+obsInput.rows[0].obsStudioDrilldownLens = [compileFunction(obsCode, ["buildWatchObsStudioSourceArtifactLinks"])(buildWatchObsStudioSourceArtifactLinks)];
 fixtures.push(obsInput);
 const lensKeys = ["ragFlowDiagnostics", "incidentTriageLens", "benchmarkSubmissionLens", "testSuiteEvaluationLens",
   "evalAiLibraryQuestionLens", "openModelRagQuestionLens", "opikEvaluationQuestionLens", "deepEvalQuestionLens",

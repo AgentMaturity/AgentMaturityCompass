@@ -1,8 +1,9 @@
 import { fork } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ControlFileLockError, acquireControlFileLock } from "../src/lifecycle/controlFileLock.js";
 import { appendReviewedDatasetCase, compareDatasetRevisions, datasetFile, datasetHistory, editDataset, readDatasetRevision, rollbackDataset } from "../src/eval/datasetRevisions.js";
 
 let root: string;
@@ -53,6 +54,16 @@ describe("immutable dataset revisions", () => {
     const path = datasetFile(root, "set");
     const damaged = JSON.parse(readFileSync(path, "utf8")); damaged.category = "edited"; writeFileSync(path, JSON.stringify(damaged));
     expect(() => readDatasetRevision(root, "set", base.revision)).toThrow("differs");
+  });
+
+  it("waits for a live process to finish claiming a dead writer’s lock", () => {
+    const token = "00000000-0000-4000-8000-000000000001";
+    const queue = join(root, ".dataset-locks");
+    mkdirSync(queue);
+    const claim = join(queue, token + ".reap-" + process.pid + "-00000000-0000-4000-8000-000000000002.json");
+    writeFileSync(claim, JSON.stringify({ pid: 2_147_483_647, token }));
+    linkSync(claim, join(root, ".dataset.lock"));
+    expect(() => acquireControlFileLock({ root, name: "dataset", timeoutMs: 0 })).toThrow(ControlFileLockError);
   });
 
   it("serializes competing processes and recovers after a process exits at the prepublication boundary", async () => {

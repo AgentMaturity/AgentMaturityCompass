@@ -30,9 +30,9 @@ describe("AMC public comparison identity and claim boundary", () => {
     expect(html).toContain('<link rel="canonical" href="https://agentmaturity.co/compare.html">');
     expect(html).toContain('<meta property="og:image" content="https://agentmaturity.co/og-card.png">');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image">');
-    expect(html).toContain('class="comparison-wordmark"');
-    expect(html).toContain('amc<span class="brand-cursor">_</span><span class="surface-name">compare</span>');
-    expect(html).toContain('class="comparison-tagline">Evidence over claims.</span>');
+    expect(html).toContain('class="o-home"');
+    expect(html).toContain('role="img" aria-label="AMC"');
+    expect(html).toContain('Evidence over claims.');
     expect(html).toContain('data-reviewed="2026-07-10"');
     expect(html).toContain('<img src="og-card.png"');
     expect(html).not.toMatch(/<(?:a|h1|h2|h3|button)[^>]*>[^<]*\p{Extended_Pictographic}/u);
@@ -83,18 +83,18 @@ describe("AMC public comparison identity and claim boundary", () => {
   test("uses semantic landmarks, a captioned comparison table that says it scrolls, and accessible persistent theme state", () => {
     const html = read("website/compare.html");
     const script = read("website/compare.js");
-    expect(html).toContain('<nav class="comparison-topbar"');
+    expect(html).toContain('<nav class="o-nav"');
     expect(html).toContain('<main id="main-content"');
-    expect(html).toContain('<footer class="comparison-footer"');
+    expect(html).toContain('<footer class="o-foot"');
     expect(html).toContain('<p class="scroll-hint">Swipe the table sideways to see every column.</p>');
     expect(html).toContain('<div class="table-region" role="region"');
     expect(html).toContain("<caption>");
-    expect(html).toContain('id="themeToggle"');
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('id="o-theme" aria-label="Appearance"');
+    expect(html).toContain('<option value="auto">Auto</option>');
     expect(script).toContain("scrollWidth > region.clientWidth");
     expect(script).toContain('region.setAttribute("tabindex", "0")');
-    expect(script).toContain("localStorage.setItem(\"amc-theme\", theme)");
-    expect(script).toContain("Switch to dark theme");
-    expect(script).toContain("Switch to light theme");
+    const shared = read("website/look/site.js");
+    expect(shared).toContain('localStorage.setItem("amc-theme", picker.value)');
+    for (const theme of ["dark", "light"]) expect(html).toContain(`<option value="${theme}">`);
   });
 });

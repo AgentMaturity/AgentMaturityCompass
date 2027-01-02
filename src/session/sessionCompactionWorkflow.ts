@@ -21,7 +21,8 @@ export function snapshotReleasedSession(workspace: string, sessionId: string, tr
   // the same reader's change fence; this is still read-only, not writer admission.
   const reader = openHistoryReader(workspace);
   try {
-    const integrity = verifyLedgerIntegrity(reader.workspace, { trust });
+    // A writer's preflight (compaction, queued-message withdrawal): recording goes on after an incident, so no checkpoint comparison.
+    const integrity = verifyLedgerIntegrity(reader.workspace, { trust, checkpointComparison: false });
     if (!integrity.chain.ok) {
       throw new Error(`This workspace has session evidence that failed verification. ${ORPHAN_GUIDANCE} ${integrity.chain.errors.slice(0, 3).join("; ")}`);
     }

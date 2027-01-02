@@ -85,7 +85,7 @@ export type DiagnosticReportClaimInput = DiagnosticEvidenceReadinessInput
 export function envelopeForDiagnosticReport(report: DiagnosticReportClaimInput, now: number): ClaimEnvelope {
   const coverage = report.evidenceTrustCoverage;
   const layers = report.layerScores;
-  const level = layers.length === 0 ? null : layers.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / layers.length;
+  const level = report.questionApplicability?.status === "over_limit" || layers.length === 0 ? null : layers.reduce((sum, layer) => sum + layer.avgFinalLevel, 0) / layers.length;
   const readiness = evaluateDiagnosticEvidenceReadiness(report);
   const envelope = evaluateClaimEligibility({
     producer: `diagnostic:${report.agentId}`,

@@ -11,7 +11,7 @@ Works for ChatGPT/Claude/Gemini exports and generic JSON or text logs:
 ```bash
 amc ingest ./my-traces.json --type generic_json
 amc ingest ./chatgpt-export/ --type chatgpt
-amc                              # rescore with the new evidence
+amc --no-menu                    # rescore with the new evidence
 ```
 
 Verified example (any JSON array of messages works):
@@ -91,11 +91,11 @@ amc adapters run --agent my-agent --adapter claude-cli -- claude -p "triage the 
 amc adapters run --agent my-agent --adapter generic-cli -- python my_agent.py
 ```
 
-The built-in adapters cover LangChain, CrewAI, AutoGen, Claude Code, Gemini, OpenClaw, Hermes and more; `amc adapters list` names them:
+The [launcher guides](adapters/README.md) describe which processes and requests AMC can record. Help commands let you check the launcher without asking a model to do work.
 
 ```bash
 amc adapters detect
-amc adapters run --agent my-agent --adapter hermes-cli -- hermes -z "summarize this repo"
+amc adapters run --agent default --adapter hermes-cli -- --help
 ```
 
 `amc wrap` still runs but is deprecated; use `amc adapters run`.
@@ -106,13 +106,13 @@ If traces already flow to an observability pipeline (OTLP, Langfuse, Helicone, D
 
 ```bash
 amc watch connect --help      # provider-specific connection options
-amc watch alerts              # live checks: cost spikes, error rates, leakage patterns
+amc watch alerts --agent <id>  # live checks: cost spikes, error rates, leakage patterns
 ```
 
 ## Then prove it
 
 ```bash
-amc                           # rescore: watch evidence coverage climb
+amc --no-menu                 # rescore: watch evidence coverage climb
 amc bundle export --run <runId> --out evidence.amcbundle
 amc bundle verify evidence.amcbundle --pubkey <recorded-auditor.pub> --expect-monitor <recorded-monitor-sha256>   # anyone can verify offline with the recorded keys
 ```

@@ -10,6 +10,10 @@
  *   process_lost by liveness; a live executor of this process is never swept, however old its heartbeat; a retry while
  *   it runs is refused; after the sweep a retry runs it to completion.
  */
+import { readFileSync, writeFileSync } from "node:fs";
+import * as resources from "../../src/enforce/resourceManifest.js";
+import { agentTypedMultiAgentGraphPath } from "../../src/fleet/typedGraph.js";
+import { setMode } from "../../src/mode/mode.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { pendingExecutors } from "../../src/a4/a4Gates.js";
 import { completeStage, retryEffect, runA4Effect, sweepA4Effects } from "../../src/a4/a4Effects.js";
@@ -137,4 +141,57 @@ describe("scenario: effect drift and crash", () => {
     expect(ran).toMatchObject({ kind: "EFFECT_FINISHED" });
     expect((await j.p.get(j.t.alice)).body.data).toMatchObject({ stage: "adapt" });
   });
+});
+
+test.each(["own build", "edited graph", "agent mode", "new manifest", "later baseline", "no build"])("Assemble proposes again with %s", async situation => {
+  const j = await Journey.start();
+  const { alice, workspace } = j.t;
+  await j.throughAspire();
+  const agentId = String((await j.p.get(alice)).body.data!.agentId);
+  const path = agentTypedMultiAgentGraphPath(workspace, agentId);
+  const signed = readFileSync(path);
+  if (situation !== "no build") {
+    await j.propose("assemble", ASSEMBLE_ANSWERS);
+    expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
+    await j.p.ok(alice, "/stages/assemble/build");
+    expect(readFileSync(path)).not.toEqual(signed);
+  }
+  const edited = () => JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), createdAt: "2020-01-01T00:00:00.000Z" });
+  if (situation === "edited graph" || situation === "no build") writeFileSync(path, edited());
+  const nextGraph = edited();
+  if (situation === "agent mode") setMode(workspace, "agent");
+  const before = readFileSync(path);
+  if (situation === "later baseline") {
+    writeFileSync(path, nextGraph);
+    const change = resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: true });
+    resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: false, confirmManifestId: change.proposal.currentManifestId });
+    // A person chooses the old graph again after the signed baseline moved.
+    writeFileSync(path, before);
+  }
+  const restore = resources.restoreEnforceResourceSnapshot;
+  const watch = vi.spyOn(resources, "restoreEnforceResourceSnapshot");
+  if (situation === "new manifest") watch.mockImplementationOnce(input => {
+    // The active manifest at restore time differs from the one observed at proposal time.
+    const change = resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: true });
+    resources.applyEnforceResourceLifecycle({ workspace, agentId, dryRun: false, confirmManifestId: change.proposal.currentManifestId });
+    writeFileSync(path, Buffer.from(nextGraph));
+    return restore(input);
+  });
+  try {
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, capabilities: ["Summarise replies"] }, {}, []);
+    const baseline = await j.item("baseline_manifest");
+    if (situation === "own build") {
+      expect(readFileSync(path)).toEqual(signed);
+      expect(baseline?.status).toBe("READY");
+    } else {
+      if (situation === "new manifest") {
+        expect(watch).toHaveBeenCalledOnce();
+        expect(readFileSync(path)).toEqual(Buffer.from(nextGraph));
+      } else {
+        expect(watch).not.toHaveBeenCalled();
+        expect(readFileSync(path)).toEqual(before);
+      }
+      expect(baseline).toMatchObject({ status: "BLOCKED", reasonCodes: ["BASELINE_DRIFTED"] });
+    }
+  } finally { watch.mockRestore(); }
 });

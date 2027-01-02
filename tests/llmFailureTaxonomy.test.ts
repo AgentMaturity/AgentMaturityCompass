@@ -51,7 +51,10 @@ describe("provider HTTP classification", () => {
     ["OpenAI chat and Responses", body({ error: { message: "The model `gpt-x` does not exist or you do not have access to it.", type: "invalid_request_error", param: null, code: "model_not_found" } })],
     ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "model: claude-x-20990101" } })],
     ["Gemini", body({ error: { code: 404, message: "models/gemini-x is not found for API version v1beta, or is not supported for generateContent.", status: "NOT_FOUND" } })],
-    ["DeepSeek", body({ error: { message: "Model Not Exist", type: "invalid_request_error", param: null, code: "invalid_request_error" } })]
+    ["DeepSeek", body({ error: { message: "Model Not Exist", type: "invalid_request_error", param: null, code: "invalid_request_error" } })],
+    ["vLLM", body({ error: { message: "The model `made-up/x-8b` does not exist.", type: "NotFoundError", param: "model", code: 404 } })],
+    ["Ollama", body({ error: "model 'made-up:8b' not found" })],
+    ["an older Ollama", body({ error: "model \"made-up\" not found, try pulling it first" })]
   ])("%s missing-model 404 is MODEL_UNAVAILABLE", (_provider, detail) => {
     expect(httpFailureCode(404, detail)).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
   });
@@ -60,14 +63,18 @@ describe("provider HTTP classification", () => {
     ["Anthropic", body({ type: "error", error: { type: "not_found_error", message: "Not found. Check the model documentation for the right path." } })],
     ["Gemini", body({ error: { code: 404, message: "Requested entity was not found. See the model list.", status: "NOT_FOUND" } })],
     ["DeepSeek", body({ error: { message: "Model route not found", type: "invalid_request_error", code: "invalid_request_error" } })],
+    ["vLLM", body({ error: { message: "The LoRA adapter `x` does not exist for this model.", type: "NotFoundError", code: 404 } })],
+    ["Ollama", body({ error: "the model page was not found" })],
     ["a plain-text body", "model_not_found"],
     ["an empty body", ""]
   ])("%s unrelated 404 that mentions a model stays HTTP_404", (_provider, detail) => {
     expect(httpFailureCode(404, detail)).toBe("HTTP_404");
   });
 
-  it("does not read a model error on a status other than 404", () => {
-    expect(httpFailureCode(400, JSON.stringify({ error: { code: "model_not_found", message: "x" } }))).toBe(LLM_FAILURE_CODE.INVALID_REQUEST);
+  it("recognizes a missing model on 400 and keeps other client errors outside 400 and 404 distinct", () => {
+    const detail = body({ error: { code: "model_not_found", message: "x" } });
+    expect(httpFailureCode(400, detail)).toBe(LLM_FAILURE_CODE.MODEL_UNAVAILABLE);
+    expect(httpFailureCode(422, detail)).toBe("HTTP_422");
   });
 
   it("checks quota wording BEFORE the 429 status", () => {

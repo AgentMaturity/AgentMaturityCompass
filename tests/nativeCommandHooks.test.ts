@@ -21,6 +21,9 @@ import {
 } from "../src/extensions/nativeCommandHookConfig.js";
 import { denyPromptByCommandHooks, NativeCommandHooks, promptHookRefusal } from "../src/extensions/nativeCommandHooks.js";
 import { workspaceNativeHooks } from "../src/extensions/nativeHookRuntime.js";
+import { stopped } from "../src/console/assets/chat/workFacts.js";
+import { modelFacingDenialReason } from "../src/agent/commandHookEvents.js";
+import { openPersonHooks } from "../src/extensions/personHooks.js";
 import { hookChildPath } from "../src/extensions/nativeCommandHookArgv.js";
 import { openAgentSession } from "../src/agent/agentSession.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
@@ -87,6 +90,13 @@ const runtime = (root: string) => {
 };
 const execution = (name: string, args: Record<string, unknown> = { path: "x" }) => ({ token: "t", callId: "call-1", rootCallId: "call-1", name, agentId: "default",
   workspace: "/w", actionClass: "WRITE_LOW" as const, requestedMode: "EXECUTE" as const, effectiveMode: "EXECUTE" as const, arguments: args, parentToken: null });
+
+// The local-server permission notice can precede the refusal. Require one recorded refusal, independent of stderr ordering.
+function refusedMcpSession(errors: readonly string[]): string {
+  const matches = errors.flatMap(line => /^MCP prompt refused in session ([\w-]+)\./.exec(line)?.[1] ?? []);
+  expect(matches, errors.join("\n")).toHaveLength(1);
+  return matches[0]!;
+}
 
 function mcpPromptCli(root: string, operatorText: string, serverText: string) {
   initWorkspace({ workspacePath: root, agentId: "default", trustBoundaryMode: "isolated" });
@@ -193,7 +203,9 @@ describe("trust on this machine", () => {
     writeFileSync(policy, "process.exit(2) // the import, not the named script, changed");
     const second = execution("fs.write");
     await hooks.prepare(second); // the same runtime instance re-checks the tree before every spawn
-    expect(hooks.guard(second)).toContain(".amc/hooks/lib/policy.js changed since this machine trusted");
+    const reason = hooks.guard(second);
+    expect(reason).toContain(".amc/hooks/lib/policy.js changed since this machine trusted");
+    expect(stepRefusal(reason)).toContain("AMC cannot use the hooks of this folder");
     expect(await hooks.observe({ kind: "turn-end", turn: 1 })).toMatchObject([{ code: "HOOKS_UNTRUSTED" }]);
     expect(loadNativeCommandHooks(root)).toMatchObject({ status: "untrusted", sha256, reason: expect.stringContaining(".amc/hooks/lib/policy.js changed since this machine trusted it") });
     expect(trustNativeCommandHooks(root, markOf(root)).references[1]?.sha256).toBe(sha256Hex(Buffer.from("process.exit(2) // the import, not the named script, changed")));
@@ -322,7 +334,7 @@ describe("decisions", () => {
     expect(i).toMatchObject({ hook_event_name: "PreToolUse", session_id: "session-1", cwd: root, tool_name: "fs.write", tool_use_id: "call-1",
       action_class: "WRITE_LOW", requested_mode: "EXECUTE", tool_input: call.arguments, tool_input_truncated: false, tool_input_bytes: Buffer.byteLength(JSON.stringify(call.arguments)) });
     // macOS injects __CF_USER_TEXT_ENCODING into every child; nothing else reaches the hook.
-    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_WORKSPACE", "HOME", "PATH"]);
+    expect(env.filter((name: string) => !name.startsWith("__CF_"))).toEqual(["AMC_HOOK_EVENT", "AMC_HOOK_FILES", "AMC_STARTED_BY_AI", "AMC_WORKSPACE", "HOME", "PATH"]);
   });
   it.each([
     ["exit 2 with a stderr reason", "process.stderr.write('no writes on Friday');process.exit(2)", "no writes on Friday"],
@@ -491,7 +503,7 @@ describe("real surfaces", () => {
     try {
       // Shared sessions answer remote hosts (ACP, SDK, Studio): a fixed code and words, never the hook's text or a local path.
       const refused = { ok: false, failureCodes: ["AMC_PROMPT_HOOK_REFUSED"],
-        reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model. Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or review the hooks with amc native-extension hooks inspect." };
+        reason: "A prompt hook in this workspace refused the prompt before it was queued. Nothing was sent to the model. Which hook refused is recorded with this session's hook runs (open the session from Records in the console); to see its own message, run the same prompt with amc agent-loop run in the workspace folder. Change the prompt, or look at the hooks on the page Hooks in the console: the ones of this workspace, your own for all folders and the ones that your organisation requires." };
       expect(await session.prompt("my password is hunter2")).toEqual(refused);
       expect(await session.prompt("/deploy prod")).toEqual(refused);
       // A secret in a later text part, after an image, is still submitted: the hook sees every text part.
@@ -551,7 +563,7 @@ describe("real surfaces", () => {
     const opening = inputs.at(-1)!;
     expect(opening.startsWith(`${operatorText ? `${operatorText}\n\n` : ""}[amc: MCP prompt mcp:fixture/greeting `)).toBe(true);
     expect(opening).toContain(`\n${serverText}\n[amc: end of MCP prompt mcp:fixture/greeting `);
-    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const id = refusedMcpSession(result.errors);
     const rows = readNativeSessionEvents(root, id);
     expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", exitCode: 2 })]);
     const promptEvidence = rows.map(row => JSON.parse(row.meta_json)).filter(meta => meta.auditType === "NATIVE_MCP_PROMPT");
@@ -566,7 +578,7 @@ describe("real surfaces", () => {
     const result = await fixture.prompt();
     expect(result.fail).toHaveBeenCalledOnce();
     expect(result.errors.join("\n")).toContain("the MCP opening message exceeds 131072 bytes");
-    const id = result.errors[0]!.match(/MCP prompt refused in session ([\w-]+)/)![1]!;
+    const id = refusedMcpSession(result.errors);
     const rows = readNativeSessionEvents(root, id);
     expect(projectHookRuns(rows)).toEqual([expect.objectContaining({ event: "UserPromptSubmit", decision: "deny", code: "INPUT_TOO_LARGE" })]);
     expect(rows.filter(row => row.event_type === "request/header")).toEqual([]);
@@ -602,4 +614,59 @@ describe("real surfaces", () => {
     expect(JSON.parse(amc("untrust", "--json").stdout)).toMatchObject({ ok: true, retired: true });
     expect(JSON.parse(amc("inspect", "--json").stdout).status).toBe("untrusted");
   }, 60_000);
+});
+
+function stepRefusal(reason: string | undefined): string {
+  if (!reason) throw new Error("Expected a hook refusal");
+  const denied = modelFacingDenialReason({ reason, guardLabel: "native-extensions" } as Parameters<typeof modelFacingDenialReason>[0]);
+  return stopped({ text: "fs.write file", status: "failed", refused: { by: "rule" }, output: "[amc] guard denied: " + denied });
+}
+
+describe("the hooks a person keeps for all folders", () => {
+  const allEvents = (program: string) => Object.fromEntries(["UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse"].map(event =>
+    [event, [{ hooks: [{ type: "command", command: [program] }] }]]));
+  const watch = { kind: "tool-end", turn: 1, step: 1, toolName: "fs.write", callId: "c9", ok: true, outputSha256: "a".repeat(64), outputBytes: 12 } as const;
+
+  it.each([2, 127, "project"] as const)("reports a personal hook refusal at each gate and once on stderr for a watcher (%s)", async exit => {
+    const root = workspace(), mine = openPersonHooks(), program = join(scripts, "check-" + exit), ran = join(root, "ran");
+    mkdirSync(join(mine, ".amc"), { recursive: true });
+    writeFileSync(program, `#!/bin/sh\necho ran >> "${ran}"\necho reason >&2\nexit ${exit === "project" ? 0 : exit}\n`, { mode: 0o700 });
+    install(mine, allEvents(program));
+    const mark = join(scripts, ".git");
+    if (exit === "project") mkdirSync(mark);
+    const why = exit === "project" ? "a project" : exit === 127 ? "The script did not find a command" : "reason";
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const hooks = workspaceNativeHooks(root, () => null)!, call = execution("fs.write");
+      expect(await denyPromptByCommandHooks({ workspace: root, prompt: "hello" })).toContain(why);
+      await hooks.prepare(call);
+      const reason = hooks.guard(call);
+      expect(reason).toContain(why);
+      expect(stepRefusal(reason)).toMatch(/^A hook stopped it: /);
+      expect(stepRefusal(reason)).toContain(why);
+      expect(await hooks.permissionRequest!(call, false)).toMatchObject({ deny: expect.stringContaining(why) });
+      for (let i = 0; i < 2; i++) expect(await hooks.observe(watch)).toMatchObject([{ code: exit === "project" ? "HOOK_SPAWN_FAILED" : "HOOK_FAILED" }]);
+      expect(stderr.mock.calls.filter(([line]) => String(line).includes(why))).toHaveLength(1);
+      expect(existsSync(ran)).toBe(exit !== "project");
+    } finally {
+      stderr.mockRestore();
+      if (exit === "project") rmSync(mark, { recursive: true });
+    }
+  });
+
+  it.each(["script", "second hook"])("names the personal file when a %s changes during a chat", async change => {
+    const root = workspace(), mine = openPersonHooks(), program = node(mine, "process.exit(0)");
+    const entry = { hooks: [{ type: "command", command: ["node", program[1]] }] };
+    install(mine, { PreToolUse: [entry] });
+    const hooks = workspaceNativeHooks(root, () => null)!, call = execution("fs.write");
+    await hooks.prepare(call);
+    expect(hooks.guard(call)).toBeUndefined();
+    if (change === "script") writeFileSync(join(mine, program[1]!), "process.exit(2)");
+    else install(mine, { PreToolUse: [entry, entry] }, false);
+    const next = execution("fs.write");
+    await hooks.prepare(next);
+    const reason = hooks.guard(next);
+    expect(reason).toContain("a file of your hooks for all folders changed");
+    expect(stepRefusal(reason)).toBe("AMC cannot use your hooks for all folders as they are now, so it stops this step. Look at them under Hooks. When they are fine there, start this chat again.");
+  });
 });

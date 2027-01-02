@@ -1,8 +1,11 @@
 # Plugin Development Guide
 
+The page **Add-ons** also holds the plugins for Claude Code, which bring skills and commands for your AIs. Those are
+explained in [Skills](NATIVE_SKILLS.md#claude-code-plugins). This guide is about add-ons for AMC itself.
+
 ## Overview
 
-AMC plugins are **content-only** extension bundles. They do not run code — this is a deliberate security decision. Plugins extend AMC through declarative assets: assurance packs, policy configurations, compliance maps, adapters, and more.
+AMC plugins are **content-only** extension bundles. They do not run code. This is a deliberate security decision. Plugins extend AMC through declarative assets: assurance packs, policy configurations, compliance maps, adapters, and more.
 
 ## Architecture
 
@@ -85,10 +88,9 @@ Plugins may include **declarative assets only**:
 
 ### 1. Initialize a Plugin
 
-```bash
-amc pack init
-# Follow the interactive prompts to set up your plugin structure
-```
+Create the `my-plugin` folder, its `manifest.json` and the `content` folders shown above. Check the manifest against the schema before signing. The separate `amc pack init` command creates a pack with `package.json`. It does not create the plugin manifest.
+
+In a new test workspace, `amc plugin init` initializes the signed workspace files.
 
 ### 2. Create an Assurance Pack
 
@@ -153,9 +155,14 @@ amc plugin print ./dist/my-plugin.amcplug
 
 ### 5. Test Locally
 
+Use a test registry that already lists the signed package. The install command takes a registry reference. To check a file on disk, use `amc plugin verify` with its path and publisher key as shown above.
+
 ```bash
-# Install in a test workspace
-amc plugin install --registry local ./dist/my-plugin.amcplug
+# Request installation from a configured test registry by ID and version.
+amc plugin install --registry <registry> <pluginId>@<version>
+
+# After the required reviewers approve the request, use its approval ID.
+amc plugin execute --approval-request <id>
 
 # Run assurance with your pack
 amc assurance run --pack my-custom-security-pack
@@ -186,11 +193,11 @@ content/                # All asset files
 
 ### Install-Time Security
 
-1. **Registry signature verification** — verifies package came from a trusted registry
-2. **Package hash verification** — SHA-256 integrity check against registry hash
-3. **Publisher allowlist** — only whitelisted publishers can be installed
-4. **Dual-control approval** — requires two authorized approvers
-5. **Startup integrity check** — fail-closed: tampering → `/readyz` returns 503
+1. AMC checks the signature of the registry.
+2. It compares the package hash with the registry's SHA-256 hash.
+3. It checks the publisher against the list of allowed publishers.
+4. Two authorized reviewers must approve the request.
+5. If the integrity check fails at startup, `/readyz` returns 503.
 
 ### Installed State
 
@@ -225,33 +232,62 @@ amc plugin print <file>                               # Inspect package contents
 amc plugin init                                # Initialize plugin workspace
 amc plugin workspace-verify                    # Verify all installed plugins
 amc plugin list                                # List installed plugins
+amc plugin off <name>                          # Stop an add-on and keep it
+amc plugin on <name>                           # Ask to use it again (needs approval)
 ```
 
 ### Install Lifecycle (Dual Control)
+
+Check the registry, plugin version and permissions. Each required reviewer follows the [approval steps](APPROVALS.md#cli) for the same request. Run the final command only after both decisions are recorded.
+
 ```bash
 amc plugin install --registry <registry> <plugin@version>
 amc approvals list --agent default --status pending
-amc approvals approve --agent default <id> --mode execute --reason "reason"
+amc approvals show --agent default <id>
+# Each required reviewer signs in separately and follows the private-session steps in APPROVALS.md.
 amc plugin execute --approval-request <id>
 ```
 
 ## Console
 
-The Compass Console at `/console/plugins` provides:
+In **Connections**, open **Add-ons** (`/console/plugins`) and switch to **Pro**. The part **Add-ons for AMC** has one card for each add-on that you have. The card names its maker, its version, the place that it came from and what it changes in AMC.
 
-- Installed plugin status and integrity monitoring
-- Registry browsing and search
-- Install / upgrade / remove request workflows
-- Approval-linked execution dashboard
-- Plugin compatibility alerts
+1. Press **Look for new ones**. AMC asks the places in your signed list then, and not before. A place that gives no answer is named.
+2. Press **Ask to add it**, or on a card **Upgrade** or **Remove it**. AMC fetches the package, checks it and writes a request. Nothing changes yet.
+3. The people who approve decide in **Approvals**. The request on the page Add-ons says what the add-on changes and how many people said yes.
+4. When enough people said yes, press **Finish it**.
+
+In a terminal, step 4 is `amc plugin execute --approval-request <id>`.
+
+AMC offers **Upgrade** only for a newer version from the same place and with the key of the same maker, and it refuses anything else that has the same short name. To use an add-on from another place or maker, remove yours first. When several places have the same short name, `amc marketplace install` asks for the whole id, such as `registry:<place>:<short name>`.
+
+The switch on a card stops an add-on and keeps it. AMC then loads nothing of it, and its code does not run. What runs already keeps the old state until it starts again.
+
+- Off counts at once, with an owner's password, when the add-on brings no rules and no tests. Otherwise it becomes a request like **Remove it**.
+- On is always a request, like adding one.
+- Another version of an add-on that is off stays off.
+- In a terminal: `amc plugin off <name>` and `amc plugin on <name>`.
+- An AMC from before this switch does not know it and would use the add-on again.
+
+What a card says about changes covers only what AMC uses today: ways to start an outside agent, kinds of agents and fields of work, and code. AMC checks the rules, tests, templates and other texts of an add-on, and does not use them yet.
+
+You set the places from a file, with `amc plugin registries-apply --file <file>`. **Show what comes with AMC** lists the tests and rules that AMC brings itself.
+
+A card shows a name and a description when the place writes them into its list: `amc plugin registry publish --words`. An AMC from before this option refuses such a list, so use it once everybody who reads the place has a newer one. Without it, the card shows the short name.
+
+### Connect a tool or message channel
+
+For a folder, web address or tool program, use **Connections**, **Connect something**, then **A tool for agents**. Choose **A folder** or **A web address** and enter the details, then **Look at the change** and sign it with your password ([NATIVE_MCP.md](NATIVE_MCP.md#give-agents-a-folder-or-an-address)). **Another program** leads to a form that adds it on the page ([NATIVE_MCP.md](NATIVE_MCP.md#add-one-on-the-page)). When you edit `.amc/tools.yaml` by hand, an owner runs `amc tools sign` afterwards. Check installed programs with `amc mcp list`.
+
+For Teams, choose **Messages to people** and follow the [channel steps](APPROVALS.md#lifecycle-delivery). Check delivery with `amc integrations status`.
 
 ## Best Practices
 
-1. **Version your assets** — include version fields in all YAML/JSON assets
-2. **Write clear descriptions** — other teams will use your plugin
-3. **Tag comprehensively** — tags drive discoverability in the registry
-4. **Test before publishing** — run `amc plugin verify` and test in a sandbox workspace
-5. **Record the AMC version you tested against** in your release notes; AMC does not read `amcApiVersion` yet
-6. **Keep assets small** — each asset should serve one clear purpose
-7. **Document assumptions** — add a README.md in your plugin root
-8. **Use SPDX licenses** — standard license identifiers only
+1. Include a version in every YAML and JSON asset.
+2. Describe what the plugin does for the team using it.
+3. Add tags so people can find it in the registry.
+4. Verify the package as shown above and test it in a sandbox workspace before publishing.
+5. Record the AMC version you tested in your release notes. AMC does not read `amcApiVersion` yet.
+6. Give each asset one clear purpose.
+7. Document assumptions in the plugin's README.md.
+8. Use standard SPDX license identifiers.

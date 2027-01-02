@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { withBenchImportLock } from "./benchImportLock.js";
-import { physicalPathWithMissingSuffix, isWithin } from "../utils/pathSafety.js";
+import { assertDistinctPath, physicalPathWithMissingSuffix, isWithin } from "../utils/pathSafety.js";
 import { ensureDir, writeFileAtomic } from "../utils/fs.js";
 import { canonicalize } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
@@ -49,6 +49,7 @@ export function publishVerifiedBenchImport(input: {
     // Two independent imports may publish the exact same authenticated index. Other cache changes still refuse.
     assertBenchImportFiles(input.cacheBefore, new Map(input.cache.map(row => [row.path, row.bytes])));
     assertBenchImportFiles(input.targetBefore);
+    for (const row of writes) assertDistinctPath(input.workspace, row.path);
     const completed: string[] = []; let attempted: string | null = null;
     try {
       for (const row of writes) { attempted = relative(input.workspace, row.path); ensureDir(dirname(row.path)); writeFileAtomic(row.path, row.bytes, 0o644); completed.push(attempted); }

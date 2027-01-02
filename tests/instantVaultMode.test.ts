@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +95,8 @@ describe("ensureInstantVaultMode signs only with the operator's passphrase", () 
   it("a refused AMC_VAULT_PASSPHRASE_FILE scores unsigned and says why", () => {
     const workspace = vaultWorkspace();
     const file = join(workspace, "..", "vault.pass");
-    writeFileSync(file, `${PASS}\n`, { mode: 0o644 });
+    writeFileSync(file, `${PASS}\n`, { mode: 0o600 });
+    chmodSync(file, 0o644); // Preserve the refused fixture mode even under umask 077.
     vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", file);
     const result = ensureInstantVaultMode(workspace);
     expect(result.noSign).toBe(true);

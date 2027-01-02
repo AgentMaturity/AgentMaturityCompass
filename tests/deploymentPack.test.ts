@@ -153,13 +153,13 @@ describe("Caddy upstream keep-alive (coordinator P2)", () => {
   });
 });
 
-describe("Helm chart 0.4.1 signed-control checkpoint root (LIVE-DEPLOY-15)", () => {
+describe("Helm chart 0.4.2 signed-control checkpoint root (LIVE-DEPLOY-15)", () => {
   it("roots signed-control checkpoints on the state claim, outside the workspace, in the chart and the raw manifests", () => {
     // Firewall, guardrail, legal-hold and compiled-control journals checkpoint under AMC_CONTROL_CHECKPOINT_DIR; its default
     // ($HOME/.amc/control-checkpoints) is on the read-only root filesystem, and the root must be outside the workspace.
     expect(read("deploy/helm/amc/templates/configmap.yaml")).toContain(
       "AMC_CONTROL_CHECKPOINT_DIR: {{ printf \"%s/control-checkpoints\" .Values.amcHomeState.mountPath | quote }}");
-    expect(YAML.parse(read("deploy/helm/amc/Chart.yaml")).version).toBe("0.4.1");
+    expect(YAML.parse(read("deploy/helm/amc/Chart.yaml")).version).toBe("0.4.2");
     const values = YAML.parse(read("deploy/helm/amc/values.yaml"));
     const rendered = `${values.amcHomeState.mountPath}/control-checkpoints`;
     expect(rendered.startsWith(`${values.workspace.mountPath}/`)).toBe(false);
@@ -203,8 +203,26 @@ describe("deployment pack assets", () => {
     expect(dockerfile).toContain("HEALTHCHECK");
   });
 
+  it("sends every file the image copies into the build context", () => {
+    const rules = read(".dockerignore").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#")).map(line => {
+      const glob = line.replace(/^!/, "").replace(/[.+^${}()|[\]\\]/g, "\\$&")
+        .replace(/\*\*\/|\*\*|\*/g, star => star === "**/" ? "(?:.*/)?" : star === "**" ? ".*" : "[^/]*");
+      return { kept: line.startsWith("!"), matches: new RegExp(`^${glob}(?:/|$)`) };
+    });
+    const left = (path: string): boolean => rules.reduce((out, rule) => rule.matches.test(path) ? !rule.kept : out, false);
+    const copied = read("Dockerfile").split("\n").filter(line => line.startsWith("COPY ") && !line.includes("--from="))
+      .flatMap(line => line.split(/\s+/).slice(1, -1).filter(part => !part.startsWith("--")));
+
+    expect(left("website/index.html")).toBe(true);
+    expect(left("sdk/python/tests/test_bridge_redaction.py")).toBe(true);
+    // The generated Python package carries this one test.
+    expect(left("sdk/python/tests/test_amc_client.py")).toBe(false);
+    expect(copied.length).toBeGreaterThan(20);
+    expect(copied.filter(path => left(path) || !existsSync(resolve(workspace, path)))).toEqual([]);
+  });
+
   it("does not advertise unverified GHCR quickstart images as published", () => {
-    const readme = read("README.md");
+    const readme = read("README.md") + read("docs/COMMANDS_BY_JOB.md");
     const publishing = read("docs/PUBLISHING.md");
     const audit = read("docs/archive/AUDIT_50_AGENTS_BATCH5.md");
 
@@ -304,7 +322,7 @@ describe("deployment pack assets", () => {
   it("persists <AMC home>/state, where anti-rollback marks live, in compose and the Helm chart (P1-08 review M4)", () => {
     const statePath = "/home/amc/.config/amc/state";
     for (const file of ["docker/docker-compose.yml", "deploy/compose/docker-compose.yml", "deploy/compose/docker-compose.tls.yml", "deploy/compose/docker-compose.studio-api.yml"]) {
-      expect(read(file), file).toMatch(new RegExp(`- [a-z_-]+:${statePath.replace(/\//g, "\\/")}`));
+      expect(read(file), file).toMatch(/- [a-z_-]+:\/home\/amc\/\.config\/amc\/state\b/);
     }
     expect(read("Dockerfile")).toContain(statePath);
     const values = read("deploy/helm/amc/values.yaml");

@@ -5,7 +5,7 @@ import type { EvidenceEvent } from "../types.js";
 import { operationalEvidenceProblems, type OperationalEvidenceOptions } from "../keys/operationalLedgerReader.js";
 
 export const ACP_MAX_SESSION_ROWS = 100_000;
-export const ACP_MAX_TURN_UPDATE_BYTES = 8 * 1024 * 1024;
+export const ACP_MAX_TURN_UPDATE_BYTES = 32 * 1024 * 1024;
 
 /** Authenticate each newly committed row before projecting it as native output. */
 export function validateAcpCommittedTail(workspace: string, sessionId: string, events: readonly EvidenceEvent[], from: number, previousHash: string | null, options: OperationalEvidenceOptions = {}): string | null {

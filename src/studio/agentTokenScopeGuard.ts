@@ -10,7 +10,9 @@
  * (leaseScopeSchema cannot name an action class), so the governor's
  * action-policy-execute condition decides for it.
  */
+import type { IncomingMessage } from "node:http";
 import { agentTokenWidenText, readAgentToken, studioAgentTokenMetaPath } from "./studioState.js";
+import { recordScopeRefusal } from "./toolhubIntentAuthority.js";
 import type { ActionClass } from "../types.js";
 
 /** The slice of the route auth context these checks read. */
@@ -18,11 +20,13 @@ export interface AgentTokenAuth {
   readonly isAdmin: boolean;
   readonly agentId: string | null;
   readonly username: string | null;
+  readonly staticGrantId?: string;
 }
 
-/** A scope refusal names the token grant that refused and how an operator widens it. */
-export function scopeRefusal(workspace: string, auth: AgentTokenAuth, scope: string): Record<string, unknown> {
+/** A scope refusal names the token grant that refused and how an operator widens it. A lease that refused leaves its record. */
+export function scopeRefusal(workspace: string, auth: AgentTokenAuth, scope: string, req: IncomingMessage): Record<string, unknown> {
   const body: Record<string, unknown> = { error: `missing scope ${scope}` };
+  if (auth.username === "agent-lease") recordScopeRefusal(workspace, req, scope);
   if (auth.agentId === null || auth.username !== "agent-token") {
     return body;
   }
@@ -56,6 +60,8 @@ export function agentExecuteClassCheck(params: {
   let record: ReturnType<typeof readAgentToken>;
   try {
     record = readAgentToken(workspace, agentId);
+    if (agentId !== auth.agentId || record.staticGrantId !== auth.staticGrantId)
+      return { ok: false, body: { error: "The agent grant changed. Authenticate again before executing." } };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return { ok: false, body: { error: `agent token grant unreadable: ${reason}`, refusedBy: { kind: "agent-token", metaPath, reason } } };

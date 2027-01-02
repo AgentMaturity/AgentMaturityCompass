@@ -7,7 +7,8 @@ import { cidrSyntaxValid, ipAllowedByCidrs, ipv4CidrRange, LOOPBACK_CIDRS, withL
  * and the signed LAN config, before anything listens or opens a ledger session.
  *
  * Per knob: an explicit flag, else a SET environment variable, else the signed LAN value (single-workspace mode only),
- * else the default. Reading the raw environment is the point: the runtime config fills schema defaults in, which hid
+ * else the default. The signed port counts also while the LAN is off, when an owner chose another one than the default;
+ * a busy default port still moves by itself. Reading the raw environment is the point: the runtime config fills schema defaults in, which hid
  * the signed LAN bind, port and allow list behind values the operator never set. Loopback is always admitted, so the
  * local console, `amc studio healthcheck` and loopback agents keep working under a LAN-only list; an explicitly empty
  * AMC_ALLOWED_CIDRS therefore means loopback only. Only AMC_ALLOW_PUBLIC_BIND acknowledges a public bind whose list
@@ -57,6 +58,8 @@ export function weakCidrs(cidrs: readonly string[]): boolean {
   return next > 0xffffffff;
 }
 
+export const DEFAULT_API_PORT = 3212;
+
 function setValue(env: NodeJS.ProcessEnv, key: string): string | undefined {
   const value = env[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
@@ -83,9 +86,10 @@ export function resolveListenPolicy(input: {
 }): ListenPolicy {
   const { env, flags = {} } = input;
   const lan = !input.hostMode && input.lan?.enabled === true && input.lan.valid ? input.lan : null;
+  const ownPort = !input.hostMode && input.lan?.valid && input.lan.port !== DEFAULT_API_PORT ? input.lan.port : undefined;
   const [bindKey, portKey] = input.hostMode ? ["AMC_HOST_BIND", "AMC_HOST_PORT"] : ["AMC_BIND", "AMC_STUDIO_PORT"];
   const apiHost = flags.bind ?? setValue(env, bindKey) ?? lan?.bind ?? "127.0.0.1";
-  const api = firstPort(3212, [[flags.port, "--port"], [envPort(env, portKey), portKey], [lan?.port, "the signed LAN config"]]);
+  const api = firstPort(DEFAULT_API_PORT, [[flags.port, "--port"], [envPort(env, portKey), portKey], [lan?.port ?? ownPort, "the signed LAN config"]]);
   const metrics = firstPort(9464, [[flags.metricsPort, "--metrics-port"], [envPort(env, "AMC_METRICS_PORT"), "AMC_METRICS_PORT"]]);
   const cidrSource = flags.allowedCidrs ? "the allowedCidrs option" : env.AMC_ALLOWED_CIDRS !== undefined ? "AMC_ALLOWED_CIDRS" : lan ? "the signed LAN config" : null;
   const listed = flags.allowedCidrs ? [...flags.allowedCidrs] : env.AMC_ALLOWED_CIDRS !== undefined

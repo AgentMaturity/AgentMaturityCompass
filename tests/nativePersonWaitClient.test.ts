@@ -7,7 +7,8 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { AMCNativeClient, AMCNativeUnresponsiveError } from "../src/sdk/nativeAgentClient.js";
+import { AMCNativeClient, AMCNativeUnresponsiveError, type AMCNativeClientOptions } from "../src/sdk/nativeAgentClient.js";
+import { bindStudioTurn } from "../src/sdk/nativeSdkLaunch.js";
 
 const TIMEOUT_MS = 400; // the client's clock; heartbeat 100 ms, so three missed notices are 300 ms
 const peerSource = String.raw`
@@ -51,11 +52,11 @@ lines.on('line', line => {
 `;
 
 const clients: AMCNativeClient[] = [], roots: string[] = [];
-async function start(mode: string, waitMs = 0) {
+async function start(mode: string, waitMs = 0, bind = (options: AMCNativeClientOptions) => options) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "amc-person-wait-"))); roots.push(root);
   const path = join(root, "peer.mjs"), capture = join(root, "capture.jsonl");
   writeFileSync(path, peerSource); writeFileSync(capture, "");
-  const client = await AMCNativeClient.start({ workspace: root, provider: "stub", command: [process.execPath, path, mode, capture, String(waitMs)], timeoutMs: TIMEOUT_MS });
+  const client = await AMCNativeClient.start(bind({ workspace: root, provider: "stub", command: [process.execPath, path, mode, capture, String(waitMs)], timeoutMs: TIMEOUT_MS }));
   clients.push(client);
   const session = await client.newSession();
   return { client, session, requests: () => readFileSync(capture, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { method?: string; params?: Record<string, unknown> }) };
@@ -103,6 +104,17 @@ describe("a turn waiting on a person", () => {
     const { session } = await start("work-hang");
     const error = await session.prompt("write the file").result.catch((failure: unknown) => failure);
     expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: TIMEOUT_MS });
+  });
+
+  test("Studio gives the answer its own, longer time; every other request keeps the client's clock", async () => {
+    const longer = TIMEOUT_MS * 3, bind = (options: AMCNativeClientOptions) => bindStudioTurn(options, { turnTimeoutMs: longer });
+    const { session } = await start("work-hang", 0, bind);
+    const asked = performance.now(), error = await session.prompt("write a long text").result.catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ name: "AMCNativeUnresponsiveError", during: "work", limitMs: longer });
+    expect(performance.now() - asked).toBeGreaterThan(longer - 50);
+    const silent = await start("work-hang", 0, bind);
+    await expect(silent.client.resumeSession("another-session")).rejects.toThrow("native request timed out: session/load");
+    expect(silent.client.state).toBe("failed");
   });
 });
 

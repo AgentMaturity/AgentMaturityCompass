@@ -41,12 +41,17 @@ function countFiles(dir, filter) {
     : 0;
 }
 
-/** Counts registered entries by importing the built artifact. */
-async function registered(modulePath, fn) {
-  const built = join(root, "dist", modulePath);
-  if (!existsSync(built)) return null;
-  const mod = await import(built);
-  return typeof mod[fn] === "function" ? mod[fn]().length : null;
+/** Use the same dispatcher as assurance list. A second mode never counts as another registered pack. */
+async function assuranceCounts() {
+  const registry = join(root, "dist/assurance/packs/index.js");
+  const labels = join(root, "dist/assurance/cliPresentation.js");
+  if (!existsSync(registry) || !existsSync(labels)) return { assurancePacksRegistered: null };
+  const { listAssurancePacks } = await import(registry);
+  const { packMethods } = await import(labels);
+  const rows = listAssurancePacks().map(packMethods);
+  const count = key => rows.filter(row => row.gradingClass === key).length;
+  return { assurancePacksRegistered: rows.length, assuranceEffect: count("effect"), assuranceSmoke: count("keyword"),
+    assuranceFixture: count("industry"), assuranceClaim: count("claim"), stationPilots: rows.filter(row => row.pilot).length };
 }
 
 const isTs = (n) => n.endsWith(".ts");
@@ -121,7 +126,7 @@ export async function collectCounts() {
     adapters: countFiles("src/adapters/builtins", isTs),
     cliCommandPaths: cliCommandPaths(),
     assurancePackFiles: countFiles("src/assurance/packs", (n) => isTs(n) && n !== "index.ts" && n !== "industryPackManifest.ts"),
-    assurancePacksRegistered: await registered("assurance/packs/index.js", "listAssurancePacks"),
+    ...await assuranceCounts(),
     scoreModules: countFiles("src/score", (n) => isTs(n) && n !== "index.ts"),
     diagnosticQuestions: await (async () => {
       const built = join(root, "dist/diagnostic/questionBank.js");
@@ -157,6 +162,7 @@ if (mode === "json") {
 // remain historical evidence and are deliberately outside this allowlist.
 const CLI_COUNT_SURFACES = new Set([
   "README.md",
+  "docs/COMMANDS_BY_JOB.md",
   "docs/API_REFERENCE.md",
   "docs/PRICING.md",
   "docs/PRICING_FAQ.md",
@@ -169,10 +175,11 @@ const CLI_COUNT_SURFACES = new Set([
   "website/docs/competitive-analysis.md",
   "website/docs/index.html",
   "website/docs/docs.js",
-  "src/console/assets/app.js"
+  "src/console/assets/app.js",
+  "src/console/assets/toolbox/facts.js"
 ]);
 const ADAPTER_COUNT_SURFACES = new Set([
-  "README.md", "website/index.html", "docs/PRICING.md", "docs/PRICING_FAQ.md", "docs/BENCHMARK_GALLERY.md",
+  "README.md", "docs/COMMANDS_BY_JOB.md", "website/index.html", "docs/PRICING.md", "docs/PRICING_FAQ.md", "docs/BENCHMARK_GALLERY.md",
   "website/llms.txt", "website/vs-promptfoo.html", "website/blog.html", "website/blog/the-84-point-gap.html",
   "website/docs/adapters.html", "website/docs/docs.js"
 ]);
@@ -186,6 +193,7 @@ const SECTOR_COUNT_SURFACES = new Set([
   ...["education", "environment", "governance", "health", "mobility", "technology", "wealth"].map((s) => `website/station-${s}.html`)
 ]);
 const PUBLIC_SURFACES = new Set([
+  "website/open.html",
   "README.md",
   "CONTRIBUTING.md",
   "qa/README.md",
@@ -248,6 +256,10 @@ function sectorTemplates(rel, text) {
  * `id="domain-<id>">` … `<span>9 packs</span> <span>161 questions</span>`. A card never borrows the next card's counts.
  */
 function stationCards(rel, text) {
+  if (rel === "website/index.html" && counts.sectorStations) {
+    text = text.replace(/<h2>\d+ stations\. \d+ packs\.<\/h2>/,
+      `<h2>${Object.keys(counts.sectorStations).length} stations. ${counts.sectorPacks} packs.</h2>`);
+  }
   const station = (id, whole, render) => {
     const s = counts.sectorStations?.[id];
     if (!s) failures.push(`${rel}: no built pack counts for station ${id}; cannot verify its card (run the build).`);
@@ -266,6 +278,7 @@ const fileCount = counts.testFiles.toLocaleString("en-US");
 const encodedFileCount = fileCount.replace(/,/g, "%2C");
 
 for (const rel of PUBLIC_SURFACES) {
+  if (process.argv.includes("--website") && !rel.startsWith("website/")) continue;
   const path = join(root, rel);
   if (!existsSync(path)) continue;
   const original = readFileSync(path, "utf8");
@@ -315,6 +328,10 @@ for (const rel of PUBLIC_SURFACES) {
     updated = updated.replace(/(?<=<span class="stat-value">)[\d,]+(?=<\/span><span class="stat-label">test files<\/span>)/g, fileCount);
   }
 
+  // The page "All tools" holds the number as code, so without the comma.
+  if (rel === "src/console/assets/toolbox/facts.js" && counts.cliCommandPaths !== null) {
+    updated = updated.replace(/(?<=export const commands = )\d+/, String(counts.cliCommandPaths));
+  }
   if (CLI_COUNT_SURFACES.has(rel)) {
     const templates = [
       /\b\d[\d,]*(?= (?:(?:registered|public) )?CLI (?:command paths|paths)\b)/gi,

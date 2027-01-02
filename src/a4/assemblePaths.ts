@@ -5,8 +5,7 @@
  * manifests (P2-37): `enforced` only when the adapter's tool-call hook has role `enforce`, onFailure `blocks`, and the
  * checked manifest has no problems and a qualification record hashed by its receipt for the qualified versions.
  * Anything less is `preview` (a manifest that does not back the claim) or `unsupported` (no manifest), with the key.
- * The other rows stay hand-maintained: no manifest exists for them. The closure-stub adapters
- * (src/integrations/langchainAdapter.ts) are never listed.
+ * The other rows stay hand-maintained: no manifest exists for them. CLI hints alone never qualify a connector.
  *
  * Manifests live under docs/ and qualification/, which the npm package does not ship: the build copies each manifest
  * with its record and that folder's receipt.json into dist/adapter-claims (scripts/copy-build-assets.mjs), and the

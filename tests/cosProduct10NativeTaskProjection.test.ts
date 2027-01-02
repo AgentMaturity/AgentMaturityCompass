@@ -71,6 +71,19 @@ describe("P10 committed media projection", () => {
     } finally { writer.disposeWithoutClosing(); }
   });
 
+  test("a message has its number at its first part, and what a person adds in the same turn has none", () => {
+    const root = audioWorkspace(), writer = writerAt(root);
+    try {
+      const inbox = new LoopInbox(writer, () => {});
+      inbox.insert("next-turn", "", "followup", { wake: false, demotedFrom: null, parts: orderedParts() });
+      writer.startTurn({ trigger: "user" }); writer.startStep(); recordNativeOrderedMessage(writer, inbox.claim("next-turn")[0]!);
+      writer.endStep({ stopReason: "complete", usage: null }); writer.endTurn({ reason: "complete" }); writer.sealTurn();
+      writer.startTurn({ trigger: "user" }); writer.startStep(); writer.recordUserMessage("Two."); writer.recordUserMessage("And this.");
+      const { events } = readNativeTaskProjection(root, writer.sessionId, "default");
+      expect(events.map(event => event.message ?? 0)).toEqual([1, 0, 0, 0, 0, 0, 2, 0]);
+    } finally { writer.disposeWithoutClosing(); }
+  });
+
   test("original queued draft is not projected as a committed user message before its claim", () => {
     const root = audioWorkspace(), writer = writerAt(root);
     try {
@@ -81,4 +94,38 @@ describe("P10 committed media projection", () => {
       expect(() => readNativeTaskProjection(root, writer.sessionId, "different-agent")).toThrow();
     } finally { writer.disposeWithoutClosing(); }
   });
+});
+
+import { vi } from "vitest";
+import * as committed from "../src/acp/acpCommittedUpdates.js";
+import * as continuity from "../src/acp/acpHistoryContinuity.js";
+import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
+import { authenticatedHistory } from "../src/studio/nativeTaskProjection.js";
+
+test("the long chat reminder starts as soon as either half limit is exceeded", () => {
+  const root = audioWorkspace(), writer = writerAt(root);
+  try {
+    const history = loadSessionEventHistory({ workspace: root, sessionId: writer.sessionId });
+    const first = history.events[0]!;
+    // Only count rows and UTF-8 bytes here. The copy tests use the full signature checks.
+    vi.spyOn(committed, "validateAcpCommittedTail").mockReturnValue(null);
+    vi.spyOn(continuity, "validateAcpOrderedHistory").mockImplementation(() => undefined);
+    const long = (events: typeof history.events) => authenticatedHistory(root, writer.sessionId, "default", { ...history, events }).long;
+    const half = 16 * 1024 * 1024;
+    for (const delta of [-1, 0, 1]) {
+      const row = { ...first, meta_json: '{"agentId":"default"}' };
+      expect(long(Array.from({ length: 50_000 + delta }, () => row))).toBe(delta > 0);
+      const text = '{"agentId":"default","name":"é"}';
+      expect(long([{ ...row, meta_json: text + " ".repeat(half + delta - Buffer.byteLength(text)) }])).toBe(delta > 0);
+    }
+  } finally { vi.restoreAllMocks(); writer.disposeWithoutClosing(); }
+});
+
+import { completionForTask, type NativeTaskProjection } from "../src/studio/nativeTaskProjection.js";
+
+test.each([[2, false, true], [1, false, false], [2, true, false]] as const)("turn two shows the check for turn %i while running %s", (turn, running, visible) => {
+  const history = { endingTurn: 2, lastCheck: { turn, status: "changed-and-checked-fail", reason: "nonzero-exit", verificationChanged: 1 } } as NativeTaskProjection;
+  const result = completionForTask(history, null, { status: "not-requested", turn: null, configSha256: null, checks: [] }, false, running);
+  if (visible) expect(result.check).toEqual({ status: "changed-and-checked-fail", reason: "nonzero-exit", testsChanged: true });
+  else expect(result).not.toHaveProperty("check");
 });

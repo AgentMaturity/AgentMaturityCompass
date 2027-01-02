@@ -1,3 +1,6 @@
+import * as setupPlans from "../src/a4/planTools.js";
+import { initToolsConfig } from "../src/toolhub/toolhubValidators.js";
+import { parseToolSchemas } from "../src/llm/request/requestSources.js";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -90,10 +93,10 @@ function recorded(dir: string, sessionId: string): { systemPrompt: string; userM
 }
 
 /** One prompt over a real in-memory ACP stdio connection, on the stub provider. */
-async function acpTurn(dir: string, systemPrompt: string, leaseToken?: string): Promise<string> {
+async function acpTurn(dir: string, systemPrompt: string, leaseToken?: string, tools: "workspace" | "none" = "none"): Promise<string> {
   const stdin = new EventEmitter();
   const frames: { id?: number; result?: { sessionId?: string }; error?: unknown }[] = [];
-  const handle = startAcpStdio({ workspace: dir, agentId: "default", providerId: STUB_PROVIDER_ID, systemPrompt, tools: "none",
+  const handle = startAcpStdio({ workspace: dir, agentId: "default", providerId: STUB_PROVIDER_ID, systemPrompt, tools,
     credentialsMode: "operator-only", credentialsHome: join(dir, "empty-home"), ...(leaseToken === undefined ? {} : { leaseToken }),
     stdin, stdout: { write: bytes => { frames.push(JSON.parse(bytes.toString("utf8")) as (typeof frames)[number]); return true; } },
     stderr: { write: () => true } });
@@ -117,21 +120,21 @@ async function agentLoopTurn(dir: string, persona: string, sessionId = randomUUI
     promptProfile: { persona },
     route: { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL, params: { max_tokens: 256, stream: true } },
     routes: [stubProviderRoute()], transport: stubProviderTransport(),
-    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null } });
+    credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null } });
   return outcome.sessionId;
 }
 
-function sdkSession(dir: string, systemPrompt: string, route = { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL }) {
+function sdkSession(dir: string, systemPrompt: string, route = { providerId: STUB_PROVIDER_ID, model: STUB_PROVIDER_MODEL }, tools: "workspace" | "none" = "none") {
   const registry = new AdapterRegistry();
   registry.register(stubProviderRoute());
-  return openAgentSession({ workspace: dir, agentId: "default", tools: "none", systemPrompt,
+  return openAgentSession({ workspace: dir, agentId: "default", tools, systemPrompt,
     makeLlm: session => new LlmRuntime({ session, credentials: new FixedCredentials(), registry, transport: stubProviderTransport() }),
     route: { ...route, params: { max_tokens: 256, stream: true } },
     harnessVersion: "test", compositionDigest: "c".repeat(64), policyDigest: "p".repeat(64) });
 }
 
-async function sdkTurn(dir: string, systemPrompt: string): Promise<string> {
-  const session = sdkSession(dir, systemPrompt);
+async function sdkTurn(dir: string, systemPrompt: string, tools: "workspace" | "none" = "none"): Promise<string> {
+  const session = sdkSession(dir, systemPrompt, undefined, tools);
   try {
     const result = await session.prompt("hello");
     expect(result.ok, result.ok ? "" : result.reason).toBe(true);
@@ -200,7 +203,7 @@ describe("a composition that throws is not a completed session", () => {
     await expect(runComposedTurn({ workspace: dir, agentId: "default", sessionId, prompt: "hello",
       route: { providerId: "no-such-provider", model: "m", params: {} },
       routes: [stubProviderRoute()], transport: stubProviderTransport(),
-      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null } })).rejects.toThrow(/no route is registered/);
+      credentials: { homeDir: join(dir, "empty-home"), env: {}, watch: false, projectDir: null, workspace: null } })).rejects.toThrow(/no route is registered/);
     const record = recorded(dir, sessionId);
     expect(record.closeReason).toBe(COMPOSITION_FAILED);
     expect(rows(dir, sessionId).some(row => row.event_type === "turn/start")).toBe(false);
@@ -260,4 +263,19 @@ describe("the route is pinned per step, not per retry (D11)", () => {
     expect(dispatches).toBe(2);
     expect(summary.assistantText).toEqual(["answered by the pinned adapter"]);
   }, 30_000);
+});
+
+it.each(["editor", "SDK"])("a question from the %s offers just the tools in the agent's Setup", async source => {
+  const dir = workspace();
+  initToolsConfig(dir, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY" }, { name: "glob", actionClass: "READ_ONLY" }
+  ] } });
+  const plan = vi.spyOn(setupPlans, "planTools").mockReturnValue(["fs.read"]);
+  const id = source === "editor" ? await acpTurn(dir, NATIVE_DEFAULT_SYSTEM_PROMPT, undefined, "workspace")
+    : await sdkTurn(dir, NATIVE_DEFAULT_SYSTEM_PROMPT, "workspace");
+  expect(plan).toHaveBeenCalledWith(dir, "default");
+  const tools = rows(dir, id).filter(row => row.event_type === "request/tools");
+  expect(tools).toHaveLength(1);
+  expect(tools[0]!.writer_sig).not.toBe("unsigned");
+  expect(parseToolSchemas(Buffer.from(text(dir, tools[0]!)))?.map(tool => tool.name)).toEqual(["fs.read"]);
 });

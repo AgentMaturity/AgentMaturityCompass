@@ -1,5 +1,6 @@
 import type { NormalizedSpan, NormalizedTrace, TraceStatus } from "./observabilityBridge.js";
 import { attributeUsage, buildTrace } from "./observabilityUsage.js";
+import { declaredOperationKind } from "./traceOperation.js";
 
 export interface OTLPResourceSpan {
   scopeSpans?: Array<{
@@ -120,9 +121,11 @@ function traceQueryFields(name: string, attrs: Record<string, string | undefined
 }
 
 export function classifySpanKind(name: string, attrs: Record<string, string | undefined>): NormalizedSpan["kind"] {
+  const operation = declaredOperationKind(attrs["gen_ai.operation.name"]);
+  if (operation) return openInferenceKinds.get(operation)!;
   const n = name.toLowerCase();
-  if (attrs["gen_ai.operation.name"] === "chat" || n.includes("chat.completion") || n.includes("messages.create") || n.includes("generate_content")) return "llm_call";
-  if (n.includes("embed") || attrs["gen_ai.operation.name"] === "embeddings") return "embedding";
+  if (n.includes("chat.completion") || n.includes("messages.create") || n.includes("generate_content")) return "llm_call";
+  if (n.includes("embed")) return "embedding";
   if (n.includes("tool") || n.includes("function_call") || attrs["tool.name"] || attrs["gen_ai.tool.name"]) return "tool_call";
   if (n.includes("retriev") || n.includes("search") || n.includes("rag")) return "retrieval";
   if (n.includes("rerank")) return "rerank";

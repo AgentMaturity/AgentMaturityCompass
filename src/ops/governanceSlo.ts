@@ -1020,7 +1020,7 @@ export function renderSloStatus(windowMs = DEFAULT_WINDOW_MS): string {
     }
   }
 
-  lines.push("", "Hint: `amc slo status --window 1` for this dashboard.");
+  lines.push("", "Hint: `amc ops slo --window 1` for this dashboard.");
   return lines.join("\n");
 }
 

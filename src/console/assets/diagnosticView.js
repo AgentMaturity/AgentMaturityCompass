@@ -9,8 +9,12 @@ export async function renderDiagnosticViewPage(params) {
   const agentId = params.currentAgent();
   const [rendered, auto] = await Promise.all([
     params.apiGet(`/diagnostic/render?agentId=${encodeURIComponent(agentId)}`),
-    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}`)
+    params.apiGet(`/diagnostic/auto-answer?agentId=${encodeURIComponent(agentId)}&empty=ok`)
   ]);
+  if (auto?.empty === true) {
+    params.root.innerHTML = '<section class="card"><h2>No score yet</h2><p><a href="./agent">Open My agent</a> to run a score and see which records support it.</p></section>';
+    return;
+  }
 
   const scoreById = new Map((auto.questions ?? []).map((row) => [row.questionId, row]));
   const unknownReasons = new Map((auto.unknownReasons ?? []).map((row) => [row.questionId, row.reasons]));
@@ -66,12 +70,12 @@ export async function renderDiagnosticViewPage(params) {
   params.root.innerHTML = `
     ${params.card("Diagnostic", `
       ${statRowHtml([["Questions", questionCount], ["Not enough records", unknownCount, unknownCount > 0 ? "status-bad" : ""], ["Low confidence", lowConfidenceCount],
-        ["High risk", highRiskCount], ["Integrity", typeof auto.integrityIndex === "number" ? auto.integrityIndex.toFixed(3) : "n/a"]])}
+        ["High risk", highRiskCount], ["Integrity", typeof auto.integrityIndex === "number" ? auto.integrityIndex.toFixed(3) : "Not measured yet"]])}
       ${answeredBars ? `<p class="muted">Questions with enough records to answer, by area</p><ul class="ink-bars diag-bars" aria-label="Questions with enough records to answer, by area">${answeredBars}</ul>` : ""}
       ${moreInfo("About this score", `
         <div class="grid">
           <div><div class="muted">Agent</div><div class="tile-value">${esc(agentId)}</div></div>
-          <div><div class="muted">Score used</div><div class="tile-value" title="${esc(auto.runId ?? "")}">${auto.runId ? `latest (${esc(String(auto.runId).slice(0, 8))})` : "none"}</div></div>
+          <div><div class="muted">Score used</div><div class="tile-value" title="${esc(auto.runId ?? "")}">${auto.runId ? `latest (${esc(String(auto.runId).slice(0, 8))})` : "No score yet"}</div></div>
         </div>
         ${auto.confidenceSummary ? recordRows(auto.confidenceSummary) : ""}
       `)}

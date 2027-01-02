@@ -27,6 +27,9 @@ const CURSOR_CONFIG = {
   },
 };
 
+// The file `.vscode/mcp.json` keeps its servers under `servers` (github.com/microsoft/vscode-docs, mcp-configuration.md).
+const VSCODE_CONFIG = { servers: CURSOR_CONFIG.mcpServers };
+
 const GENERIC_CONFIG = {
   name: "amc",
   description: "Agent Maturity Compass — AI agent trust scoring and governance",
@@ -37,12 +40,16 @@ const GENERIC_CONFIG = {
 
 // Claude Code reads a project's MCP servers from `.mcp.json` in the project root (https://code.claude.com/docs/en/mcp,
 // read 2026-11-15); it does not read `.claude/mcp.json`. `claude mcp add --scope project` writes the same file.
-const IDE_CONFIGS: Record<string, { file: string; config: unknown; command?: string }> = {
+const IDE_CONFIGS: Record<string, { file: string; config: unknown; command?: string; note?: string }> = {
   "Claude Code": { file: ".mcp.json", config: CLAUDE_CODE_CONFIG, command: "claude mcp add --transport stdio --scope project amc -- amc mcp serve" },
   "Cursor": { file: ".cursor/mcp.json", config: CURSOR_CONFIG },
-  "Windsurf": { file: ".windsurf/mcp.json", config: CURSOR_CONFIG },
-  "VS Code Copilot": { file: ".vscode/mcp.json", config: CURSOR_CONFIG },
+  // docs.windsurf.com now opens docs.devin.ai, which names this file. The key inside it was not checked there.
+  "Windsurf": { file: ".devin/mcp_config.json", config: CURSOR_CONFIG, note: "Windsurf's documents now call it Devin Local." },
+  "VS Code Copilot": { file: ".vscode/mcp.json", config: VSCODE_CONFIG },
   "Kiro": { file: ".kiro/mcp.json", config: CURSOR_CONFIG },
+  // Codex keeps its servers in a TOML file of the person, and its own command writes them there.
+  "Codex": { file: "~/.codex/config.toml", config: "[mcp_servers.amc]\ncommand = \"amc\"\nargs = [\"mcp\", \"serve\"]", command: "codex mcp add amc -- amc mcp serve" },
+  "Zed": { file: "~/.config/zed/settings.json", config: { context_servers: CURSOR_CONFIG.mcpServers }, note: "When the file has context_servers already, add only the entry amc." },
   "Generic (OpenAI Agents SDK, etc.)": { file: "mcp.json", config: GENERIC_CONFIG },
 };
 
@@ -94,7 +101,7 @@ export function registerMcpCommands(program: Command): void {
   mcp
     .command("config")
     .description("Print MCP configuration snippets for supported AI coding assistants")
-    .option("--ide <name>", "Specific IDE (claude-code, cursor, windsurf, vscode, kiro)")
+    .option("--ide <name>", "Specific IDE (claude-code, cursor, windsurf, vscode, kiro, codex, zed)")
     .option("--json", "Output as JSON")
     .action((opts: { ide?: string; json?: boolean }) => {
       if (opts.json) {
@@ -115,6 +122,8 @@ export function registerMcpCommands(program: Command): void {
         "windsurf": "Windsurf",
         "vscode": "VS Code Copilot",
         "kiro": "Kiro",
+        "codex": "Codex",
+        "zed": "Zed",
         "generic": "Generic (OpenAI Agents SDK, etc.)",
       };
 
@@ -127,18 +136,19 @@ export function registerMcpCommands(program: Command): void {
         process.exit(1);
       }
 
-      for (const [name, { file, config, command }] of filtered) {
+      for (const [name, { file, config, command, note }] of filtered) {
         console.log(chalk.bold.green(`── ${name}`));
         console.log(chalk.gray(`   File: ${file}${file.includes("/") ? "" : " (in the project's top folder)"}`));
-        console.log(chalk.white(JSON.stringify(config, null, 2)));
+        console.log(chalk.reset(typeof config === "string" ? config : JSON.stringify(config, null, 2)));
+        if (note) console.log(chalk.gray(`   ${note}`));
         if (command) console.log(chalk.gray(`   Or let ${name} write that file for you: `) + chalk.cyan(command));
         console.log();
       }
 
       console.log(chalk.bold("\nQuick start:"));
-      console.log(chalk.white("  1. Install AMC:  ") + chalk.cyan(VERIFIED_INSTALL_COMMAND));
-      console.log(chalk.white("  2. Paste config above into your IDE's MCP config file"));
-      console.log(chalk.white("  3. Restart your IDE — AMC tools will appear in the assistant"));
+      console.log(chalk.reset("  1. Install AMC:  ") + chalk.cyan(VERIFIED_INSTALL_COMMAND));
+      console.log(chalk.reset("  2. Paste config above into your IDE's MCP config file"));
+      console.log(chalk.reset("  3. Restart your IDE — AMC tools will appear in the assistant"));
       console.log();
       console.log(
         chalk.gray(
@@ -163,7 +173,7 @@ export function registerMcpCommands(program: Command): void {
       for (const tool of MCP_TOOLS) {
         console.log(chalk.bold.green(`  ${tool.name}`));
         console.log(`    ${chalk.gray(tool.description)}`);
-        console.log(`    ${chalk.dim("Input:")} ${chalk.white(tool.input)}`);
+        console.log(`    ${chalk.dim("Input:")} ${chalk.reset(tool.input)}`);
         console.log();
       }
 

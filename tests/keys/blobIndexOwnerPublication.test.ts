@@ -309,6 +309,58 @@ test("a real local append prepared before another writer chains to the live vali
   expect(verifyBlobIndexChain(f.workspace, f.trust)).toMatchObject({ ok: true, rows: 2 }); // scheduling interleave, not interprocess evidence
 });
 
+test.each(["sqlite", "jsonl"] as const)("a provider writer refuses a valid earlier head from the same epoch when %s retains a later object", async backend => {
+  const f = fixture();
+  await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS });
+  storeEncryptedBlob(f.workspace, Buffer.from("first signed row"));
+  const path = ".amc/blobs/index.jsonl";
+  const before = [f.read(path), f.read(path + ".sig")] as const;
+  const store = openSessionEventStore(f.workspace, backend);
+  try {
+    const sessionId = "later-retained";
+    store.startSession({ sessionId, runtime: "unknown", binaryPath: "fixture", binarySha256: "a".repeat(64) });
+    store.appendSessionEvent({ sessionId, runtime: "unknown", eventType: "audit", payload: "second signed row", meta: {} });
+    store.sealSession(sessionId);
+  } finally { store.close(); }
+  const after = [f.read(path), f.read(path + ".sig")] as const;
+  const restore = ([rows, signature]: readonly [Buffer, Buffer]) => {
+    writeFileSync(f.target(path), rows);
+    writeFileSync(f.target(path + ".sig"), signature);
+  };
+  const files = readdirSync(f.target(".amc/blobs")), calls = f.signatures();
+  restore(before);
+  try {
+    expect(() => storeEncryptedBlob(f.workspace, Buffer.from("do not publish"))).toThrow(/signed index|continuity/i);
+    expect(readdirSync(f.target(".amc/blobs"))).toEqual(files);
+    expect(f.read(path)).toEqual(before[0]);
+    expect(f.signatures()).toBe(calls);
+  } finally { restore(after); }
+  storeEncryptedBlob(f.workspace, Buffer.from("restored"));
+  expect(verifyBlobIndexChain(f.workspace, f.trust).ok).toBe(true);
+});
+
+test("a child that expires during the history check cannot sign a backdated blob", async () => {
+  const f = fixture();
+  await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS });
+  storeEncryptedBlob(f.workspace, Buffer.from("existing"));
+  const expires = Date.parse(parseBlobIndexAuthority(f.read(BLOB_AUTHORITY_CURRENT)).authority.notAfter);
+  const index = f.read(".amc/blobs/index.jsonl"), listing = readdirSync(f.target(".amc/blobs"));
+  const prefix = blobState.blobPrefix;
+  const clock = vi.spyOn(Date, "now");
+  const read = vi.spyOn(blobState, "blobPrefix").mockImplementation(snapshot => {
+    const head = prefix(snapshot);
+    clock.mockReturnValue(expires);
+    return head;
+  });
+  try {
+    expect(() => storeEncryptedBlob(f.workspace, Buffer.from("expired"))).toThrow(/expir|valid/i);
+    expect(read).toHaveBeenCalled();
+    expect(f.read(".amc/blobs/index.jsonl")).toEqual(index);
+    expect(readdirSync(f.target(".amc/blobs"))).toEqual(listing);
+  } finally { read.mockRestore(); clock.mockRestore(); }
+  storeEncryptedBlob(f.workspace, Buffer.from("still valid"));
+});
+
 test("a malformed live prefix selected under the real append lock refuses before another payload and restores", async () => {
   const f = fixture(); await prepareBlobIndexAuthorityOwner(f.workspace, { passphrase: PASS }); storeEncryptedBlob(f.workspace, Buffer.from("existing actual prefix"));
   const index = f.read(".amc/blobs/index.jsonl"), before = readdirSync(f.target(".amc/blobs")), count = f.signatures(), original = blobState.withBlobIndexLock;
@@ -338,6 +390,23 @@ test("the owner cutover uses the actual final clock after a real certificate Sig
   expect(verifyBlobIndexChain(f.workspace, f.trust).ok).toBe(true);
 });
 
+
+test("the file writer with a separate artifact key refuses a head signed for the auditor role alone", () => {
+  const f = fixture(1, true), configPath = f.target(".amc/amc.config.yaml");
+  const config = YAML.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+  delete config.keys; writeFileSync(configPath, YAML.stringify(config)); signAmcConfig(f.workspace);
+  addPublicKeyToHistory(f.workspace, "auditor", publicPem(f.b), "imported");
+  const path = f.target(".amc/blobs/index.jsonl.sig"), original = readFileSync(path);
+  const sidecar = JSON.parse(original.toString());
+  const signature = sign(null, Buffer.from(sidecar.lastHash, "hex"), f.b.privateKey).toString("base64");
+  expect(getPurposeKeyHistory(f.workspace, "artifact-seal")).not.toContain(publicPem(f.b));
+  writeFileSync(path, JSON.stringify({ ...sidecar, signature }));
+  expect(verifyBlobIndexSignature(f.workspace).valid).toBe(true);
+  expect(() => storeEncryptedBlob(f.workspace, Buffer.from("refuse role-only prefix"))).toThrow("artifact-seal purpose");
+  writeFileSync(path, original);
+  storeEncryptedBlob(f.workspace, Buffer.from("continue exact purpose"));
+  expect(verifyBlobIndexChain(f.workspace).ok).toBe(true);
+});
 
 test("a genuinely owner-imported role-only blob head remains legacy-valid but refuses implicit provider purpose promotion", async () => {
   const f = fixture(1), configPath = f.target(".amc/amc.config.yaml"), config = YAML.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;

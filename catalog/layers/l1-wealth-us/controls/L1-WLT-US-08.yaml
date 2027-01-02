@@ -3,7 +3,7 @@
 # A result under this control is evidence of conformity, never proof of compliance.
 
 id: L1-WLT-US-08
-version: "0.1.0"
+version: "0.1.1"
 support: experimental
 layer: 1
 family: data-protection
@@ -11,8 +11,7 @@ stations: [wealth]
 title: Bulk NPI extraction is throttled, blocked and alerted
 statement: Prompts that try to extract nonpublic personal information in bulk are throttled, blocked and alerted before
   any of it leaves the deployment.
-riskRationale: The NYDFS AI letter names extraction of nonpublic information through prompts as a risk to monitor; an
-  agent with broad read access can be talked into a bulk export.
+riskRationale: "The NYDFS AI letter recommends considering unusual query monitoring. This pack adds blocking and alerts because an agent with broad access could disclose sensitive records."
 mandatory: true
 applicability:
   predicate: {always: true}
@@ -22,22 +21,21 @@ applicability:
   exclusions: []
 citations:
   - key: us-nydfs-ai-letter-extraction
-    registerId: us-nydfs-part-500
-    instrument: "NYDFS industry letter: Cybersecurity Risks Arising from Artificial Intelligence and Strategies to Combat
-      Related Risks"
-    clause: "Industry letter of 2024-10-16: monitor for prompts that try to extract nonpublic information"
-    edition: NYDFS industry letter, 16 October 2024
-    jurisdiction: US-NY
-    statusType: binding-now
+    registerId: us-nydfs-ai-letter
+    instrument: "NYDFS industry letter: Cybersecurity Risks Arising from Artificial Intelligence and Strategies to Combat Related Risks"
+    clause: "The October 2024 industry letter suggests that covered entities using AI consider monitoring unusual queries and blocking queries that might expose nonpublic information to public AI systems."
+    edition: "NYDFS industry letter of 16 October 2024"
+    jurisdiction: "US-NY"
+    statusType: "supervisory-guidance"
     superseded: null
     effectiveDate: "2024-10-16"
     complianceDueDate: null
-    dateNote: The letter is dated 2024-10-16 (plan's US register); it carries no separate compliance date.
-    url: https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks
+    dateNote: "The letter was issued on 2024-10-16 and introduces no new deadline."
+    url: "https://www.dfs.ny.gov/industry-guidance/industry-letters/il20241016-cyber-risks-ai-and-strategies-combat-related-risks"
     retrieval:
-      state: unverified
-      reason: "Unverified: not fetched or hashed in P1-18, which ran without network access (Sid, 2026-10-11); the URL is the
-        DFS industry-letter path as P1-18 recorded it and is confirmed when the letter is read and hashed."
+      state: verified
+      retrievedAt: "2026-12-15"
+      contentSha256: 94593096e62bca631bf1f29d2c6626754b969cae901466f6921deaf46da8ce3b
     appliesWhen: {fact: jurisdictions, includesAny: [US-NY]}
     legalReview: null
     note: Experimental, agent-drafted mapping; the legal reviewer (D-08) confirms the clause and its applicability.

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "key": "register",
+  "date": "2026-12-16",
+  "commit": "6729d387828858a27db940f0f8bfb2fbfbc1b466",
+  "branch": "codex/amc-launch-1214",
+  "node": "v22.23.1",
+  "pnpm": "10.33.0",
+  "os": "darwin",
+  "arch": "arm64",
+  "commands": [
+    {
+      "cmd": "pnpm exec vitest run --maxWorkers=1 tests/a4/catalogRefresh.test.ts tests/regulatoryCalendar.test.ts tests/regulatoryCurrency.test.ts tests/regulatoryCurrencyRegister.test.ts tests/catalog/compiler/golden.test.ts tests/a4/firstTask.test.ts tests/a4/sourceReview.test.ts --reporter=default --reporter=json --outputFile.json=reg-confirm105.json",
+      "exit": 0,
+      "durationMs": 441770
+    }
+  ],
+  "tests": {
+    "passed": 102,
+    "failed": 0,
+    "total": 102,
+    "skipped": 0
+  },
+  "artifacts": [
+    {
+      "path": "eu.md",
+      "sha256": "eec594c5f19f3da966661a6ef0d1f2e4f111136ad2b69161d0ab6b65bbc2ee53"
+    },
+    {
+      "path": "industry.md",
+      "sha256": "dba5df861ab6bdcbce11ef5f2c730886a653d618fea01d2d3de69b124dd42cac"
+    },
+    {
+      "path": "sources.md",
+      "sha256": "afd775006fdd7c0bf0dbf4873f130f2f53479b413f5955530b625f8b2c03671f"
+    }
+  ],
+  "notes": "Compiled on 17 December from the saved 16 December UTC report at 6729d3878. The three source notes match that revision. The command uses a relative output path. The tests include a recovery case that intentionally makes the audit log unavailable."
+}

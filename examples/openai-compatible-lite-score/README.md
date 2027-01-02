@@ -20,6 +20,7 @@ Manual flow:
 
 ```bash
 curl -fsSL https://agentmaturity.co/install.sh | sh
+amc init --minimal
 amc lite-score
 amc dataset create app-baseline
 amc dataset import app-baseline --file examples/openai-compatible-lite-score/dataset-cases.example.jsonl

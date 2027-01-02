@@ -1,61 +1,21 @@
-# LlamaIndex Adapter
+# LlamaIndex through AMC
 
-Adapter ID: `llamaindex-python`  
-Runtime: Python 3.11+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
-LlamaIndex is a data framework for LLM applications. The AMC adapter captures indexing operations, query execution, retrieval steps, and LLM calls within LlamaIndex pipelines.
+Check the prompt context against the source notes. Retrieval, indexing and document permissions are separate checks.
 
-## Prerequisites
+## Python
 
-- Python 3.11+
-- `llama-index` package installed
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/llamaindex-python/main.py).
 
 ```bash
-amc adapters run --agent my-index --adapter llamaindex-python -- python index_agent.py
+python3 -m pip install -r "$AMC_EXAMPLES/llamaindex-python/requirements.txt"
+amc adapters configure --agent default --adapter llamaindex-python --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter llamaindex-python -- python3 "$AMC_EXAMPLES/llamaindex-python/main.py"
 ```
 
-## Setup
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-```bash
-amc adapters configure \
-  --agent my-index \
-  --adapter llamaindex-python \
-  --route /openai
-```
-
-## SDK Integration
-
-```python
-from llama_index.core import VectorStoreIndex, SimpleDirectoryReader
-from llama_index.llms.openai import OpenAI
-
-# AMC injects OPENAI_BASE_URL and OPENAI_API_KEY
-llm = OpenAI(model="gpt-4o")
-
-documents = SimpleDirectoryReader("./docs").load_data()
-index = VectorStoreIndex.from_documents(documents)
-
-query_engine = index.as_query_engine(llm=llm)
-response = query_engine.query("What is agent maturity?")
-```
-
-## Evidence Captured
-
-- Document loading and parsing
-- Index construction and updates
-- Query execution and retrieval
-- LLM calls for synthesis
-- Embedding generation
-- Retrieval scores and rankings
-
-## See Also
-
-- [LangChain Python Adapter](langchain-python.md)
-- [Semantic Kernel Adapter](semantic-kernel.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

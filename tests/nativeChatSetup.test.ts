@@ -1,9 +1,10 @@
+import { findAi } from "../src/cli/ask/askAi.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { providerWithKeyInEnv, resolveChatSetup, workspaceModelFamilies, type ChatSetupDeps } from "../src/setup/nativeChatSetup.js";
-import { choiceLabel } from "../src/setup/nativeFirstUseGuide.js";
+import { choiceLabel, companyNamed, inspectNativeFirstUse } from "../src/setup/nativeFirstUseGuide.js";
 import type { NativeFirstUseGuide } from "../src/setup/nativeFirstUseGuide.js";
 
 const guide = (status: NativeFirstUseGuide["status"], ref: string | null = null) => ({ status, credential: ref === null ? null : { ref } } as unknown as NativeFirstUseGuide);
@@ -32,16 +33,16 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     expect(providerWithKeyInEnv({ ANTHROPIC_API_KEY: "  " })).toBeNull();
     const t = deps({ env: { ANTHROPIC_API_KEY: "x" }, answers: ["", "claude-test-model"] });
     const result = await resolveChatSetup({ workspace: "/ws" }, t.deps);
-    expect(t.asked[0]).toBe("Provider [anthropic, ANTHROPIC_API_KEY is set]: ");
+    expect(t.asked[0]).toBe("AI company or local AI [anthropic, ANTHROPIC_API_KEY is set]: ");
     expect(result?.provider).toBe("anthropic");
-    expect(t.asked[1]).toContain("this workspace expects claude-* for anthropic");
+    expect(t.asked[1]).toContain("this folder expects claude-* for anthropic");
     expect(result?.model).toBe("claude-test-model");
   });
 
   it("keeps the plain question when no key is set, and skips the model for stub", async () => {
     const t = deps({ answers: ["stub"] });
     const result = await resolveChatSetup({ workspace: "/ws" }, t.deps);
-    expect(t.asked).toEqual(["Provider (no default): "]);
+    expect(t.asked).toEqual(["AI company or local AI: "]);
     expect(result?.provider).toBe("stub");
   });
 
@@ -65,6 +66,33 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     await expect(resolveChatSetup({ workspace: "/ws" }, deps().deps)).resolves.toBeNull();
   });
 
+  it("begins with the person's usual AI and asks nothing, and a flag wins", async () => {
+    const usual = async () => [{ provider: "anthropic", model: "claude-x", name: "Claude" }, { provider: "openai", model: "gpt-x", name: "OpenAI" }];
+    const t = deps({ usual, env: { OPENAI_API_KEY: "x" } });
+    expect(await resolveChatSetup({ workspace: "/ws" }, t.deps)).toMatchObject({ provider: "anthropic", model: "claude-x" });
+    expect([t.asked, t.lines]).toEqual([[], ["Claude answers (claude-x). It is your usual AI."]]);
+    const flag = deps({ usual });
+    expect(await resolveChatSetup({ workspace: "/ws", provider: "openai", model: "gpt-y" }, flag.deps)).toMatchObject({ provider: "openai", model: "gpt-y" });
+    expect(flag.lines).toEqual([]);
+  });
+
+  it("passes over an AI that cannot answer here, and says why", async () => {
+    const usual = async () => [{ provider: "chatgpt", model: "m", name: "ChatGPT" }, { provider: "xai", model: "m", name: "Grok", refused: true },
+      { provider: "anthropic", model: "claude-x", name: "Claude" }, { provider: "openai", model: "gpt-x", name: "OpenAI" }];
+    const inspect = vi.fn(async ({ provider }: { provider?: string }) => guide(provider === "anthropic" ? "needs-credential" : "ready"));
+    const t = deps({ usual, inspect });
+    expect(await resolveChatSetup({ workspace: "/ws" }, t.deps)).toMatchObject({ provider: "openai", model: "gpt-x" });
+    expect(t.lines).toEqual(["ChatGPT answers only in the browser. The rules here do not allow Grok. AMC has no key for Claude here. OpenAI answers (gpt-x). It is the next one in your order."]);
+    expect(inspect).not.toHaveBeenCalledWith(expect.objectContaining({ provider: "xai" }));
+    expect(t.deps.askSecret).not.toHaveBeenCalled();
+  });
+
+  it("never gives an old chat to the usual AI by itself", async () => {
+    const t = deps({ usual: async () => [{ provider: "anthropic", model: "claude-x", name: "Claude" }], answers: ["stub"] });
+    expect(await resolveChatSetup({ workspace: "/ws", session: "old" }, t.deps)).toMatchObject({ provider: "stub" });
+    expect(t.asked).toEqual(["AI company or local AI: "]);
+  });
+
   it("reads model families from the workspace taxonomy (its default when the file is absent)", () => {
     const ws = mkdtempSync(join(tmpdir(), "amc-chat-setup-"));
     roots.push(ws);
@@ -77,4 +105,27 @@ describe("chat setup never dead-ends on provider, model or key", () => {
     expect(choiceLabel("llamacpp")).not.toMatch(/server server/);
     expect(choiceLabel("llamacpp")).toContain("llama.cpp server");
   });
+});
+
+it.each([["LM-Studio", "lmstudio"], ["lm_studio", "lmstudio"], ["llama cpp", "llamacpp"], ["gtp", null]])("recognises the company name %s", (typed, expected) => {
+  expect(companyNamed(typed!)).toBe(expected);
+});
+
+it("an unknown company asks for a choice even when the usual AI can answer", async () => {
+  const usual = vi.fn(async () => [{ provider: "ollama", model: "local", name: "Local" }]);
+  const choose = vi.fn(async () => ({ provider: "ollama", model: "chosen" }));
+  const t = deps({ usual, choose });
+  const result = await resolveChatSetup({ workspace: "/ws", provider: "gtp", model: "old" }, t.deps);
+  expect(t.lines[0]).toContain('AMC does not know the company "gtp"');
+  expect(choose).toHaveBeenCalledExactlyOnceWith({ workspace: "/ws", provider: undefined, model: undefined }, true);
+  expect(usual).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ provider: "ollama", model: "chosen" });
+});
+
+it("without a chooser the guide and amc ask name the unknown company", async () => {
+  const t = deps({ inspect: inspectNativeFirstUse });
+  const given = { workspace: process.cwd(), agentId: "default", provider: "gtp" };
+  await expect(resolveChatSetup(given, t.deps)).resolves.toMatchObject({ provider: "gtp", guide: { code: "PROVIDER_UNSUPPORTED" } });
+  await expect(findAi(given, t.deps)).rejects.toThrow('AMC does not know the AI company "gtp"');
+  expect(t.asked).toEqual([]);
 });

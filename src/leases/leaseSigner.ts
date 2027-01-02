@@ -1,3 +1,5 @@
+import { issuanceBytes, saveIssuance } from "./leaseIssuance.js";
+import { inferenceModelPattern, inferenceOperation } from "../gateway/inferenceEndpoint.js";
 import { randomUUID, sign } from "node:crypto";
 import { getSigningKey } from "../crypto/keys.js";
 import { canonicalize } from "../utils/json.js";
@@ -23,9 +25,11 @@ export interface IssueLeaseInput {
   workspaceId?: string;
   agentId: string;
   claimKind?: "synthetic_example";
+  practice?: LeasePayload["practice"];
   ttlMs: number;
   scopes: LeaseScope[];
   routeAllowlist: string[];
+  destinationSha256?: string;
   modelAllowlist: string[];
   maxTokensPerMinute: number;
   maxRequestsPerMinute: number;
@@ -49,7 +53,14 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
   const now = Date.now();
   const lifetime = leaseLifetimeRefusal(regulatedLeaseProfile(input.workspace), Math.max(60_000, input.ttlMs));
   if (lifetime !== null) throw new Error(`lease refused: ${lifetime}`);
+  const operation = input.scopes.includes("gateway:inference") && input.routeAllowlist.length === 1
+    ? inferenceOperation(input.routeAllowlist[0]) : undefined;
+  if (operation && (input.delegation || input.scopes.length !== 1 || input.modelAllowlist.length !== 1
+      || !inferenceModelPattern.test(input.modelAllowlist[0]!))) {
+    throw new Error("Issue a separate, direct inference grant for one operation and one model.");
+  }
   const payload = leasePayloadSchema.parse({
+    ...(operation ? { inferenceOperation: operation } : {}),
     v: input.delegation === undefined ? 1 : 2,
     leaseId: `lease_${randomUUID().replace(/-/g, "")}`,
     issuedTs: now,
@@ -57,10 +68,12 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
     workspaceId: input.workspaceId ?? "default",
     agentId: input.agentId,
     ...(input.claimKind === undefined ? {} : { claimKind: input.claimKind }),
+    ...(input.practice ? { practice: input.practice } : {}),
     workOrderId: input.workOrderId ?? null,
     scopes: input.scopes,
     ...(input.executeActionClasses === undefined ? {} : { executeActionClasses: input.executeActionClasses }),
     routeAllowlist: input.routeAllowlist,
+    ...(input.destinationSha256 ? { destinationSha256: input.destinationSha256 } : {}),
     modelAllowlist: input.modelAllowlist,
     maxTokensPerMinute: input.maxTokensPerMinute,
     maxRequestsPerMinute: input.maxRequestsPerMinute,
@@ -77,7 +90,10 @@ function createLeasePayload(input: IssueLeaseInput): LeasePayload {
 export function issueLeaseToken(input: IssueLeaseInput): { token: string; payload: LeasePayload } {
   const payload = createLeasePayload(input);
   const payloadBytes = Buffer.from(canonicalize(payload), "utf8");
-  const signature = sign(null, payloadBytes, getSigningKey(input.workspace, "lease"));
+  const key = getSigningKey(input.workspace, "lease");
+  const signature = sign(null, payloadBytes, key);
+  const receipt = issuanceBytes(payload);
+  saveIssuance(input.workspace, receipt, sign(null, receipt, key));
   return {
     token: `${toBase64Url(payloadBytes)}.${toBase64Url(signature)}`,
     payload
@@ -149,7 +165,12 @@ export function captureLeaseTokenIssuance(input: IssueLeaseInput, options: { bef
         signed = await signWithPurposeKey(workspace, "lease", payloadBytes, { beforeSign: actor });
         actor();
         const result = { token: `${toBase64Url(payloadBytes)}.${toBase64Url(signed.signature)}`, payload: structuredClone(payload) };
-        actor(); completed = true; return result;
+        const receipt = issuanceBytes(payload);
+        const proof = await signWithPurposeKey(workspace, "lease", receipt, { beforeSign: actor });
+        actor();
+        assertPurposePublicationCurrent(workspace, captured, proof);
+        saveIssuance(workspace, receipt, proof.signature);
+        completed = true; return result;
       } catch (error) {
         // A provider/native failure stays sticky, but is not relabelled an observed actor refusal.
         if (!failed) { failed = true; failure = error; }

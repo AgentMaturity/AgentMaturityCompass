@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -353,8 +353,8 @@ describe("neutral importer", () => {
   });
 
   test("API exposes dry-run import detection", async () => {
-    const workspace = mkdtempSync(join(tmpdir(), "amc-neutral-import-api-"));
-    const inputPath = representativeImportDir();
+    const workspace = mkdtempSync(join(tmpdir(), "amc-neutral-import-api-")), inputPath = join(workspace, "other-tool");
+    renameSync(representativeImportDir(), inputPath); // a request names files of its workspace only
     try {
       const response = mockRes();
       const handled = await handleApiRoute(
@@ -372,7 +372,6 @@ describe("neutral importer", () => {
       expect(body.data.plan.candidates.some((candidate) => candidate.category === "trace-jsonl")).toBe(true);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
-      rmSync(inputPath, { recursive: true, force: true });
     }
   });
 });

@@ -66,3 +66,41 @@ describe("evidence routes over a fresh workspace", () => {
     }
   });
 });
+
+it("the list keeps each bundle and only the run reports of the chosen agent", async () => {
+  const { writeFileSync } = await import("node:fs");
+  const { bundlesDir, runsDir } = getAgentPaths(workspace, "desk");
+  for (const dir of [bundlesDir, runsDir]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(bundlesDir, "copy.zip"), "bundle");
+  writeFileSync(join(runsDir, "today.json"), "{}");
+  writeFileSync(join(runsDir, "today.md"), "Notes");
+  expect((await call("GET", "/api/v1/evidence/list?agentId=desk")).json?.data).toEqual({
+    agentId: "desk", total: 2, evidence: [{ file: "copy.zip", dir: "bundles" }, { file: "today.json", dir: "runs" }]
+  });
+  expect((await call("GET", "/api/v1/evidence/list?agentId=other")).json?.data).toEqual({ agentId: "other", total: 0, evidence: [] });
+});
+
+it("the gaps of a named run count unsupported claims and name each question raised", async () => {
+  const { writeAnchoredRun } = await import("./helpers/sealedRun.js");
+  const agentId = "gaps", runId = "run-desk", ts = Date.now();
+  writeAnchoredRun(workspace, getAgentPaths(workspace, agentId).runsDir, {
+    agentId, runId, ts, status: "VALID", windowStartTs: ts - 1000, windowEndTs: ts,
+    unsupportedClaimCount: 2, inflationAttempts: [{ questionId: "AMC-1.1" }, { questionId: "AMC-1.2" }]
+  });
+  for (const query of ["&runId=" + runId, ""]) {
+    const result = await call("GET", "/api/v1/evidence/gaps?agentId=" + agentId + query);
+    expect(result.json?.data).toEqual({ runId, agentId, total: 3,
+      gaps: ["2 unsupported claims detected", "Inflation attempt: AMC-1.1", "Inflation attempt: AMC-1.2"] });
+  }
+});
+
+it.each([
+  ["episodes", "episodes"], ["decisions", "receipts"], ["observability", "records"], ["trace-indexes", "indexes"],
+  ["failure-clusters", "clusters"], ["finding-proofs", "proofs"], ["lifecycle-receipts", "receipts"]
+] as const)("an agent without %s has an empty list even with an unreadable limit", async (path, list) => {
+  for (const [query, agentId] of [["", "default"], ["?agentId=other&limit=unknown", "other"], ["?limit=0", "default"]]) {
+    const result = await call("GET", "/api/v1/evidence/" + path + query);
+    expect(result.status).toBe(200);
+    expect(result.json?.data).toEqual({ agentId, total: 0, [list]: [] });
+  }
+});

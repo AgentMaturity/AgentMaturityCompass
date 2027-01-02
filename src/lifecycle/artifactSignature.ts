@@ -51,6 +51,10 @@ const artifactKindSchema = z.enum([
     "a4-context-plugin",
     "scoped-exception",
     "scoped-exception-revocation",
+    "standing-yes",
+    "standing-yes-end",
+    "small-changes-permission",
+    "editor-permission",
     "break-glass",
     "review-record",
     "change-envelope"

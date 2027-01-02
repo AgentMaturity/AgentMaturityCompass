@@ -128,7 +128,7 @@ The ordinary surface projection and request-source resolver preserve signed row
 order, raw tool arguments and keyed error history.
 
 The current native image encoders already consume these ordered image-bearing
-parts: Chat `openai-chat@4`, Responses `openai-responses@3`, and Anthropic Messages
+parts: Chat `openai-chat@4`, Responses `openai-responses@5`, and Anthropic Messages
 version4. Their encoder source, registrations, byte algorithms and historical
 identities are unchanged here. Chat emits nested `image_url` data URLs, Responses
 emits `input_image` with a data URL, and Anthropic emits base64 image sources.

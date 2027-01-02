@@ -3,6 +3,7 @@ import { mintDelegationPacketAsync, UnsignablePacketError } from "../fleet/deleg
 import { removeHandoffPacketIfCurrent, type HandoffPacket } from "../fleet/handoffPacket.js";
 import { parseDelegationScope } from "./delegationScope.js";
 import { parseSubagentStopConditions } from "./subagentStopConditions.js";
+import { READ_ONLY_TOOLS } from "./turnVerification.js";
 import { writeDelegationEvidence, mintNativeDelegationReceipt } from "./delegationEvidenceWriter.js";
 import type { ActionClass } from "../types.js";
 import {
@@ -92,6 +93,8 @@ export interface SubagentRunContext {
    * delegation settles either way, and the reason says which happened.
    */
   readonly signal?: AbortSignal;
+  /** The runner says when a person begins and ends to think about a question of this child. That time does not count for `timeout-ms`. */
+  readonly personThinks?: (thinks: boolean) => void;
 }
 
 /**
@@ -198,12 +201,21 @@ export interface DelegationRecorder {
   }): unknown;
 }
 
+/** How a delegation ends that a person stopped by itself, while its parent went on. The parent AI reads these words too. */
+export const STOPPED_BY_A_PERSON = "A person stopped this helper.";
+/** How the reason begins when a helper was refused before it had a record of its own. */
+export const NOT_STARTED = "The helper did not start: ";
+/** The delegations that run now, each by the session of its child, with what stops it. Whoever composes the run keeps it. */
+export type RunningDelegations = Map<string, () => void>;
+
 export interface SpawnSubagentInit {
   readonly workspace: string;
   readonly parent: DelegationIdentity;
   readonly request: SubagentRequest;
   readonly session: DelegationRecorder;
   readonly runner: SubagentRunner;
+  /** The call of the parent's AI that hands the task over, for the record of the start. */
+  readonly byCall?: string;
   /** Mints the child's session id. Injected so a test can pin it. */
   readonly mintSessionId: () => string;
   readonly maxDepth?: number;
@@ -224,6 +236,7 @@ export interface SpawnSubagentInit {
   readonly parentLeaseToken?: string;
   /** Operator-admitted agent definitions, passed to the child's context for its own delegations. */
   readonly definitions?: ReadonlyMap<string, AgentDefinition>;
+  readonly running?: RunningDelegations;
 }
 
 export type SubagentOutcome =
@@ -413,8 +426,11 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   let startedRef: unknown;
   try {
     childSessionId = mintSessionId();
+    // The runner of AMC takes away the tools outside the scope, and outside the list of the kind of helper. Another program keeps its own tools, so it never counts as one that only reads.
+    const readsOnly = runner.hookControl !== undefined && (scopeClasses?.every(one => one === "READ_ONLY") === true
+      || request.agentDefinition?.tools?.every(tool => READ_ONLY_TOOLS.has(tool)) === true);
     startedRef = session.recordLoopEvent({ kind: "delegation-started", childRunAs: identity.runAs, childSessionId,
-      governedAs: identity.governedAs, depth: identity.depth, packetId });
+      governedAs: identity.governedAs, depth: identity.depth, packetId, ...(readsOnly ? { readsOnly } : {}), ...(init.byCall === undefined ? {} : { byCall: init.byCall }) });
     if (runner.hookControl === undefined) {
       // The child's own session records the control it runs under only when the
       // runner is a driver runner (./subagentRunner.ts). A runner that declares
@@ -445,7 +461,8 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   const controller = new AbortController();
   // A monotonic deadline also refuses late admission when the event loop has
   // not yet delivered the timer callback. Continuations never reset it.
-  const deadline = stops.timeoutMs === undefined ? undefined : performance.now() + stops.timeoutMs;
+  let deadline = stops.timeoutMs === undefined ? undefined : performance.now() + stops.timeoutMs;
+  let thinkingSince: number | undefined; // since when a person thinks about a question of the child
   let lifetimeTimer: ReturnType<typeof setTimeout> | undefined;
   let active = false;
   let closed = false;
@@ -495,6 +512,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
   const account = (settledAs: DelegationSettlement, reason: string, release = true): void | Promise<void> => {
     if (closed) return accounting;
     closed = true;
+    init.running?.delete(childSessionId);
     if (lifetimeTimer !== undefined) clearTimeout(lifetimeTimer);
     parentSignal?.removeEventListener("abort", onParentAbort);
     const record = (failure: string | undefined): void => {
@@ -543,8 +561,9 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
     if (!active) account("cancelled", `${reason}; child was idle and was released`);
   };
   const onParentAbort = (): void => requestStop("parent cancelled the delegation");
+  init.running?.set(childSessionId, () => requestStop(STOPPED_BY_A_PERSON));
   const checkDeadline = (): void => {
-    if (deadline !== undefined && performance.now() >= deadline) requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`);
+    if (deadline !== undefined && thinkingSince === undefined && performance.now() >= deadline) requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`);
   };
   const limitReached = (): boolean => stops.maxTurns !== undefined && turns >= stops.maxTurns;
   const publicResult = (result: SubagentRunResult): SubagentRunResult => ({ ok: result.ok, text: result.text,
@@ -590,7 +609,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
       }
       latestText = result.text;
       if (stopReason !== undefined) {
-        await account("cancelled", `${stopReason}; runner returned${result.reason === undefined ? "" : `: ${result.reason}`}`);
+        await account("cancelled", stopReason === STOPPED_BY_A_PERSON ? stopReason : `${stopReason}; runner returned${result.reason === undefined ? "" : `: ${result.reason}`}`);
         await lineagePending;
         return { ok: false, text: result.text, reason: closeReason };
       }
@@ -612,8 +631,18 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
 
   parentSignal?.addEventListener("abort", onParentAbort, { once: true });
   if (parentSignal?.aborted) onParentAbort();
+  const armLifetime = (left: number): void => {
+    lifetimeTimer = setTimeout(() => requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`), Math.max(0, left));
+  };
+  const personThinks = (thinks: boolean): void => {
+    if (closed || deadline === undefined || thinks === (thinkingSince !== undefined)) return;
+    if (thinks) { thinkingSince = performance.now(); clearTimeout(lifetimeTimer); return; }
+    deadline += performance.now() - thinkingSince!;
+    thinkingSince = undefined;
+    armLifetime(deadline - performance.now());
+  };
   if (!closed && stops.timeoutMs !== undefined) {
-    lifetimeTimer = setTimeout(() => requestStop(`timeout-ms:${stops.timeoutMs} lifetime expired`), stops.timeoutMs);
+    armLifetime(stops.timeoutMs);
     // Referenced during active work, unreferenced only while a retained child
     // is idle. Even an executor waiting on a handle-free promise gets a timeout.
   }
@@ -623,7 +652,7 @@ export async function spawnSubagent(init: SpawnSubagentInit): Promise<SubagentOu
     ...(scopeClasses === undefined ? {} : { delegationScope: scopeClasses }),
     ...(request.agentDefinition === undefined ? {} : { agentDefinition: request.agentDefinition }),
     ...(init.definitions === undefined ? {} : { definitions: init.definitions }),
-    ...(request.stopConditions === undefined ? {} : { stopConditions: stops.conditions }), signal: controller.signal }));
+    ...(request.stopConditions === undefined ? {} : { stopConditions: stops.conditions }), signal: controller.signal, personThinks }));
   if (!first.ok) return { ok: false, reason: first.reason ?? closeReason, packetId,
     ...(first.text.length === 0 ? {} : { childText: first.text }),
     ...(cleanupUnknown || accountingError !== undefined ? { unknown: true as const } : {}) };

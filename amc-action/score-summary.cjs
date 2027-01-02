@@ -34,7 +34,7 @@ function readResult(path) {
 
 function dimensionTable(result, level) {
   const rows = result.dimensions && typeof result.dimensions === "object"
-    ? Object.entries(result.dimensions).map(([name, data]) => [name, data?.score, data?.level])
+    ? Object.entries(result.dimensions).map(([name, data]) => [name, data?.score, result.assessmentBasis === "self_reported" ? level : data?.level])
     : (Array.isArray(result.layerScores) ? result.layerScores : []).map((layer) => [
       layer?.layerName, layer?.avgLevel ?? layer?.avgFinalLevel ?? layer?.totalScore, level,
     ]);
@@ -42,11 +42,30 @@ function dimensionTable(result, level) {
     ...rows.map((row) => `| ${row.map(escapeMarkdown).join(" | ")} |`)].join("\n");
 }
 
+function incomplete(result) {
+  return result.incomplete === true || result.questionApplicability?.status === "over_limit";
+}
+
+function gradeDetails(result) {
+  const marked = result.questionApplicability?.notApplicable;
+  const excluded = result.excludedCount ?? (Array.isArray(marked) ? marked.length : null);
+  const version = result.methodologyVersion ?? result.methodology?.version;
+  const count = Number.isSafeInteger(excluded) && excluded >= 0 ? ` · ${excluded} excluded` : "";
+  const method = typeof version === "string" && /^\d{4}\.\d{2}\.\d{2}-r\d+$/.test(version) ? ` · ${version}` : "";
+  return count + method;
+}
+
+function incompleteSummary(result) {
+  const reason = result.incompleteReason ?? result.questionApplicability?.incompleteReason ?? "Review the exclusions before scoring again.";
+  return `## ❌ AMC grade incomplete — ${escapeMarkdown(reason)}${gradeDetails(result)}`;
+}
+
 function scoreComment(env) {
   const footer = "---\n*[Agent Maturity Compass](https://github.com/AgentMaturity/AgentMaturityCompass) · amc-action v1*\n<!-- amc-action -->";
   const noResult = `## ❌ AMC: no result\n\nThe AMC evaluation step did not produce a score. See the job log.\n\n${footer}`;
   if (!env.RESULT_PATH) return noResult;
   const result = readResult(env.RESULT_PATH);
+  if (incomplete(result)) return `${incompleteSummary(result)}\n\n${footer}`;
   const target = /^[0-5]$/.test(env.TARGET) ? Number(env.TARGET) : null;
   const passed = env.PASSED === "true";
   const baseScore = escapeMarkdown(env.BASE_SCORE);
@@ -64,10 +83,12 @@ function scoreComment(env) {
     ? `Meets${target > 0 ? ` required L${target}` : ""} threshold` : `Failed the gate for L${target}`;
   if (env.DROPPED === "true") status += ` · ⚠️ Score dropped from ${baseScore}`;
   const badge = /^https:\/\/img\.shields\.io\/badge\/[\w%.?=/:+;,-]+$/.test(env.BADGE) ? `![AMC Badge](${env.BADGE})\n\n` : "";
-  return `## ${passed ? "✅" : "❌"} AMC Score: ${escapeMarkdown(env.SCORE)} (${env.LEVEL})\n\n${badge}${dimensionTable(result, env.LEVEL)}\n\n**Status:** ${status}\n\n${footer}`;
+  return `## ${passed ? "✅" : "❌"} AMC Score: ${escapeMarkdown(env.SCORE)} (${env.LEVEL})${result.assessmentBasis === "self_reported" ? " (self-reported)" : ""}${gradeDetails(result)}\n\n${badge}${dimensionTable(result, env.LEVEL)}\n\n**Status:** ${status}\n\n${footer}`;
 }
 
 function scoreSummary(mode, result, label) {
+  if (mode === "details") return gradeDetails(result);
+  if (incomplete(result)) return incompleteSummary(result);
   if (mode === "no-evidence") {
     return ["## 🧭 AMC: no evidence yet", "",
       `No measured maturity score was produced for agent ${escapeMarkdown(label)}.`,

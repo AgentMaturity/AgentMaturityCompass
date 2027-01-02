@@ -35,16 +35,16 @@ spec:
         - name: amc-studio
           image: "{{- if .Values.image.digest }}{{ .Values.image.repository }}@{{ .Values.image.digest }}{{- else }}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{- end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/bin/sh", "-lc"]
+          command: ["/bin/sh", "-c"]
           args:
             - >
               if [ "${AMC_BOOTSTRAP:-1}" = "1" ]; then
-                amc bootstrap --workspace {{ .Values.workspace.mountPath }};
+                amc bootstrap --workspace "${AMC_WORKSPACE_DIR:?}" || exit 1;
               fi;
               {{- if .Values.ledgerEncryption.enabled }}
-              sh /opt/amc-chart/ledger-encryption.sh {{ .Values.workspace.mountPath }} {{ .Values.keyProvider.provider }} {{ .Values.ledgerEncryption.keyRef | squote }} || exit 1;
+              sh /opt/amc-chart/ledger-encryption.sh "${AMC_WORKSPACE_DIR:?}" {{ .Values.keyProvider.provider }} {{ .Values.ledgerEncryption.keyRef | squote }} || exit 1;
               {{- end }}
-              exec amc studio start --workspace {{ .Values.workspace.mountPath }} --bind ${AMC_BIND:-0.0.0.0} --port ${AMC_STUDIO_PORT:-3212}
+              exec amc studio start --workspace "${AMC_WORKSPACE_DIR:?}" --bind "${AMC_BIND:-0.0.0.0}" --port "${AMC_STUDIO_PORT:-3212}"
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           envFrom:
@@ -108,7 +108,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - name: workspace
-              mountPath: {{ .Values.workspace.mountPath }}
+              mountPath: {{ .Values.workspace.mountPath | quote }}
             - name: amc-home-state
               mountPath: {{ .Values.amcHomeState.mountPath }}
             - name: secrets
@@ -126,7 +126,7 @@ spec:
           image: "{{- if .Values.image.digest }}{{ .Values.image.repository }}@{{ .Values.image.digest }}{{- else }}{{ .Values.image.repository }}:{{ .Values.image.tag }}{{- end }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["amc"]
-          args: ["notary", "start", "--notary-dir", "/data/notary", "--workspace", "{{ .Values.workspace.mountPath }}"]
+          args: ["notary", "start", "--notary-dir", "/data/notary", "--workspace", {{ .Values.workspace.mountPath | quote }}]
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           env:
@@ -155,7 +155,7 @@ spec:
             - name: notary
               mountPath: /data/notary
             - name: workspace
-              mountPath: {{ .Values.workspace.mountPath }}
+              mountPath: {{ .Values.workspace.mountPath | quote }}
               readOnly: true
             - name: secrets
               mountPath: /run/secrets

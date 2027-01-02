@@ -1,4 +1,6 @@
+import { resolve } from "node:path";
 import { z } from "zod";
+import { commandInputs, commitWords } from "../../toolhub/commandArguments.js";
 import { detokenize } from "../../dataflow/detokenizeGate.js";
 import { executeGit } from "../../toolhub/toolhubExecutors/git.js";
 import { executeHttpFetch } from "../../toolhub/toolhubExecutors/http.js";
@@ -27,18 +29,11 @@ import { DefiniteFailureError, type ToolDefinition, type ToolExecution } from ".
  * and reporting it as a denial would credit policy with catching a typo.
  */
 
-const gitArgs = z.object({ args: z.array(z.string()).default([]), cwd: z.string().optional() });
 const httpArgs = z.object({
   url: z.string().url(),
   method: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   body: z.string().optional()
-});
-const spawnArgs = z.object({
-  binary: z.string().min(1),
-  argv: z.array(z.string()).default([]),
-  cwd: z.string().optional(),
-  env: z.record(z.string(), z.string()).optional()
 });
 
 const simulated = (execution: ToolExecution): boolean => execution.effectiveMode === "SIMULATE";
@@ -70,11 +65,11 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
         actionClass: subcommand === "push" ? "DEPLOY" : subcommand === "status" ? "READ_ONLY" : "WRITE_LOW",
         description: `Run git ${subcommand}.`,
         body: (execution) => {
-          const args = gitArgs.parse(execution.arguments);
+          const args = commandInputs[`git.${subcommand}`].parse(execution.arguments);
           return processOutcome(executeGit({
             subcommand,
-            args: args.args,
-            cwd: args.cwd ?? execution.workspace,
+            args: commitWords(args, []),
+            cwd: resolve(execution.workspace, args.cwd ?? execution.workspace),
             simulate: simulated(execution),
             timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS
           }));
@@ -109,11 +104,11 @@ export function toolhubPipelineTools(): readonly ToolDefinition[] {
       actionClass: "WRITE_HIGH",
       description: "Spawn an allowlisted binary.",
       body: (execution) => {
-        const args = spawnArgs.parse(execution.arguments);
+        const args = commandInputs["process.spawn"].parse(execution.arguments);
         return processOutcome(executeProcessSpawn({
           binary: args.binary,
           argv: args.argv,
-          cwd: args.cwd ?? execution.workspace,
+          cwd: resolve(execution.workspace, args.cwd ?? execution.workspace),
           ...(args.env ? { env: args.env } : {}),
           simulate: simulated(execution),
           timeoutMs: TOOLHUB_SPAWN_TIMEOUT_MS

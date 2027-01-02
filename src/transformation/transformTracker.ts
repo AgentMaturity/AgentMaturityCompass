@@ -11,15 +11,17 @@ import { verifySignedFileWithAuditor } from "../org/orgSigner.js";
 import { openLedger } from "../ledger/ledger.js";
 import { latestRunForAgent } from "../governor/actionPolicyEngine.js";
 import { latestAssuranceByPack } from "../assurance/assuranceRunner.js";
-import { loadLatestTransformPlan, transformPlanSchema, type TransformPlan, type TransformTask, writeSignedTransformPlan, writeSignedTransformSnapshot, summarizeBy4C } from "./transformTasks.js";
+import { loadSignedLatestTransformPlan, transformPlanSchema, type TransformPlan, type TransformTask, writeSignedTransformPlan, writeSignedTransformSnapshot, summarizeBy4C } from "./transformTasks.js";
 import { percentDone, topBlockers, nextTasks } from "./transformScoring.js";
 import { attestationPathById, type TransformAttestation } from "./transformAttestations.js";
 import { resolveAgentId } from "../fleet/paths.js";
 import { readUtf8, pathExists } from "../utils/fs.js";
+import { isWithin } from "../utils/pathSafety.js";
 import { computeOrgScorecard } from "../org/orgEngine.js";
 import { appendTransparencyEntry } from "../transparency/logChain.js";
 import { sha256Hex } from "../utils/hash.js";
 import { dispatchIntegrationEvent } from "../integrations/integrationDispatcher.js";
+import { runTrustTier } from "../diagnostic/evidenceReadiness.js";
 
 interface CheckResult {
   ok: boolean;
@@ -35,24 +37,6 @@ function compareTrustTier(current: "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "
     OBSERVED_HARDENED: 3
   };
   return (rank[current] ?? 0) >= (rank[required] ?? 0);
-}
-
-function inferTrustTierFromRun(run: ReturnType<typeof latestRunForAgent>): "SELF_REPORTED" | "ATTESTED" | "OBSERVED" | "OBSERVED_HARDENED" {
-  if (!run) {
-    return "SELF_REPORTED";
-  }
-  const observed = run.evidenceTrustCoverage?.observed ?? 0;
-  const attested = run.evidenceTrustCoverage?.attested ?? 0;
-  if (observed >= 0.85 && run.correlationRatio !== null && run.correlationRatio >= 0.95 && (run.invalidReceiptsCount ?? 0) === 0) {
-    return "OBSERVED_HARDENED";
-  }
-  if (observed >= 0.5) {
-    return "OBSERVED";
-  }
-  if (attested >= 0.5) {
-    return "ATTESTED";
-  }
-  return "SELF_REPORTED";
 }
 
 function evaluateCheckpoint(params: {
@@ -125,7 +109,8 @@ function evaluateCheckpoint(params: {
 
   if (kind === "config_signature_valid") {
     const rawPath = String(params.checkpoint.path ?? "");
-    const abs = rawPath.startsWith(".amc/") ? join(params.workspace, rawPath) : join(params.workspace, rawPath);
+    const abs = join(params.workspace, rawPath);
+    if (!isWithin(params.workspace, abs)) return { ok: false, reason: `${rawPath} is not in the workspace folder`, eventHashes: [] };
     params.reads?.pair(abs);
     const verify = verifySignedFileWithAuditor(params.workspace, abs);
     return {
@@ -175,7 +160,7 @@ function evaluateCheckpoint(params: {
 
   if (kind === "trust_tier_at_least") {
     const required = String(params.checkpoint.trustTier ?? "SELF_REPORTED");
-    const current = inferTrustTierFromRun(params.run);
+    const current = runTrustTier(params.run);
     const ok = compareTrustTier(current, required);
     return {
       ok,
@@ -225,7 +210,7 @@ function computeTransformTracking(params: Parameters<typeof runTransformTracker>
   const scope = params.scope.type === "AGENT"
     ? { type: "AGENT" as const, agentId: resolveAgentId(params.workspace, params.scope.agentId) }
     : params.scope;
-  const before = loadLatestTransformPlan(params.workspace, scope);
+  const before = loadSignedLatestTransformPlan(params.workspace, scope);
   if (!before) {
     throw new Error("No transformation plan found for scope. Generate one with `amc transform plan`.");
   }

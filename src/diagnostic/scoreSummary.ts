@@ -17,9 +17,13 @@ export function scoreSummary(report: Pick<DiagnosticReport, "layerScores" | "que
   const countedScores = report.questionScores.filter((score) => !excluded.has(score.questionId));
   const spread = overallScoreBand(overall, report.questionScores, counted);
   // A zero-width range, or one drawn from no evidence at all, would read as a precise score: show none instead.
-  const band = countedScores.some((score) => score.evidenceEventIds.length > 0) && spread.low < spread.high ? spread : null;
+  const incomplete = report.questionApplicability?.status === "over_limit";
+  // Without any record behind an answer the zeros of the areas are no level.
+  const nothing = report.layerScores.length === 0 || !countedScores.some((score) => score.evidenceEventIds.length > 0);
+  const band = !incomplete && !nothing && spread.low < spread.high ? spread : null;
   return {
-    overall,
+    overall: incomplete ? null : overall,
+    nothing,
     band,
     range: band
       ? `range L${band.low.toFixed(2)} to L${band.high.toFixed(2)} (${band.method})`
@@ -34,7 +38,7 @@ export function scoreSummary(report: Pick<DiagnosticReport, "layerScores" | "que
 export function scoreSummaryLines(report: Pick<DiagnosticReport, "layerScores" | "questionScores" | "questionApplicability">, prefix: string): string[] {
   const summary = scoreSummary(report);
   return [
-    `${prefix}Overall: L${summary.overall.toFixed(2)}, ${summary.range}`,
+    ...(summary.overall === null ? [] : [`${prefix}Overall: ${summary.nothing ? "No level yet" : `L${summary.overall.toFixed(2)}`}, ${summary.range}`]),
     `${prefix}Levels AMC can evaluate today: ${summary.reach}`,
     `${prefix}${summary.applicability}`,
     ...summary.notApplicable.map((row) => `  ${prefix}${row.title} (${row.questionId}): ${row.reason}`)

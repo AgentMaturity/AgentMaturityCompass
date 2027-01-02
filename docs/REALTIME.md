@@ -1,6 +1,6 @@
 # Realtime Org Updates (SSE)
 
-AMC Studio exposes org realtime events over SSE:
+AMC Studio exposes org realtime events over SSE. The words of a task's answer have [their own stream](NATIVE_STUDIO_TASKS.md#live-words-of-an-answer).
 
 - endpoint: `GET /events/org`
 - auth: console session cookie (RBAC `VIEWER+`) or admin token
@@ -48,7 +48,7 @@ Each org event includes an `id` equal to the event `summaryHash`, so clients can
 
 ## Privacy Rules
 
-SSE payloads intentionally exclude:
+Org event payloads intentionally exclude:
 - secrets
 - tokens
 - raw transcripts

@@ -2,6 +2,8 @@
 // modules render <pre> output, .scroll lists and .table-wrap tables in many places, so they are made focusable here, as
 // they appear, and named after their card's heading.
 function regionLabel(element) {
+  const previous = element.previousElementSibling;
+  if (previous?.matches("h2, h3, h4") && previous.textContent.trim()) return previous.textContent.trim();
   return element.closest("section, .card")?.querySelector("h1, h2, h3, h4")?.textContent?.trim() || "Output";
 }
 

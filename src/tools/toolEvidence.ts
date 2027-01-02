@@ -152,6 +152,9 @@ export function toolEvidenceFor(execution: RecordedToolCall, outcome: ToolOutcom
     parentToken: execution.parentToken,
     callId: execution.callId,
     ...(execution.ownerStep === undefined ? {} : { ownerStep: execution.ownerStep }),
+    // The rule stands where the request of a person stands otherwise, with the fingerprint of the signed list that holds it.
+    ...(execution.signedRule === undefined ? {} : { signedRule: execution.signedRule, signedRuleList: execution.authorization?.record.policy.toolsConfigDigest ?? null }),
+    ...(outcome.beside === undefined ? {} : { beside: outcome.beside }),
     // The record this call ran (or was refused) under, on every row (P1-02).
     ...(execution.authorization === undefined ? {} : {
       authorizationId: execution.authorization.authorizationId,
@@ -273,8 +276,10 @@ export function describeToolCallReadings(events: readonly { readonly event_type:
     if (meta.auditType !== "TOOL_CALL_ALLOWED" && meta.auditType !== "TOOL_CALL_DENIED" && meta.auditType !== "TOOL_CALL_FAILED") continue;
     const step = meta.ownerStep as { turn?: unknown } | undefined;
     const where = `${typeof step?.turn === "number" ? `Turn ${step.turn}: ` : ""}${words(meta.toolName)}`;
-    if (Array.isArray(meta.argumentCoercions) && meta.argumentCoercions.length > 0) {
-      const each = meta.argumentCoercions.map((item: { field?: unknown; from?: unknown; to?: unknown }) => `${words(item.field)} (${words(item.from)} read as ${words(item.to)})`);
+    // The copy that a chat works in (./chatCopy.ts) stands before every path of it. That is no other form of the call.
+    const converted = Array.isArray(meta.argumentCoercions) ? meta.argumentCoercions.filter((item: { from?: unknown }) => item.from !== "folder") : [];
+    if (converted.length > 0) {
+      const each = converted.map((item: { field?: unknown; from?: unknown; to?: unknown }) => `${words(item.field)} (${words(item.from)} read as ${words(item.to)})`);
       lines.push(`${where}: AMC adjusted arguments that did not match the tool's form before anything checked or ran them: ${each.join(", ")}.`);
     }
     if (Array.isArray(meta.editCanonicalMatches) && meta.editCanonicalMatches.length > 0) {

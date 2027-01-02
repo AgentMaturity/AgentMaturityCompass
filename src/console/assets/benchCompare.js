@@ -1,21 +1,10 @@
-import { showResult } from "./pageKit.js";
-import { apiGet, apiPost, onClaims, showSignIn, whoami } from "./api.js";
+import { startTool } from "./look/tool.js";
+import { card, showResult } from "./pageKit.js";
+import { beginPick, pickOne, pickTeam } from "./pickOne.js";
+import { apiGet, apiPost, applyRoleGates, onClaims } from "./api.js";
 import { installClaimStrip } from "./components/claimBadge.js";
 import { renderBenchPercentileTable } from "./components/benchPercentileTable.js";
 import { renderBenchWarnings } from "./components/benchWarnings.js";
-
-function esc(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function card(title, body) {
-  return `<section class="card"><h3>${esc(title)}</h3>${body}</section>`;
-}
 
 async function loadLatest() {
   return apiGet("/bench/comparison/latest").catch(() => ({ latest: null, exists: false }));
@@ -24,33 +13,56 @@ async function loadLatest() {
 function render(root, latest) {
   root.innerHTML = `
     ${card(
-      "Run Comparison",
+      "Choose what to compare",
       `
       <div class="row wrap">
+        <label for="benchScope">Compare results for</label>
         <select id="benchScope">
           <option value="workspace">workspace</option>
-          <option value="node">node</option>
+          <option value="node">team</option>
           <option value="agent">agent</option>
         </select>
-        <input id="benchScopeId" placeholder="scope id (workspace|nodeId|agentId)" />
-        <input id="benchAgainst" placeholder="imported or registry:<id>" value="imported" />
-        <button id="benchCompareRun">Run compare</button>
+        <label>Workspace, team or agent ID<input id="benchScopeId" placeholder="Workspace, team or agent ID" /></label>
+        <label>Results to compare with<input id="benchAgainst" placeholder="imported or registry:<id>" value="imported" /></label>
+        <button class="btn go" id="benchCompareRun" data-roles="OWNER,OPERATOR">Compare results</button>
       </div>
       <pre id="benchCompareOut" class="scroll muted"></pre>
     `
     )}
     ${card("Percentiles", `<div id="benchPercentiles"></div>`)}
     ${card("Warnings", `<div id="benchWarnings"></div>`)}
-    ${card("Peer Group", `<pre id="benchPeer" class="scroll"></pre>`)}
+    ${card("Comparison group", `<pre id="benchPeer" class="scroll"></pre>`)}
   `;
 
   const comparison = latest?.latest ?? null;
+  if (!comparison) root.insertAdjacentHTML("afterbegin", '<p>No comparison yet. <a href="./benchmarks">Check the benchmark data</a>, then choose the scope below.</p>');
   renderBenchPercentileTable(document.getElementById("benchPercentiles"), comparison?.percentiles ?? {});
   renderBenchWarnings(document.getElementById("benchWarnings"), comparison?.warnings ?? []);
-  document.getElementById("benchPeer").textContent = JSON.stringify(comparison?.peerGroup ?? {}, null, 2);
+  const group = document.getElementById("benchPeer");
+  group.textContent = comparison?.peerGroup ? JSON.stringify(comparison.peerGroup, null, 2) : "";
+  if (!comparison?.peerGroup) group.before(Object.assign(document.createElement("p"), {
+    className: "empty-state", textContent: "Compare saved results to see which group they belong to."
+  }));
+  applyRoleGates(root);
+}
+
+/** Only a team or an agent needs a name. The whole workspace needs none. */
+function offerScope() {
+  const scope = document.getElementById("benchScope"), field = document.getElementById("benchScopeId");
+  const show = async () => {
+    field.value = "";
+    const own = field.closest("label");
+    own.hidden = scope.value === "workspace";
+    if (scope.value === "node") return pickTeam(field);
+    const current = beginPick(field);
+    if (scope.value === "agent") await apiGet("/agents").then(({ agents }) => current() && pickOne(field, "Agent", agents.map(({ id }) => ({ value: id, name: id })), "No agent yet"), () => undefined);
+  };
+  scope.addEventListener("change", show);
+  void show();
 }
 
 function wireActions() {
+  offerScope();
   const out = document.getElementById("benchCompareOut");
   document.getElementById("benchCompareRun")?.addEventListener("click", async () => {
     try {
@@ -69,18 +81,11 @@ function wireActions() {
 }
 
 async function main() {
-  const status = document.getElementById("status");
   const app = document.getElementById("app");
-  const me = await whoami().catch(() => null);
-  if (!me) {
-    showSignIn(status);
-    return;
-  }
-  status.textContent = `Signed in as ${me.username ?? me.userId ?? "user"}`;
   const latest = await loadLatest();
   render(app, latest);
   wireActions();
 }
 
 installClaimStrip(document.body.dataset.page, onClaims);
-void main();
+void startTool(main);

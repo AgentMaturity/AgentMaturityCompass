@@ -1,3 +1,4 @@
+import { reservedConnectionKey } from "../integrations/reservedConnectionKey.js";
 import { randomBytes } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
@@ -5,6 +6,7 @@ import { z } from "zod";
 import YAML from "yaml";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { publishTrustConfig, verifyTrustConfigPublication } from "./trustConfigPublication.js";
 import { publishNotaryEnablement } from "./notaryEnablementPublication.js";
 import { assertKeysetComplete, keysetDeclared } from "../keys/keyset.js";
@@ -153,14 +155,19 @@ export const loadTrustConfig = inCheckPass(function loadTrustConfig(workspace: s
   return trustConfigSchema.parse(YAML.parse(readUtf8(path)) as unknown);
 });
 
+function startingTrustConfig(workspace: string): TrustConfig {
+  const config = defaultTrustConfig();
+  assertStartingFile(workspace, trustConfigPath(workspace), YAML.stringify(config));
+  return config;
+}
+
 export function initTrustConfig(workspace: string): {
   path: string;
   sigPath: string;
   config: TrustConfig;
 } {
+  const path = trustConfigPath(workspace), config = startingTrustConfig(workspace);
   ensureDir(trustDir(workspace));
-  const path = trustConfigPath(workspace);
-  const config = defaultTrustConfig();
   writeFileAtomic(path, YAML.stringify(config), 0o644);
   const sigPath = signTrustConfigWithVault(workspace, path);
   return { path, sigPath, config };
@@ -171,7 +178,7 @@ export async function initTrustConfigAsync(workspace: string, beforePublish?: ()
   if (process.env.AMC_NO_SIGN === "1") return initTrustConfig(workspace);
   const keyset = assertKeysetComplete(workspace);
   if (keyset === null && !keysetDeclared(workspace)) return initTrustConfig(workspace);
-  const config = defaultTrustConfig();
+  const config = startingTrustConfig(workspace);
   const completed = await publishTrustConfig(workspace, Buffer.from(YAML.stringify(config), "utf8"), beforePublish);
   completed.assertCurrent();
   return { path: completed.path, sigPath: completed.sigPath, config };
@@ -355,6 +362,8 @@ export async function enableNotaryTrust(params: {
   pinPubkeyPath: string;
   requiredAttestationLevel: "SOFTWARE" | "HARDWARE";
   unixSocketPath?: string | null;
+  /** The secret that the notary already has. Without one, the kept secret counts. */
+  authSecret?: string;
 }): Promise<{
   path: string;
   sigPath: string;
@@ -367,8 +376,8 @@ export async function enableNotaryTrust(params: {
   const pubPem = readUtf8(pubPath);
   const fingerprint = sha256Hex(Buffer.from(pubPem, "utf8"));
   let authSecret = getVaultSecret(params.workspace, "notary/auth");
-  if (!authSecret) {
-    authSecret = randomBytes(32).toString("base64");
+  if (!authSecret || (params.authSecret !== undefined && params.authSecret !== authSecret)) {
+    authSecret = params.authSecret ?? randomBytes(32).toString("base64");
     setVaultSecret(params.workspace, "notary/auth", authSecret);
   }
   const current = loadTrustConfig(params.workspace);
@@ -423,6 +432,7 @@ export function shouldRequireNotaryForKind(workspace: string, kind: SignKind): b
 }
 
 export function resolveNotaryAuthSecret(workspace: string, secretRef: string): string {
+  if (reservedConnectionKey(secretRef.replace(/^vault:/, ""))) throw new Error("Choose a separate credential.");
   if (!secretRef.startsWith("vault:")) {
     throw new Error(`unsupported notary auth secretRef: ${secretRef}`);
   }

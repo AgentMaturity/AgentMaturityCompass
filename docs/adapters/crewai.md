@@ -1,69 +1,21 @@
-# CrewAI Adapter
+# CrewAI through AMC
 
-Adapter ID: `crewai-cli`  
-Runtime: Python 3.11+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
-CrewAI is a framework for orchestrating role-playing autonomous AI agents. The AMC adapter captures crew execution, agent interactions, task delegation, and tool usage.
+Crew roles, delegation and task completion require separate evidence.
 
-## Prerequisites
+## Python
 
-- Python 3.11+
-- `crewai` package installed
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/crewai/main.py).
 
 ```bash
-amc adapters run --agent my-crew --adapter crewai-cli -- python crew.py
+python3 -m pip install -r "$AMC_EXAMPLES/crewai/requirements.txt"
+amc adapters configure --agent default --adapter crewai-cli --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter crewai-cli -- python3 "$AMC_EXAMPLES/crewai/main.py"
 ```
 
-## Setup
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-```bash
-amc adapters configure \
-  --agent my-crew \
-  --adapter crewai-cli \
-  --route /openai
-```
-
-## SDK Integration
-
-```python
-from crewai import Agent, Task, Crew
-from langchain_openai import ChatOpenAI
-
-# AMC routes all LLM calls through the gateway
-llm = ChatOpenAI(model="gpt-4o")
-
-researcher = Agent(
-    role="Researcher",
-    goal="Find relevant information",
-    llm=llm
-)
-
-task = Task(
-    description="Research agent maturity frameworks",
-    agent=researcher
-)
-
-crew = Crew(agents=[researcher], tasks=[task])
-result = crew.kickoff()
-```
-
-## Evidence Captured
-
-- Crew initialization and configuration
-- Agent role assignments and goals
-- Task delegation and execution
-- Inter-agent communication
-- Tool calls and results
-- Final crew output
-
-## See Also
-
-- [AutoGen Adapter](autogen.md)
-- [LangChain Python Adapter](langchain-python.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

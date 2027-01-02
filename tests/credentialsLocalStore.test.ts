@@ -3,7 +3,11 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nativeMcpSignIns } from "../src/setup/nativeMcpConfig.js";
+import { nativeMcpOAuthGrantRef } from "../src/mcp/oauth/tokenStore.js";
+import { openCredentialDocument } from "../src/credentials/credentialsVault.js";
 import { credentialRef } from "../src/credentials/credentialRef.js";
+import { asStored } from "../src/credentials/keyProgram.js";
 import { EmptyCredentialValueError, ShadowedWriteError } from "../src/credentials/credentialsErrors.js";
 import { CredentialsFileParseError } from "../src/credentials/credentialsStoreErrors.js";
 import { LocalCredentialsService } from "../src/credentials/localCredentialsService.js";
@@ -69,7 +73,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
     open = (env = {}, overrides = {}) => {
       const service = new LocalCredentialsService({
         path: file,
-        env,
+        env: Object.assign(env, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }),
         watch: overrides.watch ?? false,
         debounceMs: 10,
         lockTimeoutMs: overrides.lockTimeoutMs,
@@ -86,6 +90,75 @@ describe("credentials store — precedence, rotation and the write path", () => 
   afterEach(async () => {
     for (const service of opened) await service.close();
     rmSync(home, { recursive: true, force: true });
+  });
+
+  it("checks the current value under the write lock and continues after a refusal", async () => {
+    const first = open(), other = open(), program = { from: "own", argv: ["/bin/echo", "answer"] } as const;
+    await other.set(KEY, "second");
+    const check = vi.fn(() => { throw new Error("authority ended"); });
+    await expect(first.setProgram(KEY, program, check)).rejects.toThrow("authority ended");
+    expect(check).toHaveBeenCalledWith("second");
+    expect(open().resolve(KEY)).toBe("second");
+    await first.setProgram(KEY, program);
+    expect(open().program(KEY)).toEqual(program);
+  });
+
+  it("uses the project or explicit workspace to check a saved program", async () => {
+    const path = join(projectDir, "ask");
+    writeFileSync(path, "#!/bin/sh\necho fixture\n", { mode: 0o700 });
+    const first = open();
+    await first.setProgram(KEY, { from: "own", argv: [path] });
+    expect(() => first.resolve(KEY)).toThrow(/folder where your AIs work/);
+    const reader = (workspace: string | null) => {
+      const store = new LocalCredentialsService({ path: file, projectDir: null, workspace, env: { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }, watch: false });
+      opened.push(store);
+      return store;
+    };
+    expect(() => reader(projectDir).resolve(KEY)).toThrow(/folder where your AIs work/);
+    expect(reader(null).resolve(KEY)).toBe("fixture");
+  });
+
+  it("checks the workspace before a tool service reads a sign-in from a password program", async () => {
+    const issuer = "https://issuer.invalid", resource = "https://tools.invalid", path = join(projectDir, "reader");
+    const marker = join(home, "started");
+    writeFileSync(path, `#!/bin/sh\ntouch "${marker}"\necho fixture\n`, { mode: 0o700 });
+    await open().setProgram(nativeMcpOAuthGrantRef(issuer, resource), { from: "own", argv: [path] });
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "store-disposable-secret");
+    try {
+      const store = nativeMcpSignIns({ workspace: projectDir, credentialsFile: file, credentialsHome: home });
+      await expect(store.load(issuer, resource)).rejects.toThrow(/folder where your AIs work/);
+      expect(() => statSync(marker)).toThrow(/ENOENT/);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("reserves the store key name and refuses a pasted password program as a key", async () => {
+    const service = open(), reserved = credentialRef("AMC_CREDENTIALS_STORE_KEY");
+    await expect(service.set(reserved, "fixture")).rejects.toThrow(/reserved/);
+    await expect(service.unset(reserved)).rejects.toThrow(/reserved/);
+    const text = asStored({ from: "own", argv: ["/bin/echo", "fixture"] });
+    await expect(service.set(KEY, ` ${text}\n`)).rejects.toThrow("This is not a key.");
+    expect(() => statSync(file)).toThrow(/ENOENT/);
+  });
+
+  it("keeps password store names out of all layers and lets a person remove a saved entry", async () => {
+    const names = ["BW_SESSION", "BW_CLIENTSECRET", "BW_PASSWORD", "BW_CLIENTID", "OP_SESSION", "OP_SESSION_user", "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN"];
+    const env = Object.fromEntries(names.map(name => [name, "inherited"]));
+    trustFolderForTest(projectDir);
+    writeFileSync(file, names.map(name => name + ": saved").join("\n"), { mode: 0o600 });
+    for (const path of [userEnvFile, join(projectDir, ".env")]) writeFileSync(path, names.map(name => name + "=from-dotenv").join("\n"));
+    const service = open(env);
+    for (const name of names) {
+      const ref = credentialRef(name);
+      expect(service.resolve(ref)).toBeNull();
+      expect(service.describe(ref).configured).toBe(false);
+      expect(service.keepsUnused(ref)).toBe(true);
+      await expect(service.set(ref, "value")).rejects.toThrow("--env-ref " + name + "=MY_" + name);
+      await expect(service.setProgram(ref, { from: "own", argv: ["/bin/echo"] })).rejects.toThrow(/opens a password store/);
+      await expect(service.modify(ref, async () => ({ result: "unused" }))).rejects.toThrow(/opens a password store/);
+    }
+    const ref = credentialRef("BW_SESSION");
+    expect(await service.unset(ref)).toBe(true);
+    expect(open().keepsUnused(ref)).toBe(false);
   });
 
   describe("precedence — the inherited environment wins and is read-only", () => {
@@ -407,7 +480,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(credentialRef("_THIRD_KEY"), "third-value");
 
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).toContain("# Managed by AMC. Every value below is a credential.");
       expect(text).toContain("# rotated 2026-01-04");
       expect(text).toContain("# The provider for the staging tenant.");
@@ -422,7 +495,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(credentialRef("_SECOND_KEY"), "rotated-value");
 
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).toContain("# Managed by AMC. Every value below is a credential.");
       expect(text).toContain("# rotated 2026-01-04");
       expect(text).toContain('_FIRST_KEY: "first-value"');
@@ -449,7 +522,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       // scalar instead, so "one line holds at most one secret" stays true —
       // which is what every position-only parse error in this store relies on
       // to be safe to print.
-      const text = readFileSync(file, "utf8");
+      const text = openCredentialDocument(service.paths, { AMC_VAULT_PASSPHRASE: "store-disposable-secret" }).text;
       expect(text).not.toContain("|-");
       expect(text.split("\n").filter((line) => line.includes("BEGIN KEY"))).toHaveLength(1);
     });
@@ -466,15 +539,10 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const service = open();
       await service.set(KEY, "mine");
 
-      // Another process adds a key while this store is holding an older copy —
-      // it is not watching, so it has no idea. A write that re-serialised its
-      // in-memory view here would silently delete the other process's entry.
-      writeFileSync(
-        file,
-        `${readFileSync(file, "utf8")}AMC_TEST_EXTERNAL_KEY: "theirs"\n`,
-        { mode: 0o600 }
-      );
-
+      // A second writer must be preserved when the first writer has an older snapshot.
+      const second = open();
+      await second.set(credentialRef("AMC_TEST_EXTERNAL_KEY"), "theirs");
+      expect(readFileSync(file, "utf8").includes("theirs")).toBe(false);
       await service.set(OTHER, "also-mine");
 
       const reopened = open();
@@ -487,7 +555,7 @@ describe("credentials store — precedence, rotation and the write path", () => 
       const nestedHome = join(home, "nested", "amc");
       const service = new LocalCredentialsService({
         path: join(nestedHome, ".credentials.yaml"),
-        env: {},
+        env: { AMC_VAULT_PASSPHRASE: "store-disposable-secret" },
         watch: false,
         projectDir,
         userEnvPath: userEnvFile,

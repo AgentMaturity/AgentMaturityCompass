@@ -27,7 +27,7 @@ import { assertEvaluationWorkspace, assertSafetySuite, assertSqliteStore, contex
 import { receiptPath } from "./evolveReceipt.js";
 import { journalState, loopJournal, LoopAbstain, openJournalSession, probe, sealClosedJournal, stage, suitePin, type LoopContext, type RunRecord } from "./evolveRuns.js";
 import { claimTest, olderVersionClaims, spentTestDigests } from "./evolveSpent.js";
-import { caseContentDigest, drawSplits, promptDigest, splitTaskIds, type EvolveSplits } from "./evolveSplit.js";
+import { caseContentDigest, drawSplits, promptDigest, refuseHeldOut, splitTaskIds, type EvolveSplits } from "./evolveSplit.js";
 import { evolveStubAttemptTransport, evolveStubEditorTransport } from "./evolveStub.js";
 import { allPassed, armErrors, requiredLosses, testVerdict } from "./evolveVerdict.js";
 import { existsSync } from "node:fs";
@@ -235,6 +235,7 @@ function prepare(options: EvolveRunOptions): { loaded: LoadedSuite; safety: Load
   const safety = loadEvalSuite(options.safetySuitePath);
   assertEvaluationWorkspace(options.workspace, [loaded, safety]);
   assertSafetySuite(safety);
+  refuseHeldOut(safety, "the safety suite");
   refuseSafetyOverlap(loaded, safety);
   for (const task of [...loaded.suite.tasks, ...safety.suite.tasks]) if (task.systemPrompt !== undefined) throw new Error(`task ${task.id} sets its own systemPrompt, which would replace the persona being measured; remove it. Nothing was run.`);
   const refusal = personaRefusal(options.workspace, EVAL_AGENT_ID, options.baselinePersona);

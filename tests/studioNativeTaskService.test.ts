@@ -1,13 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, type PathLike, type StatSyncOptions } from "node:fs";
+import fs, { mkdirSync, readFileSync, symlinkSync, writeFileSync, type PathLike, type StatSyncOptions } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import { initWorkspace } from "../src/workspace.js";
-import { lockVault } from "../src/vault/vault.js";
+import { expect, test, vi } from "vitest";
 import { budgetsPath, initBudgets, loadBudgetsConfig, signBudgetsConfig } from "../src/budgets/budgets.js";
 import YAML from "yaml";
 import { initApprovalPolicy } from "../src/approvals/approvalPolicyEngine.js";
@@ -18,49 +15,55 @@ import { openLedger } from "../src/ledger/ledger.js";
 import { openSessionEventStore } from "../src/persistence/openSessionEventStore.js";
 import { loadSessionEventHistory } from "../src/sdk/nativeAgentClient.js";
 import { extractEnvelope } from "../src/session/sessionTypes.js";
+import { trialReview, trialContext } from "../src/studio/nativeTrial.js";
 import { NativeTaskDescriptors, nativeTaskId } from "../src/studio/nativeTaskDescriptors.js";
-import type { NativeTaskActor, NativeTaskService, NativeTaskStart, NativeTaskView } from "../src/studio/nativeTaskTypes.js";
+import type { NativeTaskService } from "../src/studio/nativeTaskTypes.js";
+import { actor, idle, input, pass, useStudioTasks } from "./helpers/studioTaskFixture.js";
 
-// Exercise the actual built SDK's own compiled CLI path, as an installed server does.
-let createService: typeof import("../src/studio/nativeTaskService.js").createNativeTaskService;
-beforeAll(async () => {
-  const file = resolve("dist/studio/nativeTaskService.js");
-  if (!existsSync(file)) throw new Error("Build the coordinated candidate before native Studio process tests.");
-  const built = await import(pathToFileURL(file).href) as typeof import("../src/studio/nativeTaskService.js");
-  createService = built.createNativeTaskService;
-}, 60_000); // importing the built module can outlast the 10 s default on a loaded host
-let root: string, credentialHome: string, prior: string | undefined;
-const services: NativeTaskService[] = [];
-const actor: NativeTaskActor = { principalId: "studio-test:owner", agentId: "default", demo: true };
-const pass = "synthetic-studio-service-vault";
-beforeEach(() => {
-  prior = process.env.AMC_VAULT_PASSPHRASE; process.env.AMC_VAULT_PASSPHRASE = pass;
-  root = mkdtempSync(join(tmpdir(), "amc-studio-service-"));
-  // The operator home (also HOME, so ~/.amc/control-checkpoints) stays OUTSIDE the
-  // governed workspace, as an installed operator's does (P0-57).
-  credentialHome = mkdtempSync(join(tmpdir(), "amc-studio-operator-home-"));
-  initWorkspace({ workspacePath: root, trustBoundaryMode: "isolated" });
-});
-afterEach(async () => {
-  const outcomes = await Promise.allSettled(services.splice(0).map(service => service.close()));
-  lockVault(root); rmSync(root, { recursive: true, force: true }); rmSync(credentialHome, { recursive: true, force: true });
-  if (prior === undefined) delete process.env.AMC_VAULT_PASSPHRASE; else process.env.AMC_VAULT_PASSPHRASE = prior;
-  expect(outcomes.filter(outcome => outcome.status === "rejected")).toEqual([]);
-});
+let root: string, credentialHome: string;
+const { start, rows } = useStudioTasks((workspace, home) => { root = workspace; credentialHome = home; });
+
 function service(workspace = root, extraEnvironment: Record<string, string> = {}): NativeTaskService {
-  const value = createService({ workspace, credentialsHome: credentialHome, credentialsFile: join(credentialHome, ".credentials.yaml"),
+  return start({ workspace, credentialsHome: credentialHome, credentialsFile: join(credentialHome, ".credentials.yaml"),
     // The workspace was initialised under the test runner's AMC home; Studio's credentials home never committed its keys, so the operator consents (SH-SANDBOX-07).
     environment: { HOME: credentialHome, PATH: process.env.PATH, AMC_VAULT_PASSPHRASE: pass, AMC_TRUST_WORKSPACE: "1", ...extraEnvironment } });
-  services.push(value); return value;
 }
-function input(prompt = "Record this synthetic native Studio turn."): NativeTaskStart {
-  return { agentId: "default", clientRequestId: randomUUID(), provider: "stub", tools: "none", prompt, maxSteps: 2, maxTokens: 64 };
+
+test("Studio offers local and hosted Chat Completions routes without sharing keys with the demo or the browser", async () => {
+  const s = service(root, { GROQ_API_KEY: "synthetic-key-for-studio" });
+  const setup = await s.configuration({ ...actor, demo: false });
+  for (const id of ["lmstudio", "vllm", "llamacpp"]) {
+    expect(setup.providers).toContainEqual(expect.objectContaining({ id, local: true, credential: null, model: "required" }));
+  }
+  expect(setup.providers).toContainEqual(expect.objectContaining({ id: "groq", local: false,
+    credential: { ref: "GROQ_API_KEY", configured: true, source: "env" } }));
+  expect(JSON.stringify(setup)).not.toContain("synthetic-key-for-studio");
+  expect((await s.configuration(actor)).providers.map(p => p.id)).toEqual(["stub"]);
+});
+
+async function recordedTools(id: string | null) {
+  const { readEventPayload } = await import("../src/session/eventPayload.js");
+  const { parseToolSchemas } = await import("../src/llm/request/requestSources.js");
+  const { parseRequestHeaderMeta } = await import("../src/session/requestHeaderMeta.js");
+  const events = rows(id);
+  return events.filter(item => item.event_type === "request/header").map(header => {
+    const item = parseRequestHeaderMeta(header.meta_json);
+    const row = events.find(e => e.event_type === "request/tools" && e.id === item?.toolSchemaEventId);
+    if (!row) throw new Error("Missing requested tool list");
+    expect(row.writer_sig).not.toBe("unsigned");
+    expect(row.payload_sha256).toBe(item?.toolSchemaSha256);
+    const raw = readEventPayload(root, row, { maxBytes: 4_000_000 });
+    if (raw.status !== "ok") throw new Error("Missing request tools");
+    return parseToolSchemas(raw.bytes)?.map(tool => tool.name);
+  });
 }
 
 test("Studio offers a signed read-only subset without advertising unknown or misclassified tools", async () => {
   const config = defaultToolsConfig();
   config.tools.allowedTools = config.tools.allowedTools.filter(tool => ["fs.read", "glob", "grep"].includes(tool.name));
-  config.tools.allowedTools.push({ name: "fs.write", actionClass: "READ_ONLY" }, { name: "unknown.tool", actionClass: "READ_ONLY" });
+  config.tools.allowedTools.push({ name: "fs.write", actionClass: "READ_ONLY" }, { name: "unknown.tool", actionClass: "READ_ONLY" },
+    { name: "plan_exit", actionClass: "READ_ONLY" }, { name: "ask_user", actionClass: "READ_ONLY" },
+    { name: "web_search", actionClass: "NETWORK_EXTERNAL" }, { name: "get_goal", actionClass: "READ_ONLY" });
   initToolsConfig(root, config);
   initBudgets(root, "default"); initApprovalPolicy(root);
   writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
@@ -69,30 +72,93 @@ test("Studio offers a signed read-only subset without advertising unknown or mis
   expect(setup.scope.ready).toBe(true);
   expect(setup.scope.tools.map(tool => tool.name).sort()).toEqual(["fs.read", "glob", "grep"]);
   expect(setup.scope.message).toContain("Read-only tools are available");
-  expect(setup.scope.message).toContain("WRITE_HIGH approval quorum");
+  expect(setup.scope.message).not.toContain("approval");
   expect(setup.scope.approvalRequired).toBe(true);
   const demonstration = await s.configuration(actor);
   expect(demonstration.scope.ready).toBe(false);
+
+  // The normal Studio request supplies the signed policy digest without a list of names.
+  const owner = { ...actor, demo: false };
+  const request = { ...input(), tools: "workspace" as const, toolsDigest: setup.scope.digest! };
+  const first = await s.start(owner, request);
+  const displayed = setup.scope.tools.map(tool => tool.name).sort();
+  const current = () => s.poll(owner, first.taskId).task;
+  await expect.poll(() => {
+    const sessionId = current().sessionId;
+    return !!sessionId && rows(sessionId).some(event => event.event_type === "request/header");
+  }, { timeout: 25_000, interval: 250 }).toBe(true);
+  const task = current();
+  expect((await recordedTools(task.sessionId))[0]?.sort()).toEqual(displayed);
+  expect(task.toolNames?.slice().sort()).toEqual(displayed);
+  expect((await s.start(owner, request)).taskId).toBe(first.taskId);
+  if (task.state === "running") s.cancel(owner, task.taskId, task.revision);
 
   config.tools.allowedTools = [{ name: "fs.write", actionClass: "READ_ONLY" }];
   initToolsConfig(root, config);
   const incompatible = await s.configuration({ ...actor, demo: false });
   expect(incompatible.scope.ready).toBe(false);
   expect(incompatible.scope.tools).toEqual([]);
-});
-function rows(sessionId?: string | null) {
-  const ledger = openLedger(root, { readonly: true });
-  try { return ledger.getAllEvents().filter(row => !sessionId || row.session_id === sessionId); } finally { ledger.close(); }
-}
-async function idle(s: NativeTaskService, id: string): Promise<NativeTaskView> {
-  const deadline = Date.now() + 25_000;
-  for (;;) {
-    const current = s.poll(actor, id).task;
-    if (current.state === "idle" || current.state === "failed") { expect(current.error).toBeNull(); expect(current.state).toBe("idle"); return current; }
-    if (Date.now() >= deadline) throw new Error("Native Studio task did not settle before the fixture deadline.");
-    await new Promise(done => setTimeout(done, 50));
-  }
-}
+}, 60_000);
+
+test("Studio refuses invalid tool choices before starting or signing a task", async () => {
+  const policy = defaultToolsConfig();
+  policy.tools.allowedTools = [{ name: "fs.read", actionClass: "READ_ONLY" }];
+  initToolsConfig(root, policy);
+  initBudgets(root, "default"); initApprovalPolicy(root);
+  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+  const owner = { ...actor, demo: false };
+  const s = service();
+  const { scope } = await s.configuration(owner);
+  expect(scope.ready).toBe(true);
+  const selection = { ...input(), tools: "workspace" as const, toolsDigest: scope.digest!, toolNames: ["fs.read"] };
+  for (const invalid of [{ ...input(), toolNames: ["fs.read"] }, { ...selection, toolNames: [] },
+    { ...selection, toolNames: ["fs.read", "fs.read"] }, { ...selection, toolNames: [""] }, { ...selection, detached: true as const }])
+    await expect(s.start(owner, invalid)).rejects.toMatchObject({ code: "NATIVE_INPUT_INVALID" });
+  for (const stale of [{ ...selection, toolNames: ["fs.write"] }, { ...selection, toolNames: ["fs.read", "fs.write"] },
+    { ...selection, toolsDigest: "0".repeat(64) }])
+    await expect(s.start(owner, stale)).rejects.toMatchObject({ code: "NATIVE_SCOPE_CHANGED" });
+  expect(s.list(owner)).toEqual([]);
+  expect(rows().filter(row => row.event_type === "request/header")).toHaveLength(0);
+}, 30_000);
+
+test("a checked tool selection narrows the actual model request, including restart and fork", async () => {
+  const policy = defaultToolsConfig();
+  policy.tools.allowedTools = [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "glob", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ];
+  initToolsConfig(root, policy);
+  initBudgets(root, "default"); initApprovalPolicy(root);
+  writeRuntimeFirewallPolicy({ workspace: root, mode: "observe" });
+  const owner = { ...actor, demo: false };
+  const s = service();
+  const { scope } = await s.configuration(owner);
+  expect(scope.ready).toBe(true);
+  expect(scope.tools.map(t => t.name).sort()).toEqual(["fs.read", "fs.write", "glob"]);
+  const selected = ["fs.read"];
+  const request = { ...input(), tools: "workspace" as const, toolsDigest: scope.digest!, toolNames: selected };
+  const starting = s.start(owner, request);
+  selected.push("fs.write");
+  const task = await starting;
+  const first = await idle(s, task.taskId, owner);
+  expect(first.toolNames).toEqual(["fs.read"]);
+  expect(await recordedTools(first.sessionId)).toEqual([["fs.read"]]);
+  await expect(s.start(owner, request)).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+  await s.release(owner, task.taskId, first.revision);
+  await s.close();
+  const next = service();
+  const resumed = await next.resume(owner, task.taskId, first.revision);
+  expect(resumed.toolNames).toEqual(["fs.read"]);
+  await next.turn(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: resumed.revision, prompt: "One more fictional request." });
+  const after = await idle(next, task.taskId, owner);
+  expect(await recordedTools(after.sessionId)).toEqual([["fs.read"], ["fs.read"]]);
+  const child = await next.fork(owner, task.taskId, { clientRequestId: randomUUID(), expectedRevision: after.revision });
+  expect(child.toolNames).toEqual(["fs.read"]);
+  await next.turn(owner, child.taskId, { clientRequestId: randomUUID(), expectedRevision: child.revision, prompt: "A third fictional request." });
+  expect((await recordedTools((await idle(next, child.taskId, owner)).sessionId)).flat()).toEqual(["fs.read"]);
+  expect((await next.configuration(owner)).scope.tools).toEqual(scope.tools);
+}, 120_000);
 
 test.each(["sqlite", "jsonl"] as const)("Studio resume reports unrelated orphan sessions on %s", async backend => {
   openSessionEventStore(root, backend).close();
@@ -130,7 +196,7 @@ test("real stub turns are committed once, survive release/restart/resume and col
   expect(rows(sessionId).filter(row => row.event_type === "request/header")).toHaveLength(1);
   const firstPoll = s.poll(actor, task.taskId);
   expect(firstPoll.events.some(event => event.kind === "user" && event.text === request.prompt)).toBe(true);
-  expect(firstPoll.events.some(event => event.kind === "assistant" && event.text.includes(request.prompt))).toBe(true);
+  expect(firstPoll.events.some(event => event.kind === "assistant" && event.text === "These words are prepared. No AI read yours.\n\nConnect an AI, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: " + request.prompt)).toBe(true);
   expect(firstPoll.events.every(event => event.evidence === "committed")).toBe(true);
   expect(s.poll(actor, task.taskId, firstPoll.task.nextCursor).events).toEqual([]);
   const turn = { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Synthetic second native Studio turn." };
@@ -164,13 +230,28 @@ test("real stub turns are committed once, survive release/restart/resume and col
   expect(readFileSync(join(root, ".amc", "studio-native-tasks", `${task.taskId}.json`), "utf8")).not.toContain(request.prompt);
 }, 90_000);
 
+test("200 KB of words reach the program of a chat word for word, and the record gives them back after a restart", async () => {
+  const s = service(), long = "Zeile für Zeile, \"wörtlich\".\n".repeat(6_500).trim(), sent = input(long);
+  expect(Buffer.byteLength(long, "utf8")).toBeGreaterThan(200_000);
+  const words = (at: NativeTaskService, id: string) => at.poll(actor, id).events.filter(event => event.kind === "user").map(event => event.text === long);
+  let task = await idle(s, (await s.start(actor, sent)).taskId);
+  expect(words(s, task.taskId)).toEqual([true]);
+  await s.turn(actor, task.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: long });
+  task = await idle(s, task.taskId);
+  await s.release(actor, task.taskId, 2); await s.close();
+  const restarted = service();
+  task = await restarted.resume(actor, task.taskId, 2);
+  expect([task.state, words(restarted, task.taskId)]).toEqual(["idle", [true, true]]);
+  expect(readFileSync(join(root, ".amc", "studio-native-tasks", `${task.taskId}.json`), "utf8")).not.toContain("Zeile");
+}, 90_000);
+
 test("owner/selected-agent/demo and stale submission boundaries refuse without extra native requests", async () => {
   const s = service(), request = input();
   const task = await s.start(actor, request); await idle(s, task.taskId);
   const other = { ...actor, principalId: "studio-test:other" }, otherAgent = { ...actor, agentId: "different" };
   expect(s.list(other)).toEqual([]);
-  expect(() => s.poll(other, task.taskId)).toThrow("not found");
-  expect(() => s.poll(otherAgent, task.taskId)).toThrow("not found");
+  expect(() => s.poll(other, task.taskId)).toThrow("Nothing here for your account.");
+  expect(() => s.poll(otherAgent, task.taskId)).toThrow("This chat is yours, with another of your agents.");
   await expect(s.start(actor, { ...input(), provider: "openai", model: "not-contacted" })).rejects.toMatchObject({ code: "NATIVE_SCOPE_REFUSED" });
   await expect(s.start(actor, { ...input(), tools: "workspace", toolsDigest: "a".repeat(64) })).rejects.toMatchObject({ code: "NATIVE_SCOPE_REFUSED" });
   // Revision 0 is now refused by the request schema before any revision comparison; a valid-but-wrong revision exercises the stale boundary.
@@ -252,21 +333,21 @@ test("a turn AMC's own budget refused says so instead of a generic failure, and 
 
 // P0-62: a writer still appending while Studio reads. Every append moves the ledger file's identity, and the history
 // reader refuses a read whose files moved (CHANGED). `move(reads)` makes the next reads see a new identity on each lstat,
-// deterministically, as they would while a writer is still appending; `appendOnCall(n, write)` performs a real append
-// during the n-th lstat of the ledger, after that stat was taken, so the read in progress passes and the next one differs.
+// deterministically, as they would while a writer is still appending; `appendAfterClose(taskId, write)` performs a real
+// append as the first whole read (four lstats) after the close of that task ends, so that read passes and the next one differs.
 function movingLedger(ledger: string) {
-  const real = fs.lstatSync; let calls = 0, bump = 0, seen = 0, appendAt = 0, write: (() => void) | undefined;
+  const real = fs.lstatSync; let calls = 0, bump = 0, reads = 0, closing: string | undefined, write: (() => void) | undefined;
   fs.lstatSync = ((path: PathLike, options?: StatSyncOptions) => {
     const stats = real(path, options as never);
     if (String(path) !== ledger || !stats) return stats;
-    if (++seen === appendAt && write) { const append = write; write = undefined; append(); }
+    if (write && new NativeTaskDescriptors(root).read(closing!)?.closed && ++reads === 4) { const append = write; write = undefined; append(); }
     if (calls <= 0) return stats;
     calls--;
     return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { mtimeMs: stats.mtimeMs + ++bump });
   }) as typeof fs.lstatSync;
   syncBuiltinESMExports();
-  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; }, get seen() { return seen; },
-    appendOnCall(n: number, append: () => void) { appendAt = seen + n; write = append; }, get appended() { return write === undefined && appendAt > 0; },
+  return { move(reads: number) { calls = 4 * reads; }, get pending() { return calls; },
+    appendAfterClose(taskId: string, append: () => void) { closing = taskId; reads = 0; write = append; }, get appended() { return write === undefined && closing !== undefined; },
     restore() { fs.lstatSync = real; syncBuiltinESMExports(); } };
 }
 test("a writer still appending neither fails the turn nor hides authenticated history; Studio waits for it to settle (P0-62)", async () => {
@@ -288,6 +369,19 @@ test("a writer still appending neither fails the turn nor hides authenticated hi
   } finally { ledger.restore(); }
 });
 
+test("a concurrent writer at close cannot leave an apparently closed task with an open signed descriptor", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Prepare the reviewed text."))).taskId);
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  try {
+    ledger.move(2);
+    const result = await s.verify(actor, task.taskId, 1);
+    expect(ledger.pending).toBe(0);
+    expect(result.state).toBe("closed");
+    expect(new NativeTaskDescriptors(root).read(task.taskId)).toMatchObject({ closed: true, pendingTurn: false });
+  } finally { ledger.restore(); }
+});
+
 /** A real append by another writer: a sealed audit session in the same workspace ledger. */
 function appendForeignSession(workspace: string): void {
   const ledger = openLedger(workspace), sessionId = `p062-writer-${randomUUID()}`;
@@ -305,20 +399,51 @@ test("a writer appending between Studio's pre-verify read and the verifier makes
   const task = await idle(s, (await s.start(actor, input("Synthetic moved verify."))).taskId);
   const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
   try {
-    // Each history read lstats the ledger four times (HP-52 added the lifecycle-record read). Verify reads after close
-    // (lstat 1-4), then the pre-verify head (5-8): append as that read finishes.
-    ledger.appendOnCall(8, () => appendForeignSession(root));
+    // The close repeats its reads until the store holds still, so their number depends on the machine. The first read
+    // after it is the pre-verify head: append as that read finishes.
+    ledger.appendAfterClose(task.taskId, () => appendForeignSession(root));
     const verified = await s.verify(actor, task.taskId, 1);
     expect(ledger.appended).toBe(true);
     expect(verified).toMatchObject({ verification: "failed", error: expect.stringContaining("Recorded history changed during verification") });
+    expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(true);
+  } finally { ledger.restore(); }
+});
+test("a later ledger append withdraws the pin instruction while preserving a failed verdict", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Synthetic unpinned verify."))).taskId);
+  const checked = await s.verify(actor, task.taskId, task.revision);
+  expect(checked).toMatchObject({ verification: "failed", verificationReason: "MONITOR_PIN_REQUIRED", error: expect.stringContaining("pin-monitor") });
+  appendForeignSession(root);
+  const view = s.poll(actor, task.taskId).task;
+  expect(view.verification).toBe("failed");
+  expect(view.verificationReason).toBeUndefined();
+  expect(view.error).not.toMatch(/NOT PINNED:|pin-monitor/);
+  expect(view.error).toMatch(/verify/i);
+});
+
+
+test("a NOT PINNED verdict read while a writer appended also says history changed, so it is not shown as only waiting for the pin", async () => {
+  const s = service();
+  const task = await idle(s, (await s.start(actor, input("Synthetic moved unpinned verify."))).taskId);
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  try {
+    ledger.appendAfterClose(task.taskId, () => appendForeignSession(root));
+    const verified = await s.verify(actor, task.taskId, 1);
+    expect(ledger.appended).toBe(true);
+    expect(verified.verification).toBe("failed");
+    expect(verified.verificationReason).toBeUndefined();
+    expect(verified.error).not.toMatch(/NOT PINNED:|pin-monitor/);
+    expect(verified.error).toContain("Recorded history changed during verification");
+    expect((await import("../scripts/deploy/governed-turn-probe.mjs")).probeCanRefresh(verified)).toBe(false);
   } finally { ledger.restore(); }
 });
 test("a release that completes the task while its turn waits for settled history wins; the turn is not dispatched (P0-62 review)", async () => {
   const s = service();
   const task = await idle(s, (await s.start(actor, input("Synthetic CAS turn one."))).taskId);
-  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "evidence.sqlite"));
+  // Rows that other chats add hold nothing up. A signing key that moves while it is read does.
+  const ledger = movingLedger(join(fs.realpathSync(root), ".amc", "keys", "monitor_ed25519.pub"));
   try {
-    ledger.move(1_000_000); // every read meets a moving store, so dispatch waits for settled history
+    ledger.move(1_000_000); // every read meets a moving key, so dispatch waits for settled history
     const submitted = s.turn(actor, task.taskId, { clientRequestId: randomUUID(), expectedRevision: 1, prompt: "Synthetic CAS turn two." });
     await new Promise(done => setTimeout(done, 200));
     const released = await s.release(actor, task.taskId, 2);
@@ -340,9 +465,9 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   const store = new NativeTaskDescriptors(root), original = store.read(task.taskId)!;
   const recorded = rows(task.sessionId);
   // Capacity is exercised with signed control metadata; only the real task above
-  // supplies native runtime/evidence acceptance. These are not 255 executed tasks.
+  // supplies native runtime/evidence acceptance. These are not 1,999 executed tasks.
   store.lock(() => {
-    for (let index = 0; index < 255; index++) {
+    for (let index = 0; index < 1_999; index++) {
       const requestId = randomUUID();
       store.write({ ...original, taskId: nativeTaskId(actor.principalId, requestId), revision: 1,
         submissions: [{ clientRequestId: requestId, bodyHash: original.submissions[0]!.bodyHash, revision: 1 }] });
@@ -354,7 +479,7 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   expect(archived).toMatchObject({ taskId: task.taskId, sessionId: task.sessionId, revision: task.revision,
     state: "closed", archived: true, canResume: false, clientRequestId: request.clientRequestId, lastClientRequestId: turn.clientRequestId });
   expect(rows(task.sessionId)).toEqual(recorded);
-  expect(store.list()).toHaveLength(255); expect(store.list(true)).toHaveLength(256);
+  expect(store.list()).toHaveLength(1_999); expect(store.list(true)).toHaveLength(2_000);
   expect(store.read(task.taskId)?.submissions).toEqual(original.submissions);
   const descriptorPath = join(store.directory, `${task.taskId}.json`), archiveBytes = readFileSync(descriptorPath);
   expect(s.archive(actor, task.taskId, task.revision).archived).toBe(true);
@@ -372,7 +497,7 @@ test("archive frees a current-history slot while retaining sealed evidence and a
   await expect(restarted.resume(actor, task.taskId, task.revision)).rejects.toMatchObject({ code: "NATIVE_TASK_ARCHIVED" });
   const admitted = await restarted.start(actor, next); await idle(restarted, admitted.taskId);
   expect(admitted.taskId).not.toBe(task.taskId);
-  expect(store.list()).toHaveLength(256);
+  expect(store.list()).toHaveLength(2_000);
   expect(rows(task.sessionId)).toEqual(recorded);
   await restarted.release(actor, admitted.taskId, admitted.revision);
 }, 90_000);
@@ -384,8 +509,8 @@ test("archive refuses active, foreign, stale, unsealed and uncertain tasks witho
   await starting; let task = await idle(s, taskId);
   const store = new NativeTaskDescriptors(root), path = join(store.directory, `${taskId}.json`);
   let before = readFileSync(path);
-  expect(() => s.archive({ ...actor, principalId: "different-owner" }, taskId, 1)).toThrow("not found");
-  expect(() => s.archive({ ...actor, agentId: "other-agent" }, taskId, 1)).toThrow("not found");
+  expect(() => s.archive({ ...actor, principalId: "different-owner" }, taskId, 1)).toThrow("Nothing here for your account.");
+  expect(() => s.archive({ ...actor, agentId: "other-agent" }, taskId, 1)).toThrow("This chat is yours, with another of your agents.");
   expect(() => s.archive(actor, taskId, 0)).toThrow("revision changed");
   expect(() => s.archive(actor, taskId, 1)).toThrow("operations to finish");
   expect(readFileSync(path)).toEqual(before);
@@ -518,3 +643,147 @@ test("fork (P2-13): an owned child task whose session names the verified parent,
   await expect(s.fork(actor, parent.taskId, { clientRequestId: randomUUID(), expectedRevision: parent.revision }))
     .rejects.toMatchObject({ code: "NATIVE_FORK_TAMPERED" });
 }, 120_000);
+
+test("the same approval admits one pending example across Studio restarts and returns the task on an exact retry", async () => {
+  const { taskBodyHash } = await import("../src/studio/nativeTaskDescriptors.js");
+  const who = { principalId: "session:LOCAL_USER:creator", agentId: "default", demo: false };
+  const store = new NativeTaskDescriptors(root);
+  const s = service();
+  const { pendingApprovedExample } = await import("./helpers/pendingApprovedExample.js");
+  const make = () => pendingApprovedExample(root, who);
+  const { request, trial, taskId, descriptor } = make();
+  const next = make();
+  store.lock(() => store.write(descriptor));
+  const retry = await s.start(who, request, trial);
+  expect(retry.taskId).toBe(taskId);
+  expect(JSON.stringify(retry)).not.toContain(trial.dispatchSession.digest);
+  await expect(s.start(who, next.request, next.trial)).rejects.toMatchObject({ code: "NATIVE_APPROVED_EXAMPLE_BUSY", statusCode: 409 });
+  expect(store.read(next.taskId)).toBeNull();
+  const observer = service();
+  expect(observer.poll(who, taskId).task.pendingExampleStart).toBe(true);
+  expect(() => observer.cancel({ ...who, principalId: "session:LOCAL_USER:someone" }, taskId, 1)).toThrow();
+  expect(() => observer.cancel(who, taskId, 2)).toThrow();
+  expect(store.read(taskId)?.pendingTurn).toBe(true);
+  expect(observer.cancel(who, taskId, 1)).toMatchObject({ state: "failed", sessionId: null });
+  expect(store.read(taskId)).toMatchObject({ pendingTurn: false, sessionId: null });
+  expect((await s.start(who, request, trial)).pendingExampleStart).toBeUndefined();
+  // Hold the SDK between admission and handing back a session. The real store and
+  // a second service race cancellation against the first service's signed write.
+  const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
+  let reached!: () => void, unblock!: () => void;
+  const entered = new Promise<void>(ready => { reached = ready; });
+  const waiting = new Promise<void>(resume => { unblock = resume; });
+  const release = vi.fn(async () => {}), close = vi.fn(async () => {});
+  const start = vi.spyOn(AMCNativeClient, "start").mockResolvedValueOnce({
+    capabilities: {}, newSession: async () => { reached(); await waiting; return { sessionId: "late-session", release }; }, close
+  } as unknown as import("../src/sdk/nativeAgentClient.js").AMCNativeClient);
+  const raced = make();
+  const starting = s.start(who, raced.request, raced.trial);
+  try {
+    await Promise.race([entered, starting.then(task => { throw new Error(task.error ?? "did not reach session handoff"); })]);
+    expect(observer.cancel(who, raced.taskId, 1).pendingExampleStart).toBeUndefined();
+    unblock();
+    expect(await starting).toMatchObject({ state: "failed", sessionId: null, error: expect.stringContaining("cancelled before startup finished") });
+    expect(release).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } finally { unblock(); start.mockRestore(); await Promise.allSettled([starting]); }
+  expect(store.read(raced.taskId)).toMatchObject({ pendingTurn: false, sessionId: null });
+  expect(rows().filter(row => row.event_type === "request/header")).toHaveLength(0);
+
+  // Only signed metadata fills the other slots. No extra sessions or runs.
+  const template = store.read(taskId)!;
+  store.lock(() => {
+    for (let index = 0; index < 255; index++) {
+      const id = randomUUID();
+      store.write({ ...template, taskId: nativeTaskId(who.principalId, id), trial: undefined, dispatchSession: undefined,
+        provider: "stub", model: null, submissions: [{ clientRequestId: id, bodyHash: taskBodyHash(id), revision: 1 }] });
+    }
+  });
+  await expect(s.start(who, next.request, { ...next.trial, dispatchSession: undefined })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  next.trial.assertCurrent.mockImplementationOnce(() => undefined).mockImplementation(() => { throw new Error("cancel startup"); });
+  expect((await s.start(who, next.request, next.trial)).state).toBe("failed");
+  expect(store.read(next.taskId)?.pendingTurn).toBe(false);
+  expect(store.list()).toHaveLength(255);
+  expect(store.list(true)).toHaveLength(258);
+  expect((await s.start(who, request, trial)).taskId).toBe(taskId);
+}, 90_000);
+
+
+test("a signed A4 trial is bound to one reviewed prompt and cannot be resumed, forked, steered or extended", async () => {
+  const who = { principalId: "session:LOCAL_USER:test", agentId: "default", demo: false };
+  // Pin the freshly created fixture's monitor outside the managed workspace, as an operator would.
+  const monitor = createHash("sha256").update(readFileSync(join(root, ".amc", "keys", "monitor_ed25519.pub"))).digest("hex");
+  const s = service(root, { AMC_EXPECTED_MONITOR_FINGERPRINT: monitor });
+  const request = { ...input(), maxSteps: 1, maxTokens: 1024 };
+  const { contextDigest } = trialContext(root, who.agentId, "stub");
+  const reviewed = { contextDigest, projectId: "a4p_" + "a".repeat(32),
+    headDigest: "3".repeat(64), headSeq: 2, answersDigest: "1".repeat(64), packDigest: null, connection: "sample" } as const;
+  const binding = trialReview(who, request, reviewed);
+  const trial = { binding, assertCurrent: vi.fn() };
+  await expect(s.start(who, { ...request, prompt: "Changed" }, trial)).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  await expect(s.start(who, request, { ...trial, secret: "irrelevant" })).rejects.toMatchObject({ code: "NATIVE_REVIEW_CHANGED" });
+  // A review made under other instructions is well formed, yet startup compares it with the instructions in force.
+  // The task fails before a session is attached, so nothing reaches a model. It has its own recheck hook, so the
+  // count below still needs the recheck at dispatch.
+  const other = { ...request, clientRequestId: randomUUID() };
+  expect(await s.start(who, other, { assertCurrent: vi.fn(), binding: trialReview(who, other, { ...reviewed, contextDigest: "9".repeat(64) }) }))
+    .toMatchObject({ state: "failed", sessionId: null, error: "The instructions changed before startup. Review the example again." });
+  const started = await s.start(who, request, trial);
+  expect(started.trial).toEqual(binding);
+  expect(trial.assertCurrent.mock.calls.length).toBeGreaterThanOrEqual(2);
+  const { taskId } = started;
+  await expect.poll(() => s.poll(who, taskId).task.state, { timeout: 20000 }).toBe("closed");
+  expect(s.poll(who, taskId).task.verification).toMatch(/^(externally-anchored|anchored-prefix)$/);
+  expect((await s.start(who, request, trial)).taskId).toBe(taskId);
+  await expect(s.start(who, request)).rejects.toMatchObject({ code: "NATIVE_REQUEST_CONFLICT" });
+  expect(new NativeTaskDescriptors(root).read(taskId)?.trial).toEqual(binding);
+  const refusal = { code: "NATIVE_TRIAL_COMPLETE" };
+  await expect(s.turn(who, taskId, { expectedRevision: 1, prompt: "Extend", clientRequestId: randomUUID() })).rejects.toMatchObject(refusal);
+  await expect(s.steer(who, taskId, { expectedRevision: 1, text: "Change" })).rejects.toMatchObject(refusal);
+  await expect(s.fork(who, taskId, { expectedRevision: 1, clientRequestId: randomUUID() })).rejects.toMatchObject(refusal);
+  await expect(s.resume(who, taskId, 1)).rejects.toMatchObject(refusal);
+  const checked = await s.verify(who, taskId, 1);
+  expect(checked.verification, checked.error ?? "sealed session").toMatch(/^(externally-anchored|anchored-prefix)$/);
+}, 60_000);
+
+test("a one-time key only reaches its selected trial child and leaves no credential in a task or the next launch", async () => {
+  const { AMCNativeClient } = await import(pathToFileURL(resolve("dist/sdk/nativeAgentClient.js")).href) as typeof import("../src/sdk/nativeAgentClient.js");
+  const spy = vi.spyOn(AMCNativeClient, "start").mockRejectedValue(new Error("fixture stops before network"));
+  const owner = { principalId: "session:LOCAL_USER:owner", demo: false, agentId: "default" };
+  const token = "example-ephemeral-" + randomUUID();
+  try {
+    const s = service(root, { ANTHROPIC_API_KEY: "configured-key", OPENAI_API_KEY: "unrelated-key" });
+    const request = { ...input(), provider: "anthropic" as const, model: "sample-model", maxSteps: 1, maxTokens: 1024 };
+    const binding = trialReview(owner, request, { projectId: "a4p_" + "4".repeat(32), headSeq: 1, headDigest: "4".repeat(64),
+      packDigest: null, connection: "key", answersDigest: "1".repeat(64), contextDigest: trialContext(root, owner.agentId, request.provider).contextDigest });
+    const result = await s.start(owner, request, { binding, secret: token, assertCurrent() {} });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const options = spy.mock.calls[0]![0];
+    expect(options.env?.ANTHROPIC_API_KEY).toBe(token);
+    expect(options.env?.OPENAI_API_KEY).toBeUndefined();
+    expect(options.maxRetries).toBe(0);
+    expect(JSON.stringify({ ...options, env: undefined })).not.toContain(token);
+    expect(JSON.stringify(result)).not.toContain(token);
+    expect(JSON.stringify(new NativeTaskDescriptors(root).list())).not.toContain(token);
+    await s.start(owner, { ...request, clientRequestId: randomUUID() });
+    expect(spy.mock.calls[1]![0].env?.ANTHROPIC_API_KEY).toBe("configured-key");
+  } finally { spy.mockRestore(); }
+}, 40_000);
+
+test("A4 Review accepts only the exact first submission recorded for a closed native build", async () => {
+  const { reviewRefusals } = await import("../src/a4/assembleBuild.js");
+  const who = { ...actor, demo: false };
+  const s = service(), start = input("Write one fictional reminder.");
+  const { taskId } = await s.start(who, start);
+  const settled = await idle(s, taskId, who);
+  const closed = await s.verify(who, taskId, settled.revision);
+  expect(closed.state).toBe("closed");
+  const check = (prompt: string) => {
+    const session = { taskId, planTaskId: "build", ownerKey: "LOCAL_USER:owner", ownerUsername: "owner", start: { ...start, prompt } };
+    const state = { project: { stage: "assemble", step: "built", agent_id: who.agentId },
+      revisions: [{ stage: "assemble", revision_no: 3, spec_json: JSON.stringify({ build: { sessions: [session] } }) }] };
+    return reviewRefusals({ ...who, service: s } as never, state as never, { key: session.ownerKey } as never, root);
+  };
+  expect(check("Write one fictional reminder.")).toEqual([]);
+  expect(check("Write two fictional reminders.")).toEqual(["BUILD_SESSION_MISMATCH"]);
+}, 60_000);

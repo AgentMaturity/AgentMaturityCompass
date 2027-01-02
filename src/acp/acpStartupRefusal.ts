@@ -1,6 +1,10 @@
 import { ACP_ERROR } from "./acpErrors.js";
+import { McpKeptOff } from "../mcp/mcpScopes.js";
 import { NativeMcpConfigError } from "../setup/nativeMcpConfig.js";
 import { MAX_WIRE_LINE_BYTES } from "../wire/ndjsonFraming.js";
+
+/** The key of the folder stays locked. The sentence is AMC's own and names no path, so the editor may show it. */
+export class AcpKeyLocked extends Error { readonly code = "AMC_KEY_LOCKED"; }
 
 /** How long a refused process waits for its client's first request before exiting anyway. */
 const FIRST_REQUEST_WAIT_MS = 10_000;
@@ -12,11 +16,11 @@ export interface AcpStartupRefusal {
 }
 
 /**
- * A reviewed-MCP refusal keeps its stable code and fixed message (both secret-free by
- * construction). Any other startup failure stays generic: its text may name paths.
+ * A reviewed-MCP refusal, a tool program that the person keeps off and a locked key keep their stable code and fixed
+ * message (all secret-free by construction). Any other startup failure stays generic: its text may name paths.
  */
 export function acpStartupRefusal(error: unknown): AcpStartupRefusal {
-  return error instanceof NativeMcpConfigError
+  return error instanceof NativeMcpConfigError || error instanceof McpKeptOff || error instanceof AcpKeyLocked
     ? { code: ACP_ERROR.startupRefused, message: error.message, data: { reason: error.code } }
     : { code: ACP_ERROR.startupRefused, message: "amc acp refused to start; its stderr names the reason.", data: { reason: "startup-refused" } };
 }

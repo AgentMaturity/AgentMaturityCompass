@@ -12,7 +12,7 @@ import type { EgressCheck } from "../../src/enforce/egressAllowlist.js";
 import { sendA4Error } from "../../src/a4/a4Router.js";
 import { LLMApiClient } from "../../src/eval/llmApiIntegration.js";
 import { installHookIntegration } from "../../src/adapters/hookIntegration.js";
-import { forwardProviderHookEvent } from "../../src/adapters/hookForwarder.js";
+import { forwardProviderHookEvent } from "../../src/adapters/hookForward.js";
 import { postToBridge, type PiHookConfig } from "../../src/adapters/pi/piControlClient.js";
 import { createPaymentAdapter } from "../../src/lighthouse/finance/paymentAdapter.js";
 import { createPaymentServiceClient } from "../../src/lighthouse/finance/paymentServiceClient.js";

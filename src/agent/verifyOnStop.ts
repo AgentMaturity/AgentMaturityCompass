@@ -9,7 +9,7 @@ import { loadVerifiedToolsConfigSnapshot, toolsConfigPath } from "../toolhub/too
 import { checkFeedback } from "./checkFeedback.js";
 import { freezeNativeValidationPlan, skippedForLayer, NativeValidationTurn, type NativeValidationPlan } from "./nativeValidation.js";
 import type { AgentToolSeam } from "./toolSeam.js";
-import { compareWatch, recordWatchChange, takeWatchSnapshot, type WatchConfig, type WatchSnapshot } from "./verifyWatch.js";
+import { compareWatch, recordWatchChange, takeWatchSnapshot, watchOf, type WatchConfig, type WatchSnapshot } from "./verifyWatch.js";
 import { CHECKABLE_REASONS, computeTurnVerification, recordTurnVerification, type VerifyOnStopSetting } from "./turnVerification.js";
 
 /** A driver's input: absent reads the workspace; false is the operator's off switch; `parent` marks a delegated child. */
@@ -27,8 +27,9 @@ function loadWorkspaceChecks(workspace: string): WorkspaceChecks {
     if (!snapshot.signatureValid || snapshot.digestSha256 === null || snapshot.config === null) return { plan: null, unverified: true };
     const afterEdits = snapshot.config.tools.afterEdits;
     if (afterEdits === undefined) return { plan: null, unverified: false };
+    const watch = watchOf(afterEdits);
     return { plan: freezeNativeValidationPlan({ configSha256: snapshot.digestSha256, checks: afterEdits.checks.map(check => ({ ...check, timeoutMs: check.timeoutMs ?? 120_000 })) }),
-      unverified: false, baseline: afterEdits.baseline === true, ...(afterEdits.watch === undefined ? {} : { watch: afterEdits.watch }) };
+      unverified: false, baseline: afterEdits.baseline === true, ...(watch === undefined ? {} : { watch }) };
   } catch { return { plan: null, unverified: true }; }
 }
 export const workspaceAfterEditChecks = (workspace: string): NativeValidationPlan | null => loadWorkspaceChecks(workspace).plan;
@@ -119,6 +120,8 @@ export class TurnChecks {
     const now = computeTurnVerification(this.session.readEvents(), turn,
       { setting: this.setting, backgroundWork: tools.hasBackgroundWork?.() === true, finishErrored: false });
     if (now.status !== "changed-unchecked" || !CHECKABLE_REASONS.has(now.reason ?? "")) return null;
+    // A server that runs on from an earlier turn starts no check when this turn changed nothing, or when one ran already.
+    if (now.reason === "background-work-running" && (now.changes === 0 || now.checkEventId !== null)) return null;
     const round = this.runs++;
     const check = new NativeValidationTurn({ session: this.session, tools, plan: this.plan, turn, signal, abandonGraceMs: this.abandonGraceMs, ...(round === 0 ? {} : { round }) });
     try { await check.run(step); } finally { check.finish(signal.aborted ? "cancelled" : "turn-ended"); }

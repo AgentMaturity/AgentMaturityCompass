@@ -154,6 +154,7 @@ export const citizenServices: IndustryPack = {
 
 export const publicPrivateCollaboration: IndustryPack = {
   id: "public-private-collaboration",
+  version: "2026.12",
   stationId: "governance",
   name: "Public and Private Collaboration",
   description: "Connecting public institutions (national/state governments, WHO, UN) and private institutions in growth-oriented transformations — AI agents orchestrating public-private partnerships for sustainable development with accountability, anti-corruption safeguards, and equitable value distribution.",

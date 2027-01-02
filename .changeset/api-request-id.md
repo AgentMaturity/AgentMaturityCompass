@@ -2,7 +2,7 @@
 "agent-maturity-compass": minor
 ---
 
-API errors now carry a request id, and 500 responses no longer include exception messages (P1-55, AMC-482).
+API errors now carry a request id, and 500 responses no longer include exception messages.
 
 - Every `/api/v1` response from Studio and the dashboard carries an `X-Request-Id` header, and error bodies from the shared API error helper are `{ "ok": false, "error": "...", "requestId": "..." }` with the same id. Studio's own 401, 403 and 429 replies and the A4 routes carry the header only. The id is a random UUID. Studio uses an inbound `X-Request-Id` only behind a trusted proxy (`AMC_TRUSTED_PROXY_HOPS` above 0 and an allowed peer) and only when it matches `^[A-Za-z0-9._:-]{8,128}$`. It is a correlation hint only.
 - Each error response is logged as one JSON line on stderr with the id, method, pathname (no query string), status, duration and public error text. A 500 line also holds the exception's name, message (at most 2,000 characters) and stack (at most 10 lines), with secrets redacted. Headers, bodies, tokens and cookies are never logged.

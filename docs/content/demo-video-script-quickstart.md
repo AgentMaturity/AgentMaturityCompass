@@ -12,7 +12,7 @@
 **Screen:** AMC logo / tagline slide — "Agent Maturity Compass — Trust, Measured."
 
 **Narration:**
-> "How mature is your AI agent? In two minutes, you'll have a real answer — backed by cryptographic evidence, not vibes."
+> "How do you assess your agent? Start with five questions, then check what AMC has recorded."
 
 ---
 
@@ -51,73 +51,28 @@ agent-maturity-compass v1.x.x
 
 ```bash
 mkdir my-agent && cd my-agent
-export AMC_VAULT_PASSPHRASE='demo-passphrase'
 amc init
 ```
 
-**Expected output:**
-```
-✔ Created .amc/ workspace
-✔ Generated Ed25519 signing keys
-✔ Wrote amc.config.yaml
-Ready. Run `amc full score` to get your first maturity score.
-```
+**Screen** Show the workspace that AMC created. Keep keys and passwords off screen.
 
-**Narration:**
-> "amc init creates a local evidence vault with Ed25519 signing keys. Every score, every eval result, every claim your agent makes — cryptographically signed and tamper-evident. No cloud required."
+**Narration**
+> "AMC keeps the workspace on this computer. The vault holds the signing keys."
 
 ---
 
-## Scene 4 — Full score (0:45 – 1:25)
+## Scene 4 — Self-assessment (0:45 – 1:25)
 
-**Screen:** Type:
+Run this in a terminal.
 
 ```bash
-amc full score
+amc quickscore --rapid
 ```
 
-**Expected output — interactive Q&A (show 3 of 5 questions):**
-```
-AMC Full Score — 5 questions to your maturity level
+Show the first three prompts, answer all five, then pause on the preliminary result and its evidence label.
 
-1/5  Does your agent have a defined capability boundary?
-     (what it can and cannot do)
-     > [Yes — documented in code or config]
-
-2/5  Does your agent log its actions with timestamps?
-     > [Yes — structured logs with trace IDs]
-
-3/5  Can a human review and override agent decisions?
-     > [Yes — approval gates on sensitive actions]
-
-...
-
-Calculating maturity score...
-```
-
-**Expected output — result:**
-```
-╭─────────────────────────────────────────╮
-│  AMC Full Score Result                  │
-│                                         │
-│  Overall Level:  L3 — Defined           │
-│  Trust Score:    72/100                  │
-│  Dimensions:                            │
-│    Security      ████████░░  L3         │
-│    Reliability   ██████░░░░  L2         │
-│    Governance    ████████░░  L3         │
-│    Observability ██████████  L4         │
-│    Ethics        ██████░░░░  L2         │
-│                                         │
-│  Top gaps:                              │
-│    → Behavioral contract missing        │
-│    → No fail-secure fallback defined    │
-│    → Evaluation cadence not established │
-╰─────────────────────────────────────────╯
-```
-
-**Narration:**
-> "Five honest questions. AMC returns your maturity level — L0 through L5 — plus a gap analysis. Not a vanity score. It tells you exactly what to fix, in priority order."
+**Narration**
+> "These answers come from you. AMC labels them as self-reported and limits the result to L1. Higher levels need evidence of what the agent did."
 
 ---
 
@@ -129,36 +84,23 @@ Calculating maturity score...
 amc dashboard serve --port 4173
 ```
 
-**Then switch to browser showing `http://localhost:4173`:**
-- Radar chart with 5 dimensions
-- Overall score prominently displayed
-- Gap list with actionable items
-- Evidence chain visualization
+Open the local address that AMC prints. Show which results have supporting records and which still need evidence.
 
-**Narration:**
-> "The dashboard gives you the full picture — a five-layer radar, gap analysis, and your evidence chain. Every data point is signed. Share it with your team, your auditors, or your customers. It's proof, not promises."
+**Narration**
+> "Open a result to check what AMC recorded. A signature lets you check who signed the record and whether it changed."
 
 ---
 
-## Scene 6 — Badge + Close (1:50 – 2:00)
+## Scene 6 — Badge and close (1:50 – 2:00)
 
-**Screen:** Type:
+Use an agent with recorded evidence for the badge demonstration. Show the actual output.
 
 ```bash
 amc badge
 ```
 
-**Expected output:**
-```
-![AMC L3](https://img.shields.io/badge/AMC-L3_Defined-blue)
-
-Paste this in your README to show your agent's maturity level.
-```
-
-**Screen:** Show the badge rendered in a GitHub README.
-
-**Narration:**
-> "Add the badge to your README. Let the world know your agent is measured, not just marketed. Get started at agentmaturity.co."
+**Narration**
+> "The badge reflects the agent’s records. Keep the evidence label with the result when you share it."
 
 ---
 

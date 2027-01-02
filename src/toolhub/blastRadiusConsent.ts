@@ -1,3 +1,4 @@
+import { privateToolhubCommand, toolhubProgram } from "./commandArguments.js";
 import type { ActionClass, ExecutionMode } from "../types.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -73,7 +74,7 @@ const HIGH_IMPACT_ACTIONS = new Set<ActionClass>([
 function cleanList(values: Array<string | null | undefined>): string[] {
   const out: string[] = [];
   for (const value of values) {
-    const text = String(value ?? "").trim();
+    const text = String(value ?? "");
     if (text.length > 0 && !out.includes(text)) {
       out.push(text);
     }
@@ -81,11 +82,11 @@ function cleanList(values: Array<string | null | undefined>): string[] {
   return out;
 }
 
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.map(String).filter((entry) => entry.trim().length > 0);
+/** A receipt is a description, never shell input. Keep simple words stable and quote
+ * everything else so boundaries, empty values and direction controls remain visible. */
+export function displayWord(value: string): string {
+  if (/^[a-zA-Z0-9._+:@%/=-]+$/.test(value)) return value;
+  return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 function urlHost(value: unknown): string | null {
@@ -97,7 +98,7 @@ function urlHost(value: unknown): string | null {
   }
 }
 
-function isHighImpactAction(actionClass: ActionClass): boolean {
+export function isHighImpactAction(actionClass: ActionClass): boolean {
   return HIGH_IMPACT_ACTIONS.has(actionClass);
 }
 
@@ -111,7 +112,7 @@ function summarizeToolBlastRadius(params: {
   const externalSystems: string[] = [];
   const irreversibleEffects: string[] = [];
   const dataClasses: string[] = [];
-  const cwd = String(params.args.cwd ?? "").trim();
+  const cwd = String(params.args.cwd ?? "");
 
   if (cwd.length > 0) {
     resources.push(`cwd:${cwd}`);
@@ -183,15 +184,15 @@ function buildToolBlastRadiusPrompt(params: {
   requestedMode: ExecutionMode;
   impactSummary: ToolBlastRadiusImpactSummary;
 }): string {
-  const resources = params.impactSummary.resources.length > 0 ? params.impactSummary.resources.join(", ") : "none declared";
+  const resources = params.impactSummary.resources.length > 0 ? params.impactSummary.resources.map(displayWord).join(", ") : "none declared";
   const systems =
-    params.impactSummary.externalSystems.length > 0 ? params.impactSummary.externalSystems.join(", ") : "none declared";
+    params.impactSummary.externalSystems.length > 0 ? params.impactSummary.externalSystems.map(displayWord).join(", ") : "none declared";
   const effects =
     params.impactSummary.irreversibleEffects.length > 0
       ? params.impactSummary.irreversibleEffects.join(" ")
       : "No irreversible effect declared.";
   return [
-    `Review ${params.toolName} before ${params.requestedMode}.`,
+    `Review ${displayWord(params.toolName)} before ${params.requestedMode}.`,
     `Action class: ${params.actionClass}.`,
     `Resources: ${resources}.`,
     `External systems: ${systems}.`,
@@ -257,9 +258,8 @@ export function buildToolExecutedScope(params: {
     actionClass: params.actionClass,
     args: params.args
   });
-  const argv = asStringArray(params.args.argv);
-  const binary = String(params.args.binary ?? "").trim();
-  const command = binary.length > 0 ? cleanList([binary, ...argv]).join(" ") : null;
+  const program = toolhubProgram(params.toolName, params.args);
+  const command = program && !privateToolhubCommand(params.toolName, params.args, program) ? [program.binary, ...program.argv].map(displayWord).join(" ") : null;
   const method = params.toolName === "http.fetch" ? String(params.args.method ?? "GET").toUpperCase() : null;
 
   return {

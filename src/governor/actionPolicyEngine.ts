@@ -1,4 +1,5 @@
-import { openLedger } from "../ledger/ledger.js";
+import { measuredEvidence } from "../diagnostic/evidenceReadiness.js";
+import { openLedgerToRead } from "../ledger/readLedger.js";
 import {
   type ActionClass,
   type DiagnosticReport,
@@ -8,7 +9,7 @@ import {
   type TrustTier
 } from "../types.js";
 import { DEFAULT_RUN_INTEGRITY_AT_LEAST, runIntegrityAtLeast, type ActionPolicy, type ActionPolicyRule, type TrustTierAtLeast } from "./actionPolicySchema.js";
-import { latestTrustedRun } from "./runTrust.js";
+import { latestDecisionRun, latestTrustedRun } from "./runTrust.js";
 import { isSandboxAttestation } from "./sandboxEvidence.js";
 import { verifiedGovernorAssuranceSummary } from "../assurance/assuranceRunner.js";
 import { defaultActionPolicy } from "./actionPolicyStore.js";
@@ -34,7 +35,7 @@ export interface GovernorAssuranceSummary {
 }
 
 export interface GovernorTrustSummary {
-  trustTier: TrustTier;
+  trustTier: TrustTier | null;
   sandboxEvidence: boolean;
   /**
    * A hard gate no rule waives: the run history is refused (`runRefusal`), or the latest trusted run failed ledger
@@ -369,6 +370,17 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
     decision.requiredEvidence.push("Owner must add explicit action rule to .amc/action-policy.yaml and sign it.");
     return decision;
   }
+  // Even a simulated read may return real data. Do not dispatch a sensitive call without its approval.
+  if (rule?.sensitive && input.approvedByPerson !== true) {
+    const reason = `Sensitive ${input.actionClass} requires a person's signed approval of this exact call.`;
+    addCondition(decision, { conditionId: "sensitive-approval", label: "Signed approval of a sensitive action",
+      passed: false, actual: false, expected: true, reason });
+    decision.allowed = false;
+    decision.effectiveMode = "SIMULATE";
+    decision.reasons.push(reason);
+    decision.requiredApprovals.push(reason);
+    return decision;
+  }
   const evidenceIssues = rule ? evaluateRuleEvidence(input, rule, decision) : [];
 
   if (input.requestedMode === "SIMULATE") {
@@ -479,7 +491,7 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
       : `latest trusted run ${measured.runId} has integrity ${integrity.toFixed(3)} (${measured.trustLabel})`;
     // At or below the default a HIGH TRUST label also satisfies it, as the gate before this field did
     // (`trustLabel !== "HIGH TRUST" && integrity < 0.6`); above the default the number alone decides.
-    const runSatisfied = measured !== null && findings.length === 0
+    const runSatisfied = measured !== null && measured.questionApplicability?.status !== "over_limit" && findings.length === 0
       && (integrity >= threshold || (measured.trustLabel === "HIGH TRUST" && threshold <= DEFAULT_RUN_INTEGRITY_AT_LEAST));
     const findingList = findings.join(", ");
     addCondition(decision, {
@@ -506,19 +518,21 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
       decision.reasons.push(`RUN INTEGRITY WAIVED: the signed ${input.actionClass} rule sets requireRunIntegrityAtLeast ${threshold} (AMC default ${DEFAULT_RUN_INTEGRITY_AT_LEAST}); ${runState}.`);
     }
 
-    const trustTierSatisfied = compareTrustTier(input.trustSummary.trustTier, rule.requireTrustTierAtLeast);
+    const tier = run && emptyEvidence(run) ? null : input.trustSummary.trustTier;
+    const trustTierSatisfied = tier !== null && compareTrustTier(tier, rule.requireTrustTierAtLeast);
+    const shortfall = tier === null ? "The run has no accepted evidence" : `trust tier ${tier} does not satisfy ${rule.requireTrustTierAtLeast}`;
     addCondition(decision, {
       conditionId: "trust-tier",
       label: "Minimum trust tier",
       passed: trustTierSatisfied,
-      actual: input.trustSummary.trustTier,
+      actual: tier,
       expected: rule.requireTrustTierAtLeast,
-      reason: trustTierSatisfied
-        ? `Trust tier ${input.trustSummary.trustTier} satisfies ${rule.requireTrustTierAtLeast}.`
-        : `Trust tier ${input.trustSummary.trustTier} does not satisfy ${rule.requireTrustTierAtLeast}.`,
+      reason: tier === null ? shortfall + "." : trustTierSatisfied
+        ? `Trust tier ${tier} satisfies ${rule.requireTrustTierAtLeast}.`
+        : `Trust tier ${tier} does not satisfy ${rule.requireTrustTierAtLeast}.`,
     });
     if (!trustTierSatisfied) {
-      missingEvidence.push(`trust tier ${input.trustSummary.trustTier} does not satisfy ${rule.requireTrustTierAtLeast}`);
+      missingEvidence.push(shortfall);
       decision.requiredEvidence.push(`Increase OBSERVED evidence quality to reach trust tier ${rule.requireTrustTierAtLeast}.`);
     }
 
@@ -629,6 +643,12 @@ function evaluateWorkspaceActionPermission(input: GovernorDecisionInput): Govern
   return decision;
 }
 
+function emptyEvidence(run: DiagnosticReport): boolean {
+  const counts = run.evidenceTierCounts;
+  return run.notMeasured?.includes("evidenceTrustCoverage") === true || measuredEvidence(run).shares === null
+    || (counts !== undefined && counts.observed + counts.attested + counts.selfReported === 0);
+}
+
 /**
  * The trust summary a decision reads. `untrustedConfig` is the hard gate no rule waives: a refused run history (G5:
  * `refusal`, resolved here when the caller passes none, so no caller can trust a refused history) or a latest trusted run
@@ -641,6 +661,10 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
       ...(cause === null ? {} : { runRefusal: cause }) };
   }
 
+  const hardGap = runHardGap(run);
+  if (emptyEvidence(run)) return { trustTier: null, sandboxEvidence: false, correlationRatio: null,
+    untrustedConfig: hardGap !== null, ...(hardGap === null ? {} : { runTrustGap: hardGap }) };
+
   let trustTier: TrustTier = "SELF_REPORTED";
   const observed = run.evidenceTrustCoverage?.observed ?? 0;
   const attested = run.evidenceTrustCoverage?.attested ?? 0;
@@ -651,7 +675,7 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
   }
 
   let sandboxEvidence = false;
-  const ledger = openLedger(workspace);
+  const ledger = openLedgerToRead(workspace);
   try {
     const events = ledger.getEventsBetween(run.windowStartTs, run.windowEndTs);
     for (const event of events) {
@@ -676,7 +700,6 @@ export function deriveTrustSummaryFromRun(workspace: string, agentId: string, ru
     trustTier = "OBSERVED_HARDENED";
   }
 
-  const hardGap = runHardGap(run);
   return { trustTier, sandboxEvidence, untrustedConfig: hardGap !== null, correlationRatio: run.correlationRatio,
     ...(hardGap === null ? {} : { runTrustGap: hardGap }) };
 }
@@ -689,6 +712,7 @@ function runHardGap(run: DiagnosticReport): string | null {
       + "security.trustBoundaryMode: isolated in .amc/amc.config.yaml (only when the monitor and auditor keys are isolated from the evaluated agent), "
       + "re-sign it with amc verify --sign-config, then run a new score run (amc run --score-only)";
   }
+  if (run.questionApplicability?.status === "over_limit") return "The latest diagnostic is incomplete. Restore applicable questions and assess again.";
   if (!run.verificationPassed) return `latest trusted run ${run.runId} failed ledger verification (status ${run.status})`;
   if (run.status !== "VALID") return `latest trusted run ${run.runId} is not VALID (status ${run.status}) although its ledger verification passed`;
   if (run.trustBoundaryViolated !== false) {
@@ -718,7 +742,7 @@ export function summarizeGovernorInput(workspace: string, agentId: string): {
   trust: GovernorTrustSummary;
   assurance: GovernorAssuranceSummary;
 } {
-  const { run, refusal } = latestTrustedRun(workspace, agentId);
+  const { run, refusal } = latestDecisionRun(workspace, agentId);
   const trust = deriveTrustSummaryFromRun(workspace, agentId, run, refusal);
   const assurance = run
     ? verifiedGovernorAssuranceSummary(workspace, agentId, run.windowStartTs, run.windowEndTs)

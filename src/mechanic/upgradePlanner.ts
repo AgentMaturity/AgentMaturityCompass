@@ -296,7 +296,8 @@ export function assembleMechanicUpgradePlan(params: Parameters<typeof createMech
       gapPointsTotal: Number(perQuestion.reduce((sum, row) => sum + Math.max(0, row.gap), 0).toFixed(6)),
       unknownQuestionsCount: perQuestion.filter((row) => row.status === "UNKNOWN").length,
       integrityIndex: Number(measured.integrityIndex.toFixed(6)),
-      correlationRatio: Number((gap.global.correlationRatio ?? 0).toFixed(6)),
+      correlationRatio: gap.global.correlationRatio,
+      ...(gap.global.correlationRatio === null ? { correlationRatioReason: "not measured" } : {}),
       readiness: gap.global.upgradeReadiness
     },
     phases: [

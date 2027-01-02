@@ -12,11 +12,11 @@ capabilities that already ship today.
 
 ## 1. What already ships (so the website claim is true now)
 
-AMC is already more than a scorer. Two commands do real fixing today:
+AMC is already more than a scorer. Two commands help you fix an agent today:
 
-- `amc run --fix` — runs the full assessment, then generates a **signed,
-  one-command fix plan** (`buildAgentFixPlan` → `writeAgentFixPlan`) describing
-  the highest-impact improvements.
+- `amc run --fix` runs the full assessment, then saves a **fix plan**
+  (`buildAgentFixPlan` → `writeAgentFixPlan`) with a next step for every weak
+  surface. The plan is not signed, and AMC applies no step by itself.
 - `amc guide --go` — the zero-friction path: auto-detects the agent framework,
   scores, generates framework-specific guardrails, and **writes them straight
   into the agent's own config files** (AGENTS.md, CLAUDE.md, .cursorrules, and
@@ -47,7 +47,7 @@ amc fix
 4. **Fix (ask first)** — show exactly which files will change and what will be
    added, then ask once: "Apply these fixes? [Y/n]". On yes, call `guideToGuardrails`
    + `applyGuardrails` to write the guardrails into the detected agent files, and
-   `writeAgentFixPlan` to stage the signed plan. Non-interactive/`--yes` applies
+   save a receipt in `.amc/fix/`. Non-interactive/`--yes` applies
    directly; `--dry-run` previews only.
 5. **Re-score & show lift** — re-run the score and print before → after:
    "Trust score: L1 → L3. Fixed 4 of 6 gaps. Your agent is now review-ready."
@@ -83,8 +83,8 @@ amc fix
   guardrails; it never asks for, stores, or transmits a key. Bring-your-own-key stays the user's action.
 - **Asks before writing** by default; every changed file is shown first; changes
   are additive guardrail blocks that are easy to revert (git diff).
-- **Signed** — the fix plan is written with AMC's signature so the before/after
-  is verifiable evidence, not a claim.
+- **Recorded**: the receipt holds the score before the fix, the instruction file it changed
+  and a hash of its own content. It is not signed, so it does not show who wrote it.
 
 ## 3. The app parallel (Studio "Fix" button)
 
@@ -98,10 +98,11 @@ open a terminal — the download-first homepage now points here.
 
 "Fix" closes today's gaps. "Upgrade" keeps the agent improving:
 
-- After a fix, AMC records the signed before/after as evidence.
-- `amc fix --watch` (or the Studio toggle) re-checks on each change and offers the
-  next fix when the score regresses or new gaps appear — the Diagnose → Fix →
-  Re-score loop from the whitepaper, made one-click.
+- After a fix, AMC keeps the score from before it in the receipt. Run `amc run --score-only`
+  to see the score afterwards.
+- Not built yet: a watch mode (or a Studio toggle) that re-checks on each change and
+  offers the next fix when the score regresses or new gaps appear — the Diagnose →
+  Fix → Re-score loop from the whitepaper, made one-click. Until then, run `amc fix` again.
 - Industry Packs, which are free, could later add sector-specific fixes (HIPAA,
   EU AI Act, etc.) to the same button for regulated teams; `amc fix` does not
   read pack answers today.

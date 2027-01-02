@@ -29,6 +29,7 @@ import { A4_STORE_BINARY, claimA4SessionCapability, runImmediateTransaction } fr
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
 import { assertOwnerMode } from "../mode/mode.js";
 import { highSeveritySecretTypes } from "../release/releaseSecretScan.js";
+import type { DraftReview } from "./draftReview.js";
 import type { TrustContext } from "../trust/trustContext.js";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
@@ -647,7 +648,9 @@ function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mi
      * refusal leaves no key).
      */
     createProject(input: { actor: A4Principal; agentId: string; name: string; hostedRouter: boolean; request?: A4RequestKey;
-      profile?: { expertise: string; archetype: string | null; practice?: true } }): A4TransitionResult {
+      profile?: { expertise: string; archetype: string | null; practice?: true;
+        fromChat?: { taskId: string; answerSha256: string };
+        industryPack?: { id: string; stationId: string; version: string | null; digest: string } } }): A4TransitionResult {
       // A VIEWER, APPROVER or AUDITOR would otherwise become the owner of a project it may not build (live roles, not the caller's).
       if (!liveRolesFor(workspace, input.actor).some((role) => role === "OPERATOR" || role === "OWNER")) {
         throw new A4StoreError(403, "PRINCIPAL_ROLE_INSUFFICIENT", "Creating an A4 project needs a live OPERATOR or OWNER role.");
@@ -739,16 +742,20 @@ function createStore(workspace: string, ledger: Ledger, trust?: TrustContext, mi
      * is written inside the build, so a missing project, a vault that cannot sign or a request replay writes none.
      * ponytail: a blob whose transition then fails stays as an unreferenced file.
      */
-    addComment(projectId: string, input: { actor: A4Actor; body: string; cardId: string; inReplyTo?: string | null; via?: "studio" | "mcp"; request?: A4RequestKey }): A4TransitionResult {
+    addComment(projectId: string, input: { actor: A4Actor; body: string; cardId: string; inReplyTo?: string | null; via?: "studio" | "mcp"; request?: A4RequestKey;
+      draftReview?: DraftReview; expectedHeadSeq?: number;
+      reviewChecks?: Pick<A4TransitionOptions, "readiness" | "response"> }): A4TransitionResult {
       if (input.body.trim().length === 0 || input.cardId.trim().length === 0) throw new A4StoreError(400, "INPUT_INVALID", "A comment needs text and a card.");
       const commentId = randomId("a4c");
       let blob: { bodySha256: string; blobRef: string } | undefined;
       return commit(projectId, input.actor, ({ head, ts }) => {
         blob ??= putPrivate(workspace, projectId, Buffer.from(input.body, "utf8"), createdKeySha256(projectId));
-        return { kind: "COMMENT", payload: { commentId, cardId: input.cardId, bodySha256: blob.bodySha256, blobRef: blob.blobRef, via: input.via ?? "studio" },
+        return { kind: "COMMENT", payload: { commentId, cardId: input.cardId, bodySha256: blob.bodySha256, blobRef: blob.blobRef, via: input.via ?? "studio",
+          ...(input.draftReview ? { draftReview: input.draftReview } : {}) },
           sideRows: [{ table: "a4_comments", values: { comment_id: commentId, project_id: projectId, revision_no: head!.revision_no, stage: head!.stage,
             card_id: input.cardId, author_key: input.actor.key, body_sha256: blob.bodySha256, blob_ref: blob.blobRef, in_reply_to: input.inReplyTo ?? null, ts } }] };
-      }, { request: input.request }, null);
+      }, { request: input.request, expectedHeadSeq: input.expectedHeadSeq,
+        readiness: input.reviewChecks?.readiness, response: input.reviewChecks?.response }, null);
     },
 
     /**

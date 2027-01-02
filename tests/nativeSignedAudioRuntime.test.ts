@@ -41,7 +41,7 @@ function harness(script: (HttpResponse | HttpTransport)[], backend = "sqlite") {
   const selected = acpRouteFor({ workspace: root, agentId: "default", providerId: "gemini-audio", model: "fixture-model", systemPrompt: "fixture" });
   if ("error" in selected) throw new Error(selected.error);
   const registry = new AdapterRegistry(); registry.register({ ...selected, credentialRef: null });
-  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
+  const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
   const sent: HttpRequest[] = [], runtime = new LlmRuntime({ session: writer, registry, credentials, transport: async request => {
     sent.push({ ...request, headers: { ...request.headers }, body: Buffer.from(request.body) });
     const next = script.shift(); if (!next) throw new Error("Unexpected audio fixture dispatch"); return typeof next === "function" ? next(request) : next;
@@ -64,7 +64,7 @@ describe("native audio Gemini2 signed runtime (unexecuted)", () => {
     writeFileSync(budgetsPath(root), YAML.stringify(budgets)); signBudgetsConfig(root);
     if ("error" in selected) throw new Error(selected.error);
     const registry = new AdapterRegistry(); registry.register({ ...selected, credentialRef: null });
-    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
+    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
     let observed!: SessionService, request = 0;
     const session = openAgentSession({ workspace: root, agentId: "default", tools: "none", maxSteps: 3,
       route: { providerId: "gemini-audio", model: "fixture-model", params: { generationConfig: { maxOutputTokens: 64 } } },
@@ -170,7 +170,7 @@ describe("native audio Gemini2 signed runtime (unexecuted)", () => {
       const selected = acpRouteFor({ workspace: root, agentId: "default", providerId, model: "fixture-model", systemPrompt: "fixture" });
       if ("error" in selected) throw new Error(selected.error); registry.register({ ...selected, credentialRef: null });
     }
-    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
+    const credentials = new LocalCredentialsService({ env: {}, projectDir: null, workspace: null, homeDir: join(root, "empty-home"), includeDotenv: false, watch: false }); stores.push(credentials);
     const sent: Buffer[] = [], original = geminiCallPart(providerToolWireName("fs.read"), "old-provider-key");
     const runtime = new LlmRuntime({ session: writer, credentials, registry, transport: async request => {
       sent.push(Buffer.from(request.body)); return sent.length === 1 ? geminiResponse([geminiFrame([original], "old-response")]) : audioResponse("new-response");

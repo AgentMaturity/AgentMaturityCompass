@@ -11,6 +11,7 @@ export interface ValueKpiScore {
   delta: number | null;
   /** Shares of the KPI's events by trust kind; null with no events (not measured). */
   trustKindSummary: TrustKindShares;
+  baselineTrustKindSummary: TrustKindShares;
   evidenceRefsCount: number;
 }
 
@@ -42,7 +43,7 @@ function clamp100(value: number): number {
 }
 
 function average(values: number[]): number | null {
-  return values.length === 0 ? null : Number(mean(values).toFixed(6));
+  return values.length === 0 ? null : mean(values);
 }
 
 function normalizeScore(params: {
@@ -86,6 +87,18 @@ export function trustKindShares(events: Array<{ source: { trustKind: "OBSERVED" 
   };
 }
 
+/** A change in who supplied the evidence can change a KPI independently of performance. */
+export function trustCoverage(shares: TrustKindShares): boolean[] {
+  return [shares.observed, shares.attested, shares.selfReported].map(value => (value ?? 0) > 0);
+}
+
+/** Preserve imported claims in history without averaging them into actual measurements. */
+export function eligibleValueEvents(policy: ValuePolicy, events: ValueEvent[]): ValueEvent[] {
+  const measured = new Set(events.filter(row => row.source.trustKind !== "SELF_REPORTED").map(row => row.kpiId));
+  return events.filter(row => row.source.trustKind !== "SELF_REPORTED" ||
+    (policy.valuePolicy.allowSelfReportedInputs && row.kpiId !== "cost_usd" && !measured.has(row.kpiId)));
+}
+
 export function scoreValueDimensions(params: {
   contract: ValueContract;
   policy: ValuePolicy;
@@ -102,12 +115,17 @@ export function scoreValueDimensions(params: {
     lifetime: []
   };
 
+  const currentRows = eligibleValueEvents(params.policy, params.currentEvents);
+  const previousRows = eligibleValueEvents(params.policy, params.baselineEvents);
   for (const kpi of params.contract.valueContract.kpis) {
-    const current = params.currentEvents.filter((event) => event.kpiId === kpi.kpiId);
-    const baseline = params.baselineEvents.filter((event) => event.kpiId === kpi.kpiId);
+    const current = currentRows.filter((event) => event.kpiId === kpi.kpiId);
+    const baseline = previousRows.filter((event) => event.kpiId === kpi.kpiId);
     const currentValue = average(current.map((event) => event.value));
-    const baselineValue = average(baseline.map((event) => event.value));
     const summary = trustKindShares(current);
+    const baselineTrustKindSummary = trustKindShares(baseline);
+    const comparable = trustCoverage(summary).join() === trustCoverage(baselineTrustKindSummary).join();
+    const baselineValue = comparable ? average(baseline.map((event) => event.value)) : null;
+    if (current.length && baseline.length && !comparable) notes.push("different_evidence_sources:" + kpi.kpiId);
     const normalizedScore =
       currentValue === null
         ? null
@@ -122,7 +140,7 @@ export function scoreValueDimensions(params: {
 
     const delta =
       currentValue !== null && baselineValue !== null
-        ? Number((currentValue - baselineValue).toFixed(6))
+        ? currentValue - baselineValue
         : null;
 
     kpis.push({
@@ -132,6 +150,7 @@ export function scoreValueDimensions(params: {
       currentValue,
       delta,
       trustKindSummary: summary,
+      baselineTrustKindSummary,
       evidenceRefsCount: current.reduce((sum, event) => sum + (event.evidenceRefs.eventHashes?.length ?? 0) + (event.evidenceRefs.receiptIds?.length ?? 0), 0)
     });
 

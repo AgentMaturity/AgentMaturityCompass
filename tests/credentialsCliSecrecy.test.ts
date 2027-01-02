@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Command } from "commander";
 import {
   registerCredentialsCommands,
@@ -45,6 +45,10 @@ describe("amc credentials — the CLI never emits a value", () => {
   const emitted = (): string => [...out, ...err].join("\n");
 
   beforeEach(() => {
+    for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) {
+      vi.stubEnv(name, undefined);
+      vi.stubEnv(name.toLowerCase(), undefined);
+    }
     home = mkdtempSync(join(tmpdir(), "amc-cred-cli-"));
     projectDir = join(home, "project");
     mkdirSync(projectDir, { recursive: true });
@@ -72,6 +76,7 @@ describe("amc credentials — the CLI never emits a value", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -158,7 +163,9 @@ describe("amc credentials — the CLI never emits a value", () => {
 
     expect(secretReads).toBe(1);
     const stored = readFileSync(join(home, ".credentials.yaml"), "utf8");
-    expect(stored).toContain(SECOND_REF);
+    expect(stored).toContain("aes-256-gcm");
+    expect(stored.includes(SECOND_SECRET)).toBe(false);
+    expect(stored.includes(SECRET)).toBe(false);
     expect(emitted()).toContain(SECOND_REF);
     expect(emitted()).not.toContain(SECOND_SECRET);
     expect(failures).toBe(0);

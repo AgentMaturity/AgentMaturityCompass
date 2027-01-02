@@ -6,10 +6,11 @@ import { sha256Hex } from "../utils/hash.js";
 import { verifyKeyHistoryEntries, type KeyHistoryEntry } from "./keyHistoryChain.js";
 import { canonicalSigningKey } from "../keys/algorithmPolicy.js";
 
-export type KeyHistoryRole = "monitor" | "auditor" | "lease" | "session";
+export const KEY_HISTORY_ROLES = ["monitor", "auditor", "lease", "session"] as const;
+export type KeyHistoryRole = (typeof KEY_HISTORY_ROLES)[number];
 /** v1 histories name a vault role; v2 (P1-08) name a signing purpose. "lease" and "session" are both, and stay v1. */
 export type KeyHistorySubject = KeyHistoryRole | KeyPurpose;
-const ROLES: readonly string[] = ["monitor", "auditor", "lease", "session"];
+const ROLES: readonly string[] = KEY_HISTORY_ROLES;
 
 export interface KeyHistoryEnvelope {
   v: 1 | 2;
@@ -33,7 +34,7 @@ const entrySchema = z.object({
 const envelopeSchema = z.object({
   v: z.literal(1),
   purpose: z.literal("amc.key-history"),
-  role: z.enum(["monitor", "auditor", "lease", "session"]),
+  role: z.enum(KEY_HISTORY_ROLES),
   anchorFingerprint: fingerprintSchema,
   revision: z.number().int().positive().safe(),
   entries: z.array(entrySchema).min(1).max(10000),

@@ -25,8 +25,32 @@ interface FrameworkHint {
   language: string;
   configFile: string;
   evidenceSetup: string;
-  guardrailSnippet: string;
   monitorSnippet: string;
+}
+
+const observedTraffic = "Look in Records for a request and a response at the time of the run. Process output alone cannot establish model or tool activity.";
+const historicalTemplate = {
+  evidenceSetup: "This historical template recognizes project files only. Its library has no current qualification. See examples/frameworks/README.md for a tested alternative.",
+  monitorSnippet: observedTraffic,
+};
+const instructionTemplate = {
+  evidenceSetup: "Text instructions are advisory. Have the workspace owner review the proposed changes and approve the destination before editing any file.",
+  monitorSnippet: "Check the active hook and the exact installed version before relying on a tool restriction. An instruction file cannot enforce permissions or establish an action took place.",
+};
+
+function pythonExample(adapter: string, directory: string) {
+  return {
+    evidenceSetup: [
+      "Owner setup only. Use a fresh test workspace. Read examples/frameworks/README.md to install the sample, set AMC_EXAMPLES and start the gateway.",
+      "These commands replace the test profile and may spend API credit. Get approval before running them.",
+      "",
+      "```bash",
+      `amc adapters configure --agent default --adapter ${adapter} --route /openai --model gpt-4o-mini --model-only`,
+      `amc adapters run --agent default --adapter ${adapter} -- python3 "$AMC_EXAMPLES/${directory}/main.py"`,
+      "```",
+    ].join("\n"),
+    monitorSnippet: observedTraffic,
+  };
 }
 
 const FRAMEWORK_HINTS: Record<string, FrameworkHint> = {
@@ -35,139 +59,70 @@ const FRAMEWORK_HINTS: Record<string, FrameworkHint> = {
     aliases: ["langchain", "lc"],
     language: "python",
     configFile: "langchain.config.py or agent.py",
-    evidenceSetup: `# LangChain: Enable AMC evidence collection
-from langchain.callbacks import AMCCallbackHandler
-handler = AMCCallbackHandler(workspace=".amc")
-chain = LLMChain(llm=llm, callbacks=[handler])`,
-    guardrailSnippet: `# LangChain: Add guardrails from AMC guide
-from langchain.tools import StructuredTool
-# AMC will observe tool usage, error handling, and output quality
-# Ensure your chain logs reasoning steps and escalates on uncertainty`,
-    monitorSnippet: `# LangChain: Continuous monitoring
-# Set OPENAI_BASE_URL=http://localhost:4200/v1 to route through AMC gateway
-# AMC captures every LLM call with Ed25519 signatures`,
+    ...pythonExample("langchain-python", "langchain-python"),
   },
   crewai: {
     name: "CrewAI",
     aliases: ["crewai", "crew"],
     language: "python",
     configFile: "crew.py or agents.yaml",
-    evidenceSetup: `# CrewAI: Enable AMC evidence collection
-# Set the base URL to route through AMC gateway
-import os
-os.environ["OPENAI_BASE_URL"] = "http://localhost:4200/v1"`,
-    guardrailSnippet: `# CrewAI: Add guardrails
-# In your Agent definition, add:
-agent = Agent(
-    role="...",
-    goal="...",
-    backstory="...",
-    verbose=True,  # AMC needs execution logs
-    allow_delegation=False,  # Explicit delegation control
-)`,
-    monitorSnippet: `# CrewAI: AMC monitors all crew interactions
-# Each agent's decisions are captured in the evidence ledger`,
+    ...pythonExample("crewai-cli", "crewai"),
   },
   autogen: {
     name: "AutoGen",
     aliases: ["autogen", "ag2", "autogen2"],
     language: "python",
     configFile: "OAI_CONFIG_LIST or autogen config",
-    evidenceSetup: `# AutoGen: Route through AMC gateway
-OAI_CONFIG_LIST = [{
-    "model": "gpt-4",
-    "base_url": "http://localhost:4200/v1",
-    "api_key": "your-key"
-}]`,
-    guardrailSnippet: `# AutoGen: Add guardrails
-# Enable logging for AMC evidence capture
-import autogen
-autogen.runtime_logging.start(logger_type="file")`,
-    monitorSnippet: `# AutoGen: AMC captures multi-agent conversations
-# Each agent turn is a separate evidence event`,
+    ...historicalTemplate,
   },
   openai: {
     name: "OpenAI Agents SDK",
     aliases: ["openai", "openai-agents", "swarm"],
     language: "python",
     configFile: "agent.py or swarm config",
-    evidenceSetup: `# OpenAI Agents SDK: Route through AMC gateway
-from openai import OpenAI
-client = OpenAI(base_url="http://localhost:4200/v1")`,
-    guardrailSnippet: `# OpenAI: Add guardrails via function definitions
-# AMC observes tool calls, function outputs, and error handling`,
-    monitorSnippet: `# OpenAI: AMC captures all completions and tool calls`,
+    ...pythonExample("generic-cli", "openai-agents-sdk"),
   },
   llamaindex: {
     name: "LlamaIndex",
     aliases: ["llamaindex", "llama-index", "llama"],
     language: "python",
     configFile: "settings.py or llama config",
-    evidenceSetup: `# LlamaIndex: Route through AMC gateway
-from llama_index.llms.openai import OpenAI
-llm = OpenAI(api_base="http://localhost:4200/v1")`,
-    guardrailSnippet: `# LlamaIndex: AMC observes query engine behavior
-# Ensure your index logs retrieval steps and source citations`,
-    monitorSnippet: `# LlamaIndex: AMC captures retrieval + generation pipeline`,
+    ...pythonExample("llamaindex-python", "llamaindex-python"),
   },
   semantickernel: {
     name: "Semantic Kernel",
     aliases: ["semantic-kernel", "sk", "semantickernel"],
     language: "csharp",
     configFile: "Program.cs or kernel config",
-    evidenceSetup: `// Semantic Kernel: Route through AMC gateway
-var builder = Kernel.CreateBuilder();
-builder.AddOpenAIChatCompletion("gpt-4", new Uri("http://localhost:4200/v1"), "your-key");`,
-    guardrailSnippet: `// Semantic Kernel: Add guardrails via filters
-// AMC observes function calls, planning steps, and error handling
-kernel.FunctionInvocationFilters.Add(new AMCFilter());`,
-    monitorSnippet: `// Semantic Kernel: AMC captures all kernel function invocations`,
+    ...historicalTemplate,
   },
   claudecode: {
     name: "Claude Code",
     aliases: ["claude-code", "claude", "claudecode"],
     language: "markdown",
     configFile: "CLAUDE.md or AGENTS.md",
-    evidenceSetup: `# Claude Code: Add to CLAUDE.md
-# AMC guardrails are applied via amc guide --apply CLAUDE.md
-# Claude Code reads this file automatically on every session`,
-    guardrailSnippet: `# Claude Code reads CLAUDE.md as system instructions
-# AMC guardrails become Claude Code's operating rules automatically`,
-    monitorSnippet: `# Claude Code: Use amc guide --watch --apply CLAUDE.md
-# Guardrails auto-update when your trust score changes`,
+    ...instructionTemplate,
   },
   gemini: {
     name: "Gemini",
     aliases: ["gemini", "gemini-cli"],
     language: "markdown",
     configFile: ".gemini/style.md",
-    evidenceSetup: `# Gemini CLI: Add to .gemini/style.md
-# AMC guardrails are applied via amc guide --apply .gemini/style.md`,
-    guardrailSnippet: `# Gemini reads .gemini/style.md as behavioral instructions
-# AMC guardrails become Gemini's operating rules`,
-    monitorSnippet: `# Gemini: Use amc guide --watch --apply .gemini/style.md`,
+    ...instructionTemplate,
   },
   cursor: {
     name: "Cursor",
     aliases: ["cursor"],
     language: "markdown",
     configFile: ".cursorrules or .cursor/rules",
-    evidenceSetup: `# Cursor: Add to .cursorrules
-# AMC guardrails are applied via amc guide --apply .cursorrules`,
-    guardrailSnippet: `# Cursor reads .cursorrules as system instructions
-# AMC guardrails become Cursor's operating rules automatically`,
-    monitorSnippet: `# Cursor: Use amc guide --watch --apply .cursorrules`,
+    ...instructionTemplate,
   },
   kiro: {
     name: "Kiro",
     aliases: ["kiro"],
     language: "markdown",
     configFile: ".kiro/steering/guide.md",
-    evidenceSetup: `# Kiro: Add to .kiro/steering/guide.md
-# AMC guardrails are applied via amc guide --apply .kiro/steering/guide.md`,
-    guardrailSnippet: `# Kiro reads steering files as behavioral instructions
-# AMC guardrails become Kiro's operating rules`,
-    monitorSnippet: `# Kiro: Use amc guide --watch --apply .kiro/steering/guide.md`,
+    ...instructionTemplate,
   },
 };
 
@@ -520,7 +475,7 @@ export function guideToHumanMarkdown(guide: Guide): string {
     lines.push("");
     lines.push("1. Read the **Priority Fixes** below — they're sorted by impact (biggest wins first)");
     lines.push("2. Run the **CLI commands** shown in each section — they do the heavy lifting");
-    lines.push("3. After fixing, run `amc quickscore` to see your new score");
+    lines.push("3. After fixing, run `amc quickscore --auto` to check the available records.");
     lines.push("4. Run `amc guide --diff` to see what improved");
     lines.push("");
     lines.push(`Start with \`${FIRST_RUN_COLLECT}\`: AMC levels a question only on evidence it observes.`);
@@ -618,9 +573,7 @@ export function guideToAgentMarkdown(guide: Guide, framework?: string): string {
   if (fw) {
     lines.push("## Setup: Connect to AMC");
     lines.push("");
-    lines.push("```" + fw.language);
     lines.push(fw.evidenceSetup);
-    lines.push("```");
     lines.push("");
   }
 
@@ -640,9 +593,7 @@ export function guideToAgentMarkdown(guide: Guide, framework?: string): string {
     lines.push("");
     lines.push("## Framework-Specific Notes");
     lines.push("");
-    lines.push("```" + fw.language);
     lines.push(fw.monitorSnippet);
-    lines.push("```");
     lines.push("");
   }
 
@@ -657,7 +608,7 @@ export function guideToAgentMarkdown(guide: Guide, framework?: string): string {
   lines.push(FIRST_RUN_COLLECT);
   lines.push("");
   lines.push("# Re-score");
-  lines.push("amc quickscore");
+  lines.push("amc quickscore --auto");
   lines.push("");
   lines.push("# See updated guide");
   lines.push("amc guide");
@@ -811,7 +762,7 @@ export function guideToGuardrails(guide: Guide, framework?: string): string {
   lines.push("Your human operator will verify compliance by running:");
   lines.push("");
   lines.push("```");
-  lines.push("amc quickscore");
+  lines.push("amc quickscore --auto");
   lines.push("amc guide");
   lines.push("```");
   lines.push("");
@@ -944,7 +895,7 @@ export function guideToComplianceGuardrails(guide: Guide, frameworks?: string[])
     }
   }
   lines.push("amc guide --diff");
-  lines.push("amc quickscore");
+  lines.push("amc quickscore --auto");
   lines.push("```");
 
   return lines.join("\n");
@@ -984,6 +935,22 @@ const GUARDRAILS_START = "<!-- AMC-GUARDRAILS-START -->";
 const GUARDRAILS_END = "<!-- AMC-GUARDRAILS-END -->";
 
 /**
+ * Where AMC's part stands: from the first start mark to the end mark right after it, or null when there are no marks. What
+ * stands around a mark without its partner may be the owner's, so AMC changes nothing in such a file.
+ */
+export function guardrailsPart(filePath: string, text: string): { from: number; to: number } | null {
+  const expected = (i: number): string => (i % 2 === 0 ? GUARDRAILS_START : GUARDRAILS_END);
+  const marks = [...text.matchAll(/<!-- AMC-GUARDRAILS-(?:START|END) -->/g)];
+  const wrong = marks.findIndex((mark, i) => mark[0] !== expected(i));
+  if (wrong !== -1 || marks.length % 2 === 1) {
+    throw new Error(`AMC cannot tell where its part of ${filePath} begins and ends, because the mark ${expected(wrong === -1 ? marks.length : wrong)} is missing. `
+      + "AMC left the file as it is. Put the mark back where it belongs, or take out the one that stands alone, then try again.");
+  }
+  const [start, end] = marks;
+  return start && end ? { from: start.index, to: end.index + GUARDRAILS_END.length } : null;
+}
+
+/**
  * Apply guardrails to a target file. If the file already has AMC guardrails,
  * replaces them. Otherwise appends.
  */
@@ -1002,12 +969,9 @@ export function applyGuardrails(
     return { action: "created", path: filePath };
   }
 
-  if (existing.includes(GUARDRAILS_START) && existing.includes(GUARDRAILS_END)) {
-    // Replace existing guardrails section
-    const startIdx = existing.indexOf(GUARDRAILS_START);
-    const endIdx = existing.indexOf(GUARDRAILS_END) + GUARDRAILS_END.length;
-    const updated = existing.slice(0, startIdx) + wrapped + existing.slice(endIdx);
-    writeFile(filePath, updated);
+  const part = guardrailsPart(filePath, existing);
+  if (part) {
+    writeFile(filePath, existing.slice(0, part.from) + wrapped + existing.slice(part.to));
     return { action: "updated", path: filePath };
   }
 

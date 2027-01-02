@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { describeRunLimit, parseRunLimits, priorTokensOf, RunLimitTracker } from "../src/agent/runLimits.js";
+import { describeRunLimit, parseRunLimits, priorTokensOf, RunLimitTracker, wayOnFrom } from "../src/agent/runLimits.js";
 import { readTurnEndMeta } from "../src/session/turnLifecycleMeta.js";
 import { isTurnCancelCause } from "../src/session/sessionTypes.js";
 import { bodyFromChunks } from "../src/llm/adapter/transport.js";
@@ -12,6 +12,23 @@ import { loopHarness, textStep, type LoopHarness } from "./helpers/agentLoopHarn
  * `{kind:"limit", condition, bound}`, and a limit that fires inside a turn also sits inside the hashed `turn/end`.
  */
 describe("parseRunLimits", () => {
+  it("tells the person to replace the reached stop and keep the others", () => {
+    const advice = wayOnFrom({ kind: "limit", condition: "max-turns", bound: 1 }, "chat-1");
+    const next = advice.split("--stop ").slice(1);
+    expect(next).toEqual(["max-turns:2"]);
+    expect(parseRunLimits(["max-turns:1", ...next])).toMatchObject({ ok: false, reason: "duplicate max-turns stop condition" });
+    expect(advice).toContain("Replace the limit you reached. Keep the other limits.");
+    expect(parseRunLimits(["max-tokens:500", ...next])).toMatchObject({ ok: true, limits: { maxTurns: 2, maxTotalTokens: 500 } });
+  });
+
+  it("offers a larger limit the command accepts, up to the largest allowed", () => {
+    const advice = (bound: number) => wayOnFrom({ kind: "limit", condition: "deadline", bound }, "chat-1");
+    expect(advice(1_500_000_000)).toContain("--session chat-1 --stop timeout-ms:2147483647");
+    expect(advice(2_147_483_647)).not.toContain("--stop");
+    const cost = wayOnFrom({ kind: "limit", condition: "max-cost-usd", bound: 500_000 }, "chat-1");
+    expect(parseRunLimits(cost.split("--stop ").slice(1))).toMatchObject({ ok: true, limits: { maxCostUsd: 999_999.999999 } });
+  });
+
   it("accepts the three forms once each and refuses prose, duplicates and child-only syntax", () => {
     const parsed = parseRunLimits(["max-turns:2", "max-tokens:500", "timeout-ms:1000"]);
     expect(parsed).toMatchObject({ ok: true, limits: { maxTurns: 2, maxTotalTokens: 500, deadlineMs: 1000 } });

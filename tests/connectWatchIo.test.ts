@@ -22,7 +22,7 @@ describe("amc connect's watch offer installs the way connect hooks install does"
     seam.install.mockImplementation(() => { seam.order.push("install"); return { changed: true, files: [{ action: "create", path: "/ws/.codex/hooks.json" }] }; });
     const lines = await connectWatchDeps("/ws").install("codex", "default");
     expect(seam.order).toEqual(["bridge", "d4", "unlock", "install"]);
-    expect(seam.confirmRemembered).toHaveBeenCalledWith("/ws", "connect hooks install");
+    expect(seam.confirmRemembered).toHaveBeenCalledWith("/ws", "connect hooks install", true);
     expect(seam.install).toHaveBeenCalledWith({ workspace: "/ws", provider: "codex", mode: "observe", agentId: "default", bridgeBase: "http://127.0.0.1:49894" });
     expect(lines.join("\n")).toContain("Next (in Codex, not in AMC):");
     expect(lines.join("\n")).toContain("amc connect hooks status --provider codex");

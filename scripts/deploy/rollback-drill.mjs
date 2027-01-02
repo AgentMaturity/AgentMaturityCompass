@@ -2,7 +2,8 @@
 // Container-level rollback drill (root ruling 2026-10-03: the tested rollback until
 // a cluster is available). Runs image A on a fresh workspace volume, proves a
 // governed turn, replaces it with image B on the same volume, proves again, rolls
-// back to A by its sha256 image id and proves a third time. Writes a JSON receipt.
+// back to A by its sha256 image id and proves a third time. If B migrated the ledger, A must
+// refuse it as documented, and the third proof runs on B again. Writes a JSON receipt.
 //
 //   node scripts/deploy/rollback-drill.mjs --image-a amc-studio:s1-a --image-b amc-studio:s1-b \
 //     --secrets-dir <dir with amc_vault_passphrase, amc_owner_username, amc_owner_password> \
@@ -12,17 +13,25 @@
 // steps are skipped). Exit 2: usage error or "docker daemon unavailable".
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { arch, platform, release } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withProbeAccount } from "./probe-account.mjs";
 import { governedTurnProbe } from "./governed-turn-probe.mjs";
 
 export const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
+const DOWNGRADE_REFUSAL = /ledger schema version \d+ is newer than this AMC; restore the pre-upgrade backup or upgrade AMC/;
 export const STEP_IDS = ["deploy-a", "probe-a", "upgrade-b", "probe-b", "rollback-a", "probe-after-rollback"];
 const PROBE_PASSES = new Set(["verified", "verified-prefix"]);
 
 export class DrillUnavailable extends Error {}
+
+/** A throwaway operator for the isolated rehearsal. No credential enters the command line or receipt. */
+export async function withProbeOperator(docker, container, use) {
+  return withProbeAccount((action, username, source) =>
+    docker(["exec", container, "node", "--input-type=module", "-e", source, "amc-probe", action, username]), use);
+}
 
 /** Default docker runner: synchronous CLI call returning {status, stdout, stderr}. */
 export function dockerCli(args) {
@@ -74,20 +83,24 @@ export async function runRollbackDrill({ imageA, imageB, secretsDir, port = 3212
   const receipt = {
     kind: "amc.rollback-drill/1", sourceCommit, startedAt: new Date().toISOString(),
     environment: { node: process.version, platform: platform(), release: release(), arch: arch() },
-    images, container, volume, steps, status: "failed", monitorPin: null, probeStatuses: [],
+    images, container, volume, steps, status: "failed", monitorPin: null, probeStatuses: [], downgradeRefused: null,
     monitorPinSource: "trust-on-first-use: read from the drill's own workspace volume after A's first bootstrap",
     notExercised: ["Kubernetes/Helm rollback (helm rollback, kubectl rollout undo): container-level drill only"]
   };
   // Studio anchors a verdict only to a monitor key the operator pinned (AMC_EXPECTED_MONITOR_FINGERPRINT). The key
   // exists after A's first bootstrap, so the drill reads it through docker (not the HTTP target) and pins it.
   let pin = null;
-  const pinMonitor = async () => {
-    const deadline = Date.now() + pinTimeoutMs;
+  const waitReady = async (deadline, reason, ended = () => false) => {
     // Let A's first bootstrap finish: restarting it mid-bootstrap leaves an unsigned diagnostic bank (readyz 503).
     while (!(await ready())) {
-      if (Date.now() >= deadline) throw new Error(`${container} not ready before its monitor key could be pinned`);
+      if (ended()) return;
+      if (Date.now() >= deadline) throw new Error(`${container} not ready before ${reason}`);
       await new Promise((done) => setTimeout(done, pollMs));
     }
+  };
+  const pinMonitor = async () => {
+    const deadline = Date.now() + pinTimeoutMs;
+    await waitReady(deadline, "its monitor key could be pinned");
     for (;;) {
       const run = docker(["exec", container, "cat", "/data/amc/.amc/keys/monitor_ed25519.pub"]);
       if (run.status === 0 && run.stdout.includes("BEGIN PUBLIC KEY")) return createHash("sha256").update(run.stdout, "utf8").digest("hex");
@@ -115,11 +128,26 @@ export async function runRollbackDrill({ imageA, imageB, secretsDir, port = 3212
     if (running !== id) throw new Error(`container runs ${running || "nothing"}, expected ${id}`);
     return { imageId: id };
   };
-  const probeContainer = () => probe(container);
+  const probeContainer = async () => {
+    await waitReady(Date.now() + pinTimeoutMs, "creating the check operator");
+    return probe(container);
+  };
+  // Across a ledger migration A must refuse in the words of docs/deploy/reference/ROLLBACK.md step 2, and B must go on with
+  // the same record. The receipt keeps the refusal. Any other silence of A still fails.
+  const probeAfterRollback = async () => {
+    const refused = () => {
+      const { stdout, stderr } = docker(["logs", container]);
+      receipt.downgradeRefused = DOWNGRADE_REFUSAL.exec(`${stdout}\n${stderr}`)?.[0] ?? null;
+      return receipt.downgradeRefused !== null;
+    };
+    await waitReady(Date.now() + pinTimeoutMs, "creating the check operator", refused);
+    if (receipt.downgradeRefused) start(images.b.id);
+    return probeContainer();
+  };
   const plan = [
     async () => { start(images.a.id); pin = await pinMonitor(); receipt.monitorPin = pin; return start(images.a.id); }, probeContainer,
     () => start(images.b.id), probeContainer,
-    () => start(images.a.id), probeContainer
+    () => start(images.a.id), probeAfterRollback
   ];
   try {
     for (const [index, action] of plan.entries()) {
@@ -170,16 +198,17 @@ if (invokedDirectly) {
   }
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const port = Number(args.port ?? 3212);
-  const secret = (name) => readFileSync(resolve(args["secrets-dir"], name), "utf8").replace(/\r?\n$/, "");
-  const probe = (container) => governedTurnProbe({ baseUrl: `http://127.0.0.1:${port}`, username: secret("amc_owner_username"),
-    password: secret("amc_owner_password"), pairingCode: () => mintPairingCode(dockerCli, container),
-    readyTimeoutMs: Number(args["ready-timeout-ms"] ?? 180_000) });
+  const probe = (container) => withProbeOperator(dockerCli, container, credentials => governedTurnProbe({
+    baseUrl: `http://127.0.0.1:${port}`, ...credentials, pairingCode: () => mintPairingCode(dockerCli, container),
+    readyTimeoutMs: Number(args["ready-timeout-ms"] ?? 180_000)
+  }));
   let sourceCommit = null;
   try { sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(); } catch { /* not a checkout */ }
   try {
-    const receipt = await runRollbackDrill({ imageA: args["image-a"], imageB: args["image-b"], secretsDir: args["secrets-dir"], port, probe, sourceCommit });
+    const receipt = await runRollbackDrill({ imageA: args["image-a"], imageB: args["image-b"], secretsDir: args["secrets-dir"], port, probe, sourceCommit,
+      pinTimeoutMs: Number(args["ready-timeout-ms"] ?? 180_000) });
     writeFileSync(args.out, `${JSON.stringify(receipt, null, 2)}\n`);
-    console.log(`rollback-drill: ${receipt.status} ${receipt.steps.map((s) => `${s.id}=${s.status}`).join(",")}`);
+    console.log(`rollback-drill: ${receipt.status} ${receipt.steps.map((s) => `${s.id}=${s.status}`).join(",")}${receipt.downgradeRefused ? ` (A refused the migrated ledger, B went on: ${receipt.downgradeRefused})` : ""}`);
     process.exit(receipt.status === "passed" ? 0 : 1);
   } catch (error) {
     console.error(`rollback-drill: ${error.message}`);

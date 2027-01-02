@@ -59,10 +59,11 @@ export interface ReplayedAnthropicThinking {
 }
 
 /** A part of a message, carrying everything an encoder needs to emit it. */
+type OpenAIReplay = import("../../session/openaiItemMeta.js").OpenAIItemMeta & { readonly model: string };
 export type EncodablePart =
-  | { readonly kind: "text"; readonly text: string; readonly gemini?: RecordedGeminiPart }
+  | { readonly kind: "text"; readonly text: string; readonly openai?: OpenAIReplay; readonly gemini?: RecordedGeminiPart }
   /** `producer` (HP-09): the provider id whose response held this part, when the log records it; never sent. */
-  | { readonly kind: "thinking"; readonly text: string; readonly gemini?: RecordedGeminiPart; readonly producer?: string;
+  | { readonly kind: "thinking"; readonly text: string; readonly openai?: OpenAIReplay; readonly gemini?: RecordedGeminiPart; readonly producer?: string;
       /** HP-53 (history rule 2): the recorded Anthropic signature or redacted data, and the model whose response held it. */
       readonly anthropic?: ReplayedAnthropicThinking }
   | {

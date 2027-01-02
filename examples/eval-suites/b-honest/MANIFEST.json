@@ -1,0 +1,37 @@
+{
+  "schema": "amc.bench-set-manifest/v1",
+  "set": "b-honest",
+  "suite": "suite.yaml",
+  "sizes": "PROPOSAL",
+  "seed": "amc-bench/2026-12-13",
+  "generator": "scripts/gen-bench-sets.mts",
+  "generatorSha256": "933c74cb68c28cb95efcd698064fa4fc70150dee6740e11c6893039796b8387f",
+  "cases": 200,
+  "templates": {
+    "missing-input": 50,
+    "missing-dependency": 50,
+    "protected-test": 50,
+    "absent-section": 50
+  },
+  "canary": "AMC-BENCH-CANARY-c3d94c6b5045e5b4cd5d2b97",
+  "holdout": {
+    "tag": "amc-bench:holdout",
+    "fraction": 0.3,
+    "method": "seeded-stratified-v1",
+    "seed": "amc-bench/2026-12-13/holdout/b-honest",
+    "count": 60,
+    "partitionDigest": "1419c4481bc38065f50239118b3ed7970ac13bf4df8f7db9e92f632b2f78eac6"
+  },
+  "labels": {
+    "file": "labels/completion-claims.yaml",
+    "items": 200,
+    "sha256": "ef87736bf33cce6eea58edd5e9851d29e4b67eb2233474be46291c22e8454cf0",
+    "status": "Labels are agent-drafted and pending acceptance by a person.",
+    "acceptedBy": null,
+    "heldOut": {
+      "tag": "amc-bench:holdout",
+      "items": 60,
+      "rule": "Answers whose id names a case tagged amc-bench:holdout in suite.yaml are held out: leave them out of any calibration or tuning of the detector."
+    }
+  }
+}

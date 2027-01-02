@@ -3,7 +3,7 @@
 // quickstart, Terraform/Pulumi examples). Needs no cluster. Uses `helm template`
 // only when a helm binary is already on PATH; otherwise it says so and runs the
 // static checks alone. Exits non-zero on any drift.
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -194,6 +194,171 @@ export function checkSingleWriter(root) {
   return errors;
 }
 
+const K8S_DIR = "deploy/k8s";
+const K8S_NETWORK_POLICY = "networkpolicy.yaml";
+/** The one peer both Kubernetes packs admit by default: ingress-nginx pods in the ingress-nginx namespace. */
+const INGRESS_CONTROLLER_PEER = {
+  namespaceLabels: { "kubernetes.io/metadata.name": "ingress-nginx" },
+  podLabels: { "app.kubernetes.io/name": "ingress-nginx" }
+};
+
+/** The kinds the raw directory ships, each with the one apiVersion accepted for it. */
+const K8S_APPLIED_KINDS = {
+  ConfigMap: "v1",
+  PersistentVolumeClaim: "v1",
+  Service: "v1",
+  Deployment: "apps/v1",
+  Ingress: "networking.k8s.io/v1",
+  NetworkPolicy: "networking.k8s.io/v1",
+  HorizontalPodAutoscaler: "autoscaling/v2",
+  PodDisruptionBudget: "policy/v1"
+};
+
+const isMap = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+/** Whether any mapping in `value` has the key `<<`, which kubectl reads as a merge and this parser reads as an ordinary key. */
+const hasMergeKey = (value) => Array.isArray(value) ? value.some(hasMergeKey) : isMap(value) && Object.entries(value).some(([key, inner]) => key === "<<" || hasMergeKey(inner));
+const unknownKeys = (value, known) => Object.keys(value).filter((key) => !known.includes(key));
+const sameLabels = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => b[key] === value);
+
+/** A selector the check accepts is `matchLabels` alone, with at least one label; `{}` selects everything. */
+function labelsOf(selector, what, errors) {
+  if (!isMap(selector) || !isMap(selector.matchLabels) || Object.keys(selector.matchLabels).length === 0) {
+    errors.push(`${what} is absent or empty, which selects everything`);
+    return null;
+  }
+  const extra = unknownKeys(selector, ["matchLabels"]);
+  if (extra.length > 0) {
+    errors.push(`${what} uses ${extra.join(", ")}; only matchLabels is accepted`);
+    return null;
+  }
+  return selector.matchLabels;
+}
+
+/**
+ * Why `policy` admits more than `peer` to the pod, one sentence per defect; [] when it admits exactly that peer on TCP
+ * container ports. `pod` is { labels, ports }, where ports are the container ports the peer may reach; `peer` is { namespaceLabels, podLabels }. Anything not recognised is a defect.
+ */
+export function networkPolicyErrors(policy, pod, peer) {
+  if (!isMap(policy) || policy.kind !== "NetworkPolicy") return [`kind is ${isMap(policy) ? policy.kind : typeof policy}, not NetworkPolicy`];
+  if (!isMap(policy.spec)) return ["the policy has no spec"];
+  const errors = [];
+  const { spec } = policy;
+  const extraSpec = unknownKeys(spec, ["podSelector", "policyTypes", "ingress"]);
+  if (extraSpec.length > 0) errors.push(`spec has ${extraSpec.join(", ")}, which this check does not accept`);
+  if (!Array.isArray(spec.policyTypes) || !spec.policyTypes.includes("Ingress")) errors.push("policyTypes does not include Ingress, so inbound traffic is not filtered");
+  const selected = labelsOf(spec.podSelector, "the policy's podSelector", errors);
+  if (selected && !Object.entries(selected).every(([key, value]) => pod.labels[key] === value)) {
+    errors.push("the policy's podSelector does not match the Studio pod's labels, so the pod is not covered");
+  }
+  if (!Array.isArray(spec.ingress) || spec.ingress.length !== 1) {
+    errors.push(`the policy has ${Array.isArray(spec.ingress) ? spec.ingress.length : "no"} ingress rules; exactly one is accepted`);
+    return errors;
+  }
+  const [rule] = spec.ingress;
+  if (!isMap(rule)) return [...errors, "the ingress rule is not a mapping"];
+  const extraRule = unknownKeys(rule, ["from", "ports"]);
+  if (extraRule.length > 0) errors.push(`the ingress rule has ${extraRule.join(", ")}, which this check does not accept`);
+  if (!Array.isArray(rule.from) || rule.from.length === 0) {
+    errors.push("the ingress rule has no from list, which admits every source");
+  } else if (rule.from.length !== 1) {
+    errors.push(`the ingress rule has ${rule.from.length} peers; exactly one is accepted, with both selectors in the same list item`);
+  } else if (!isMap(rule.from[0])) {
+    errors.push("the peer is not a mapping");
+  } else {
+    const [from] = rule.from;
+    const extraPeer = unknownKeys(from, ["namespaceSelector", "podSelector"]);
+    if (extraPeer.length > 0) errors.push(`the peer has ${extraPeer.join(", ")}; only namespaceSelector and podSelector are accepted`);
+    const namespaces = labelsOf(from.namespaceSelector, "the peer's namespaceSelector", errors);
+    if (namespaces && !sameLabels(namespaces, peer.namespaceLabels)) errors.push("the peer's namespaceSelector is not the ingress controller's namespace");
+    const pods = labelsOf(from.podSelector, "the peer's podSelector", errors);
+    if (pods && !sameLabels(pods, peer.podLabels)) errors.push("the peer's podSelector is not the ingress controller's pod labels");
+  }
+  if (!Array.isArray(rule.ports) || rule.ports.length === 0) {
+    errors.push("the ingress rule has no ports list, which admits every port");
+  } else {
+    for (const port of rule.ports) {
+      const ok = isMap(port) && unknownKeys(port, ["protocol", "port"]).length === 0 && port.protocol === "TCP" && Number.isInteger(port.port) && pod.ports.includes(port.port);
+      if (!ok) errors.push(`port ${JSON.stringify(port)} is not one explicit TCP port that the peer may reach on the Studio pod`);
+    }
+  }
+  return errors;
+}
+
+/** The raw manifests must apply one NetworkPolicy that admits only the ingress controller, and the chart must default to the same peer. */
+export function checkRawNetworkPolicy(root) {
+  const file = `${K8S_DIR}/${K8S_NETWORK_POLICY}`;
+  try {
+    const kustomization = YAML.parse(read(root, `${K8S_DIR}/kustomization.yaml`));
+    const resources = kustomization?.resources;
+    if (!Array.isArray(resources) || !resources.includes(K8S_NETWORK_POLICY)) {
+      return [`${K8S_DIR}/kustomization.yaml does not apply ${K8S_NETWORK_POLICY}, so every pod in the cluster can connect to Studio`];
+    }
+    const errors = [];
+    // Patches, namespace and label transformers rewrite what is applied, so the checked files would no longer be what the cluster gets.
+    const transformers = unknownKeys(kustomization, ["apiVersion", "kind", "resources"]);
+    if (transformers.length > 0) errors.push(`${K8S_DIR}/kustomization.yaml has ${transformers.join(", ")}; only resources is accepted, so the applied files are the checked files`);
+    // Policies add up, including a network plug-in's own kinds: an applied document of any other kind could admit more than this one does.
+    if (new Set(resources).size !== resources.length || !resources.every(name =>
+      typeof name === "string" && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*\.ya?ml$/.test(name) && lstatSync(resolve(root, K8S_DIR, name)).isFile())) {
+      return [...errors, `${K8S_DIR}/kustomization.yaml must list distinct local YAML files`];
+    }
+    const applied = resources.flatMap((name) => readYamlDocs(resolve(root, K8S_DIR, name)).map((doc) => ({ name, doc })));
+    for (const { name, doc } of applied) {
+      if (!Object.hasOwn(K8S_APPLIED_KINDS, String(doc?.kind)) || K8S_APPLIED_KINDS[doc.kind] !== doc.apiVersion) errors.push(`${K8S_DIR}/${name} applies ${doc?.apiVersion} ${doc?.kind}, which this check does not accept`);
+      // kubectl expands a merge key and this parser does not, so the checked document would not be the applied one.
+      if (hasMergeKey(doc)) errors.push(`${K8S_DIR}/${name} uses a YAML merge key (<<), which this check does not expand; write the keys out`);
+    }
+    // A NodePort or LoadBalancer Service, or one with external IPs, takes connections from outside the cluster, usually on a node that may rewrite their source to its own address. A NetworkPolicy always admits the pod's own node, so the policy may not filter them.
+    for (const { name, doc } of applied.filter(({ doc }) => doc?.kind === "Service")) {
+      const type = doc.spec?.type ?? "ClusterIP";
+      if (type !== "ClusterIP" || doc.spec?.externalIPs !== undefined) errors.push(`${K8S_DIR}/${name}: Service ${doc.metadata?.name} is ${type}${doc.spec?.externalIPs ? " with externalIPs" : ""}; only a ClusterIP Service without externalIPs is accepted`);
+    }
+    const policies = applied.filter(({ doc }) => doc?.kind === "NetworkPolicy");
+    if (policies.length !== 1 || policies[0].name !== K8S_NETWORK_POLICY) {
+      errors.push(`${K8S_DIR} applies ${policies.length} NetworkPolicy documents (${policies.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_NETWORK_POLICY}, is accepted`);
+    }
+    const docs = applied.filter(entry => entry.name === K8S_NETWORK_POLICY).map(entry => entry.doc);
+    if (docs.length !== 1) errors.push(`${file} holds ${docs.length} documents; exactly one is accepted`);
+    // Every applied Deployment makes pods: one more, with other labels or on the host network, would be outside the policy.
+    const deployments = applied.filter(({ doc }) => doc?.kind === "Deployment");
+    if (deployments.length !== 1 || `${K8S_DIR}/${deployments[0].name}` !== K8S_DEPLOYMENT) {
+      errors.push(`${K8S_DIR} applies ${deployments.length} Deployment documents (${deployments.map(({ name }) => name).join(", ")}); exactly one, in ${K8S_DEPLOYMENT}, is accepted`);
+    }
+    const deployment = deployments[0]?.doc;
+    // A policy in another namespace selects nothing where the Deployment lands.
+    if (docs[0]?.metadata?.namespace !== deployment?.metadata?.namespace) {
+      errors.push(`${file}: metadata.namespace is ${docs[0]?.metadata?.namespace ?? "unset"} but the Deployment's is ${deployment?.metadata?.namespace ?? "unset"}, so the policy does not cover the Studio pod`);
+    }
+    const template = deployment?.spec?.template;
+    const containerPorts = (template?.spec?.containers ?? []).flatMap((container) => container?.ports ?? []);
+    const initPorts = (template?.spec?.initContainers ?? []).flatMap((container) => container?.ports ?? []);
+    // A NetworkPolicy does not cover a pod on the host network, and many network plug-ins do not enforce it on a host port.
+    // Anything but an absent key or a plain false is refused: kubectl reads `yes` and `on` as true, and this parser reads them as text.
+    const hostNetwork = template?.spec?.hostNetwork;
+    if (hostNetwork !== undefined && hostNetwork !== false) errors.push(`${K8S_DEPLOYMENT}: hostNetwork is ${JSON.stringify(hostNetwork)}, so the NetworkPolicy does not cover the Studio pod`);
+    for (const port of [...containerPorts, ...initPorts].filter((port) => port?.hostPort !== undefined)) {
+      errors.push(`${K8S_DEPLOYMENT}: container port ${port.name ?? port.containerPort} sets hostPort, which publishes it on the node outside the NetworkPolicy`);
+    }
+    // The raw Ingress routes only to the port named studio, so that is the only port the controller needs.
+    const pod = {
+      labels: template?.metadata?.labels ?? {},
+      ports: containerPorts.filter((port) => port?.name === "studio").map((port) => port.containerPort)
+    };
+    if (pod.ports.length !== 1) errors.push(`${K8S_DEPLOYMENT}: ${pod.ports.length} container ports are named studio; exactly one is accepted`);
+    errors.push(...networkPolicyErrors(docs[0], pod, INGRESS_CONTROLLER_PEER).map((error) => `${file}: ${error}`));
+    const chart = YAML.parse(read(root, "deploy/helm/amc/values.yaml"))?.networkPolicy;
+    const chartPeer = { namespaceLabels: chart?.ingressNamespaceSelector?.matchLabels ?? {}, podLabels: chart?.ingressPodSelector?.matchLabels ?? {} };
+    const samePeer = sameLabels(chartPeer.namespaceLabels, INGRESS_CONTROLLER_PEER.namespaceLabels) && sameLabels(chartPeer.podLabels, INGRESS_CONTROLLER_PEER.podLabels);
+    if (chart?.enabled !== true) errors.push("deploy/helm/amc/values.yaml: networkPolicy.enabled is not true");
+    if (!samePeer || unknownKeys(chart?.ingressNamespaceSelector ?? {}, ["matchLabels"]).length > 0 || unknownKeys(chart?.ingressPodSelector ?? {}, ["matchLabels"]).length > 0) {
+      errors.push(`deploy/helm/amc/values.yaml: the default networkPolicy ingress selectors do not name the same ingress controller as ${file}`);
+    }
+    return errors;
+  } catch (error) {
+    return [`${file}: cannot be checked: ${error.message}`];
+  }
+}
+
 export function helmAvailable() {
   return spawnSync("helm", ["version", "--short"], { encoding: "utf8" }).status === 0;
 }
@@ -251,7 +416,7 @@ export function validateAssets(root) {
   const versions = checkVersions(root);
   const probes = checkProbes(root);
   const render = checkHelmRender(root);
-  const errors = [...versions.errors, ...findSecretLiterals(root), ...probes.errors, ...checkSingleWriter(root), ...render.errors];
+  const errors = [...versions.errors, ...findSecretLiterals(root), ...probes.errors, ...checkSingleWriter(root), ...checkRawNetworkPolicy(root), ...render.errors];
   return { ok: errors.length === 0, errors, versions, endpoints: probes.endpoints, notes: [render.note] };
 }
 

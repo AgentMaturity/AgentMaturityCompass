@@ -57,7 +57,7 @@ jobs:
           bin="$RUNNER_TEMP/bin"; dl="$RUNNER_TEMP/dl"; mkdir -p "$bin" "$dl"; cd "$dl"
           # check <file> <checksum file>: the checksum file holds a bare hash or "<hash>  <file>" lines.
           check() { want=$(awk -v f="$1" 'NF==1 || $2==f || $2=="*"f {print $1; exit}' "$2"); test -n "$want"; echo "$want  $1" | sha256sum -c -; }
-          get() { curl -fsSLo "$(basename "$1")" "$1"; curl -fsSLo "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1")" "$1"; curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
           get "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-${HELM_VERSION}-linux-amd64.tar.gz" -C "$bin" --strip-components=1 linux-amd64/helm
           get "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
@@ -141,7 +141,7 @@ jobs:
           bin="$RUNNER_TEMP/bin"; dl="$RUNNER_TEMP/dl"; mkdir -p "$bin" "$dl"; cd "$dl"
           # check <file> <checksum file>: the checksum file holds a bare hash or "<hash>  <file>" lines.
           check() { want=$(awk -v f="$1" 'NF==1 || $2==f || $2=="*"f {print $1; exit}' "$2"); test -n "$want"; echo "$want  $1" | sha256sum -c -; }
-          get() { curl -fsSLo "$(basename "$1")" "$1"; curl -fsSLo "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1")" "$1"; curl -fsSL --retry 5 --retry-all-errors -o "$(basename "$1").sum" "$2"; check "$(basename "$1")" "$(basename "$1").sum"; }
           get "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz.sha256sum"
           tar -xzf "helm-${HELM_VERSION}-linux-amd64.tar.gz" -C "$bin" --strip-components=1 linux-amd64/helm
           get "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
@@ -192,6 +192,26 @@ jobs:
             echo "::add-mask::$(cat "$dir/code")" >&3
             kubectl create secret generic amc-amc-test-pairing --from-file=code="$dir/code" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
           }
+          create_operator() {
+            umask 077
+            printf 'amc-probe-%s\n' "$(openssl rand -hex 12)" > "$dir/username" || return 1
+            kubectl exec -i deploy/amc-amc -- node --input-type=module - create "$(cat "$dir/username")" < scripts/deploy/probe-operator.mjs > "$dir/operator" || return 1
+            test "$(sed -n '1p' "$dir/operator")" = "$(cat "$dir/username")" || return 1
+            sed -n '2p' "$dir/operator" > "$dir/password"
+            grep -Eq '^amc-probe-[a-f0-9]{24}$' "$dir/username" && grep -Eq '^[a-zA-Z0-9_-]{32}$' "$dir/password" || return 1
+            echo "::add-mask::$(cat "$dir/password")" >&3
+            kubectl create secret generic amc-amc-test-operator --from-file=username="$dir/username" --from-file=password="$dir/password" > /dev/null || return 1
+            echo yes > "$dir/created"
+          }
+          revoke_operator() {
+            local rc=0
+            if [ -s "$dir/username" ]; then
+              kubectl exec -i deploy/amc-amc -- node --input-type=module - revoke "$(cat "$dir/username")" < scripts/deploy/probe-operator.mjs && : > "$dir/username" || rc=1
+            fi
+            if [ -s "$dir/created" ]; then kubectl delete secret amc-amc-test-operator >/dev/null && : > "$dir/created" || rc=1; fi
+            return "$rc"
+          }
+          trap 'revoke_operator || echo "Check the rehearsal operator before reusing this cluster." >&2; rm -rf "$dir"' EXIT
           # Studio anchors a native verdict only to a monitor key the operator pinned. The key exists after the first
           # bootstrap: read it through the cluster API (not the HTTP target) and pin its sha256 (revision 2). This is
           # trust on first use: the pin detects a later key swap, not a compromised first bootstrap. A fresh kind
@@ -211,12 +231,14 @@ jobs:
           }
           step install helm install amc deploy/helm/amc --set image.repository=amc-studio --set image.tag=ci --wait --timeout 10m
           step pin pin
+          step operator create_operator
           step pair-1 pair
           step test-1 helm test amc --logs --timeout 10m
           step upgrade helm upgrade amc deploy/helm/amc --reuse-values --set resources.requests.cpu=250m --wait --timeout 10m
           step rollback helm rollback amc 2 --wait --timeout 10m
           step pair-2 pair
           step test-2 helm test amc --logs --timeout 10m
+          step revoke-operator revoke_operator
           helm history amc -o json > "$OUT/helm-history.json" || echo "[]" > "$OUT/helm-history.json"
           kubectl get pods -l app.kubernetes.io/instance=amc -o json > "$OUT/pods.json" || echo '{"items":[]}' > "$OUT/pods.json"
           IMAGE_ID=$(docker image inspect --format '{{.Id}}' amc-studio:ci) node -e '

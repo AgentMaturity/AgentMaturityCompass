@@ -42,6 +42,8 @@ export interface ToolExecution {
   /** Correlation token minted by the registry when the call enters. */
   readonly token: string;
   readonly callId: string;
+  /** A command that runs on beside other changes, for at most this long. Only nativeBackground.ts sets it, never an argument. */
+  readonly background?: Readonly<{ timeoutMs: number }>;
   /** Trusted native step identity; never taken from model arguments. */
   readonly ownerStep?: Readonly<{ sessionId: string; turn: number; step: number; callId: string }>;
   /**
@@ -62,6 +64,8 @@ export interface ToolExecution {
   readonly actionClass: ActionClass;
   readonly requestedMode: ToolMode;
   readonly effectiveMode: ToolMode;
+  /** The signed rule in whose place nobody was asked (src/rules/commandQuestions.ts). The pipeline sets it, never a caller. */
+  readonly signedRule?: string;
   readonly arguments: Readonly<Record<string, unknown>>;
   /** Token of the enclosing call, or null at the top of a chain. */
   readonly parentToken: string | null;
@@ -167,6 +171,10 @@ export interface ToolOutcome {
   readonly outputDigest?: OutputDigest;
   /** Every file the body changed (SH-TOOLS-06c); copied from the body result, absent when it declared none. */
   readonly fileChanges?: readonly FileChange[];
+  /** Said on the call's row when it ran beside a background command, or was one (toolPipeline.ts). */
+  readonly beside?: "other changes did not wait for it" | "a background command was running";
+  /** Pictures for the AI, copied from the body result (src/agent/toolPictures.ts). No row of the call holds their bytes. */
+  readonly pictures?: readonly ToolPicture[];
   /** A refusal's name (HP-13: `ambiguous-canonical`, `canonical-budget`), copied from the body result for the audit row. */
   readonly refusal?: string;
 }
@@ -196,6 +204,9 @@ export interface FileChange {
   readonly canonicalMatches?: readonly { readonly edit: number; readonly form: string }[];
 }
 
+/** A picture that a tool read or got: its name for the AI, and its bytes. */
+export interface ToolPicture { readonly name: string; readonly bytes: Buffer }
+
 /** What a tool body receives and returns. */
 export interface ToolBodyResult {
   /** Explicit application result, independent of exitCode/timedOut. */
@@ -213,6 +224,8 @@ export interface ToolBodyResult {
   readonly externalRef?: string;
   /** Every file this body wrote or deleted, for the audit row's payload (and resume, which reads it). Digests and sizes only. */
   readonly fileChanges?: readonly FileChange[];
+  /** Pictures that the AI gets with its next request, when it can look at pictures. */
+  readonly pictures?: readonly ToolPicture[];
   /** A refusal's name, never its text, for the audit row (HP-13). */
   readonly refusal?: string;
 }
@@ -226,6 +239,11 @@ export class DefiniteFailureError extends Error {
     super(message, options);
     this.name = "DefiniteFailureError";
   }
+}
+
+/** The writer checked the approved file state and refused before publishing anything. */
+export class ReviewedFileChanged extends DefiniteFailureError {
+  constructor() { super("The file changed. Ask again."); }
 }
 
 export type ToolBody = (execution: ToolExecution) => Promise<ToolBodyResult> | ToolBodyResult;

@@ -5,15 +5,16 @@
  * language, ask once, write guardrails into the agent's own config file, and
  * leave a hash-sealed receipt. Never touches API keys or credentials.
  */
+import { success } from "../cliFormat.js";
 import type { Command } from "commander";
 import chalk from "chalk";
 import inquirer from "inquirer";
 import { getRapidQuestions } from "../diagnostic/rapidQuickscore.js";
+import { chosenAgentId } from "../fleet/chosenAgent.js";
 import { runOneClickFix, type OneClickFixResult } from "./oneClickFix.js";
 import type { ClaimEnvelope } from "../claims/eligibility/types.js";
 import { printClaimResult, selfAnswerClaim, withClaimFields } from "../cli/claimOutput.js";
 
-const ACCENT = "#4AEF79";
 
 function severityBadge(severity: string): string {
   if (severity === "critical") return chalk.red("[critical]");
@@ -25,21 +26,21 @@ function printPlan(result: OneClickFixResult, claim: ClaimEnvelope): void {
   console.log("");
   console.log(chalk.bold("  Looking at your agent…"));
   console.log(
-    `    Framework:         ${result.framework ? chalk.hex(ACCENT)(result.framework) + chalk.gray(` (${result.detectedFrom})`) : chalk.gray("none detected — generic guardrails")}`
+    `    Framework:         ${result.framework ? success(result.framework) + chalk.gray(` (${result.detectedFrom})`) : chalk.gray("none detected — generic guardrails")}`
   );
   console.log(
     `    Instruction files: ${result.instructionSources.length > 0 ? result.instructionSources.join(", ") : chalk.gray("none yet — AMC will create AGENTS.md")}`
   );
   console.log("");
   console.log(
-    chalk.bold(`  Quick score: ${chalk.hex(ACCENT)(result.score.level)} (${result.score.totalScore}/${result.score.maxScore})`) +
+    chalk.bold(`  Quick score: ${success(result.score.level)} (${result.score.totalScore}/${result.score.maxScore})`) +
       chalk.gray("  — grows as AMC collects real evidence")
   );
   printClaimResult(claim, {});
   console.log("");
 
   if (result.gaps.length === 0) {
-    console.log(chalk.hex(ACCENT)("  No gaps below target. Nothing to fix — verify with `amc` (full score)."));
+    console.log(success("  No gaps below target here. Check the records with amc verify."));
     console.log("");
     return;
   }
@@ -48,13 +49,13 @@ function printPlan(result: OneClickFixResult, claim: ClaimEnvelope): void {
   for (const [i, gap] of result.gaps.entries()) {
     console.log(`    ${i + 1}. ${severityBadge(gap.severity)} ${chalk.bold(gap.questionId)} ${gap.title} ${chalk.gray(`(L${gap.currentLevel} → L${gap.targetLevel})`)}`);
     console.log(chalk.gray(`       Why: ${gap.why}`));
-    console.log(chalk.hex(ACCENT)(`       Fix: ${gap.how}`));
+    console.log(success(`       Fix: ${gap.how}`));
   }
   console.log("");
   const change = result.changes[0];
   console.log(
     chalk.bold(`  Plan: write ${result.gapsGuarded} guardrail rule${result.gapsGuarded === 1 ? "" : "s"} into `) +
-      chalk.hex(ACCENT)(result.guardrailsTarget) +
+      success(result.guardrailsTarget) +
       chalk.gray(` (~${((change?.bytes ?? 0) / 1024).toFixed(1)} KB between AMC markers; the rest of the file is untouched)`)
   );
   console.log("");
@@ -70,16 +71,16 @@ export function appliedSummaryLine(result: Pick<OneClickFixResult, "gapsGuarded"
 function printApplied(result: OneClickFixResult): void {
   const change = result.changes[0];
   const verb = change?.action === "created" ? "created" : change?.action === "updated" ? "refreshed in" : "appended to";
-  console.log(chalk.hex(ACCENT)(`  ✔ Guardrails ${verb} ${result.guardrailsTarget}`));
+  console.log(success(`  ✔ Guardrails ${verb} ${result.guardrailsTarget}`));
   if (result.receiptPath) {
-    console.log(chalk.hex(ACCENT)(`  ✔ Hash-sealed receipt: ${result.receiptPath}`));
+    console.log(success(`  ✔ Hash-sealed receipt: ${result.receiptPath}`));
   }
   console.log("");
   console.log(chalk.bold(`  ${appliedSummaryLine(result)}`));
   console.log("");
-  console.log(chalk.gray("  Prove it with real evidence:   ") + chalk.hex(ACCENT)("amc") + chalk.gray("        (full 244-question score)"));
-  console.log(chalk.gray("  Watch it live in your browser: ") + chalk.hex(ACCENT)("amc up"));
-  console.log(chalk.gray("  Re-run after changes:          ") + chalk.hex(ACCENT)("amc fix"));
+  console.log(chalk.gray("  Score the available records:    ") + success("amc run --score-only"));
+  console.log(chalk.gray("  Get a link to AMC:             ") + success("amc up"));
+  console.log(chalk.gray("  Re-run after changes:          ") + success("amc fix"));
   console.log("");
 }
 
@@ -90,7 +91,7 @@ export function registerFixCommand(program: Command): void {
     .option("--yes", "apply the fixes without asking", false)
     .option("--dry-run", "show the full plan and change nothing", false)
     .option("--interactive", "answer the 5 quick questions instead of assuming a fresh agent", false)
-    .option("--agent <id>", "agent ID", "default")
+    .option("--agent <id>", "agent ID")
     .option("--target <level>", "target maturity level 1-5 (default 3 — review-ready)")
     .option("--target-level <level>", "alias for --target; accepts L1-L5 form")
     .option("--framework <name>", "framework override (default: auto-detect)")
@@ -102,7 +103,7 @@ export function registerFixCommand(program: Command): void {
         yes: boolean;
         dryRun: boolean;
         interactive: boolean;
-        agent: string;
+        agent?: string;
         target?: string;
         targetLevel?: string;
         framework?: string;
@@ -140,7 +141,7 @@ export function registerFixCommand(program: Command): void {
 
         const base = {
           workspace,
-          agentId: opts.agent,
+          agentId: chosenAgentId(workspace, opts.agent),
           targetLevel: parsedTarget,
           answers,
           filePath: opts.file,

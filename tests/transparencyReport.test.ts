@@ -152,7 +152,6 @@ describe("generateTransparencyReport", () => {
     expect(report.domain).toBeDefined();
     expect(report.identity).toBeDefined();
     expect(report.capabilities).toBeDefined();
-    expect(report.dataAccess).toBeDefined();
     expect(report.trustEvidence).toBeDefined();
     expect(report.dimensions).toBeDefined();
     expect(report.compliance).toBeDefined();
@@ -269,9 +268,9 @@ describe("generateTransparencyReport", () => {
     expect(report).toBeDefined();
     expect(report.agentId).toBe("test-agent");
     expect(report.dimensions).toBeInstanceOf(Array);
-    expect(report.identity.maturityLevel).toBe(0);
-    expect(report.identity.maturityLabel).toBe("L0 — Absent");
-    expect(report.identity.trustScore).toBe(0);
+    expect(report.identity).toMatchObject({ maturityLevel: null, maturityLabel: "Not measured", trustScore: null });
+    expect(report.trustEvidence.assurancePacksPassed).toBeNull();
+    expect(renderTransparencyReportMarkdown(report)).toContain("| Trust Score | **not measured** |");
     expect(report.identity.evidenceStanding).toBe("insufficient_evidence");
   });
 

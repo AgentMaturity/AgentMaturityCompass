@@ -27,8 +27,8 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function buildWorkspace(): { workspace: string; fingerprint: string } {
-  const workspace = mkdtempSync(join(tmpdir(), "amc-trustroot-cli-"));
+function buildWorkspace(name = "amc-trustroot-cli-"): { workspace: string; fingerprint: string } {
+  const workspace = mkdtempSync(join(tmpdir(), name));
   roots.push(workspace);
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
   const ledger = openLedger(workspace);
@@ -87,14 +87,19 @@ function amcVerify(cwd: string, args: string[] = []) {
 
 describe("amc verify and the ledger trust root", () => {
   it("fails the workspace-write forgery as UNANCHORED by default", () => {
-    const { workspace } = buildWorkspace();
+    const { workspace } = buildWorkspace("amc-trustroot-\u001b[2K\n");
     forge(workspace);
     const result = amcVerify(workspace);
     expect(result.status, result.output).toBe(1);
     expect(result.output).toContain("UNANCHORED");
     expect(result.output).not.toContain("Ledger verification PASSED");
-    // A machine that never committed the key set says it adopted it on trust (P1-08 review round 2).
-    expect(result.output).toContain("adopted unanchored (trust on first use)");
+    const warning = result.stderr.trimEnd().split("\n").at(-1);
+    expect(warning).toContain("This computer accepted the keys in");
+    expect(warning, "the name of the folder stays one harmless line").toContain("amc-trustroot-\\u001b[2K\\n");
+    expect(warning).toContain("for the first time. Someone who can edit this folder could have replaced them.");
+    expect(warning).toContain("Run `amc keys list` here and in a copy you trust. Check that the keys match.");
+    expect(result.stderr.match(/This computer accepted the keys/g)).toHaveLength(1);
+    expect(result.output).not.toContain("adopted unanchored");
   });
 
   it("names the substituted trust root when the pre-attack fingerprint is pinned with --expect-monitor", () => {

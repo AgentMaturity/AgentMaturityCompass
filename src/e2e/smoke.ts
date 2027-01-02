@@ -92,6 +92,7 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
         } catch (error) {
           throw new Error(error instanceof Error && error.stack ? error.stack : String(error));
         }
+        if (boot === null) throw new Error("the new workspace was not set up");
         artifacts.bootstrapReport = boot.reportPath;
         artifacts.workspace = workspace;
         process.env.AMC_EXPECTED_MONITOR_FINGERPRINT = sha256Hex(readFileSync(keyPaths(workspace).monitorPublic));
@@ -207,8 +208,9 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
           },
           body: JSON.stringify({
             agentId: "default",
-            toolName: "git.status",
-            args: {},
+            // One of the tools every new workspace starts with (startingToolsConfig). SIMULATE opens no file.
+            toolName: "fs.read",
+            args: { path: "smoke.txt" },
             requestedMode: "SIMULATE"
           })
         });
@@ -328,6 +330,7 @@ async function runLocalSmoke(params: SmokeParams): Promise<SmokeReport> {
           const created = await backupCreateCliAsync(workspace, backupFile);
           const verified = backupVerifyCli({
             backupFile: created.outFile,
+            checkpointWorkspace: workspace,
             passphrase: backupPassphrase,
             trust: workspaceSelfTrust(workspace)
           });

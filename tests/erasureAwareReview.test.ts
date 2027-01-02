@@ -1,6 +1,8 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { NativeTaskDescriptors, nativeTaskId, taskBodyHash } from "../src/studio/nativeTaskDescriptors.js";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewAssemble } from "../src/a4/assembleBuild.js";
@@ -87,11 +89,17 @@ async function harnessCli(dir: string, ...args: string[]): Promise<string> {
 }
 
 function reviewContext(dir: string, id: string): A4ProducerContext {
-  const start = { clientRequestId: "build-1", agentId: "default", provider: "stub", model: null, tools: "none", toolsDigest: null, validation: null, maxSteps: 4, maxTokens: 256 };
+  const clientRequestId = randomUUID(), taskId = nativeTaskId("owner", clientRequestId);
+  const start = { clientRequestId, agentId: "default", provider: "stub", prompt: "Check the example", tools: "none", maxSteps: 4, maxTokens: 256 };
+  const descriptors = new NativeTaskDescriptors(dir);
+  descriptors.lock(() => descriptors.write({ kind: "amc/studio-native-task/v1", taskId, principalId: "owner",
+    agentId: "default", provider: "stub", demo: false, sessionId: id, model: null, tools: "none", toolsDigest: null,
+    maxSteps: 4, maxTokens: 256, createdAt: 1, updatedAt: 2, revision: 1, pendingTurn: false, closed: true,
+    submissions: [{ clientRequestId, revision: 1, bodyHash: taskBodyHash(start) }] }));
   const headEventHash = readNativeSessionEvents(dir, id).at(-1)!.event_hash;
-  const view = { ...start, taskId: "task-1", sessionId: id, state: "closed", canResume: false, turnEndReason: "complete", validationSelection: null,
+  const view = { ...start, taskId, model: null, toolsDigest: null, sessionId: id, state: "closed", canResume: false, turnEndReason: "complete", validationSelection: null,
     history: { headEventHash }, validation: { status: "not-configured", checks: [] }, approvals: [] };
-  const planned = { planTaskId: "plan-1", taskId: "task-1", ownerKey: "owner", ownerUsername: "owner", start };
+  const planned = { planTaskId: "plan-1", taskId, ownerKey: "owner", ownerUsername: "owner", start };
   const spec = { build: { sessions: [planned] }, unsupported: [], path: "native" };
   return {
     workspace: dir, now: Date.now(), principal: { key: "owner" },

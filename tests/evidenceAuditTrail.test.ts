@@ -143,7 +143,21 @@ describe("evidence export + audit trail closure", () => {
           rationale: "Link this evidence to open incident"
         }
       });
+      const otherEventId = ledger.appendEvidence({
+        sessionId: "s_auto", runtime: "unknown", eventType: "audit", inline: true, payload: "{}",
+        meta: {
+          agent_id: agentId,
+          incident_ids: [` ${incident.incidentId} `, incident.incidentId],
+          trigger_id: incident.triggerId,
+          affected_question_ids: [null, ` ${questionId} `]
+        }
+      });
       ledger.sealSession("s_auto");
+      expect(db.prepare("SELECT incident_id, reason, confidence FROM evidence_incident_links WHERE event_id = ?")
+        .all(otherEventId)).toEqual([{
+        incident_id: incident.incidentId, confidence: 1,
+        reason: "meta.incidentId match; meta.triggerId match; affected question overlap"
+      }]);
 
       const linkRows = db
         .prepare("SELECT event_id, incident_id FROM evidence_incident_links WHERE event_id = ?")

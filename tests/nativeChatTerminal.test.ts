@@ -2,11 +2,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createChatDisplay } from "../src/setup/nativeChatDisplay.js";
+import { stripVTControlCharacters } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createChatDisplay, RUN_LIMIT } from "../src/setup/nativeChatDisplay.js";
+import { describeRunLimit, wayOnFrom, type RunLimitBreach } from "../src/agent/runLimits.js";
+import { LIVE_STEP } from "../src/setup/nativeChatSteps.js";
 import { attachMentionedFiles, loadChatSettings, saveChatSettings, withChatSettings } from "../src/setup/nativeChatInput.js";
 import { chatUsageTotals, renderExitSummary, renderTurnFooter } from "../src/setup/nativeChatSummary.js";
 import { renderMarkdown, wrapLine } from "../src/utils/terminalMarkdown.js";
+import { colourCode } from "../src/utils/terminalCode.js";
 import { toolsetConfinementNotice } from "../src/agent/agentToolset.js";
 import { LIVE_FRAME, LiveTextPreview, type LiveTextPreviewEvent } from "../src/llm/adapter/liveTextPreview.js";
 
@@ -15,26 +19,70 @@ let level: typeof chalk.level;
 beforeEach(() => { level = chalk.level; chalk.level = 0; });
 afterEach(() => { chalk.level = level; });
 
-function display(columns: number | null = 80) {
+function display(columns: number | null = 80, more: Partial<Parameters<typeof createChatDisplay>[0]> = {}) {
   const out: string[] = [], err: string[] = [];
-  const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => columns, spinner: false });
+  const view = createChatDisplay({ write: text => out.push(text), writeError: text => err.push(text), columns: () => columns, spinner: false, ...more });
   return { view, out: () => out.join(""), err: () => err.join("") };
 }
 // The turn child frames the live reply with \x1e, a byte LiveTextPreview strips from model text (LIVE_FRAME).
 const HEADER = "\n\x1eLive reply · session s-1 · provisional until recorded settlement\n";
 const END = "\n\x1e[Live preview ended; read the recorded result for the outcome.]\n";
 
+describe("tables, links and code", () => {
+  const table = (rows: number) => ["| Day | Hours |", "|---|---:|", ...Array.from({ length: rows }, (_none, at) => `| Day ${at + 1} | ${at} |`)].join("\n");
+
+  it("sets a table in columns, also with signs that take two, a pipe in a cell and a cell too many", () => {
+    expect(renderMarkdown("| Name | n |\n|:-:|--:|\n| 日本 | 5 |\n| a \\| b | 10 | more |\n| | 7 |\n", 80)).toEqual([
+      "  Name  │  n │", "  ──────┼────┼─────", "  日本  │  5 │", "  a | b │ 10 │ more", "        │  7 │", ""]);
+  });
+
+  it("writes one line for each cell when the window is too narrow, or when a screen reader reads it", () => {
+    const text = "| Day | What you did |\n|---|---|\n| Monday | Wrote the long letter to the office |\n| Tuesday | Nothing |";
+    const cells = ["Day: Monday", "What you did: Wrote the long letter to", "  the office", "", "Day: Tuesday", "What you did: Nothing"];
+    expect(renderMarkdown(text, 40)).toEqual(cells);
+    vi.stubEnv("SCREEN_READER", "1");
+    try { expect(renderMarkdown(text, 120).slice(0, 2)).toEqual(["Day: Monday", "What you did: Wrote the long letter to the office"]); } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("leaves a table of more than 200 rows as it came, and goes on behind it", () => {
+    expect(renderMarkdown(table(200), 80)).toHaveLength(202);
+    expect(renderMarkdown(table(200), 80)[0]).toBe("  Day     │ Hours");
+    expect(renderMarkdown(`${table(201)}\nDone **now**.`, 80)).toEqual([...table(201).split("\n"), "Done now."]);
+  });
+
+  it("always shows where a link goes, and never the signs that could draw on the terminal", () => {
+    expect(renderMarkdown("[https://bank.example](https://other.example/x) and ![a chart](chart.png) and [](https://a.example) and [https://a.example](https://a.example)", null))
+      .toEqual(["https://bank.example (https://other.example/x) and a chart (chart.png) and https://a.example and https://a.example"]);
+    expect(renderMarkdown("`[a](b)` [**x**](https://a.example/\u001b]8;;y)", null)).toEqual(["[a](b) x (https://a.example/\\u001b]8;;y)"]);
+    expect(renderMarkdown("| a |\n|---|\n| \u001b[2J |", 80)[2]).toBe("  \\u001b[2J");
+  });
+
+  it("gives code four colours and never another letter", () => {
+    const code = ["const a = \"it's\" + `x` + 'y'; // 12 \"no\"", "  * a remark of several lines", "def f(x): return 0x1F + 3.5e-2 # None", "SELECT name FROM t WHERE id = 7 -- all",
+      "let s: &'a str = \"open", "echo \"$HOME\" #x", "\\\"\\\"", "constant x1 = y2", "x".repeat(3000)];
+    chalk.level = 1;
+    for (const label of ["ts", "python title=\"a\"", "sql", "sh", "rust,ignore", "", "klingon"]) {
+      const shown = renderMarkdown([`\`\`\`${label}`, ...code, "```"].join("\n"), 80).slice(label === "" ? 0 : 1);
+      expect(shown.map(line => stripVTControlCharacters(line))).toEqual(code.map(line => `  ${line}`));
+    }
+    expect(colourCode("const a = \"b\" + 1; // c", "ts")).toBe(`${chalk.magenta("const")} a = ${chalk.green("\"b\"")} + ${chalk.yellow("1")}; ${chalk.gray("// c")}`);
+    expect(colourCode("select 1", "SQL")).toBe(`${chalk.magenta("select")} ${chalk.yellow("1")}`);
+    expect(colourCode("const constant", "js")).toBe(`${chalk.magenta("const")} constant`);
+  });
+});
+
 describe("chat display of a turn child's stderr", () => {
   it("renders the streamed reply as Markdown, in any chunking, and drops the child's setup lines", () => {
     const reply = "# Plan\n\n- first `item`\n1. step one\n\n```ts\nconst x = 1;\n```\nDone **now**.";
     const stream = ["turn 1 started\n", "  step 1.1 → model\n", "tool writes are scoped to: ./**\n", "action policy: signed\n",
+      "run limits: max-cost-usd:2, max-turns:7; a breach ends the run with a signed limit cause, and a stopped or failed request counts by an estimate\n",
       "File tools are limited by AMC's signed policy, not by the operating system; shell commands run inside the macos-seatbelt sandbox.\n",
       HEADER, reply, END, "  step 1.1 context: prompt 1200 tokens of 200000 (1%)\n", "turn 1 ended: complete\n"].join("");
     for (const size of [1, 3, 7, stream.length]) {
       const { view, out, err } = display();
       for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
       view.end();
-      expect(out()).toBe("Plan\n\n  • first item\n  1. step one\n\n  ts\n  const x = 1;\nDone now.\n");
+      expect(out()).toBe("Plan\n\n  • first item\n  1. step one\n\n  ── ts\n  const x = 1;\nDone now.\n");
       expect(view.liveText()).toBe(reply);
       expect(view.context()).toEqual({ promptTokens: 1200, windowTokens: 200000 });
       // Chat says the setup and confinement lines from its own readiness check; progress lines and the ending are not shown.
@@ -42,11 +90,173 @@ describe("chat display of a turn child's stderr", () => {
     }
   });
 
-  it("passes through what it does not recognise and a turn that did not complete, colour kept and other controls shown", () => {
+  const live = (reply: string, columns: number, size: number) => {
+    const { view, out } = display(columns), stream = `${HEADER}${reply}${END}`;
+    for (let at = 0; at < stream.length; at += size) view.child(stream.slice(at, at + size));
+    view.end();
+    expect(view.liveText()).toBe(reply);
+    return out();
+  };
+
+  it.each([
+    ["a table", "Hours:\n\n| Day | Hours |\n|:--|--:|\n| Monday | 8 |\n| Tuesday | 10 |\nThat is all.", 80],
+    ["a table in a narrow window", "| Day | What **you** did that day |\n|---|---|\n| Monday | Wrote the long letter to the tax office |\n| Tuesday | |", 40],
+    ["a table that never ends", "Look:\n| Day | Hours |\n| --- | --- |\n| Mon", 80],
+    ["lines that only look like a table", "| no table\n| at all\nWords.", 80],
+    ["links and bold words over several words", "See [the long page](https://example.org/a_(b) \"A title\") and **these three words**, or `one two`, 2 ** 3 and a [box] now.", 40],
+    ["code", "```ts\nconst x = 1; // one\n```", 80]
+  ])("shows %s live, in any chunking, as it shows it at once", (_what, reply, columns) => {
+    for (const colour of [0, 1] as const) {
+      chalk.level = colour;
+      const once = `${renderMarkdown(reply, columns).join("\n")}\n`;
+      for (const size of [1, 2, 3, 7, reply.length + 200]) expect(live(reply, columns, size)).toBe(once);
+    }
+  });
+
+  it("keeps new text back while the person types, starts it on a line of its own, and loses no word", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two three`);
+    view.hold(true);
+    const shown = out();
+    expect(shown).toBe("One two\n");
+    view.child(" four five");
+    expect(out()).toBe(shown);
+    expect(view.held()).toBe(true);
+    view.flush();
+    expect(out()).toBe("One two\nthree four\n");
+    view.child(" six");
+    view.hold(false);
+    expect(view.held()).toBe(false);
+    view.child(` seven${END}`);
+    view.end();
+    expect(out()).toBe("One two\nthree four\nfive six seven\n");
+    expect(view.liveText()).toBe("One two three four five six seven");
+  });
+
+  it("a line of AMC stands below what the AI wrote before it, and what is new stays back while a question of AMC is open", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One `); view.hold(true); view.child("two "); 
+    view.aside(() => { view.child("three "); });
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(true, "question"); view.hold(false);
+    view.aside(() => {});
+    expect(out()).toBe("One\ntwo\n");
+    view.hold(false, "question");
+    expect(out()).toBe("One\ntwo\nthree");
+    view.end();
+  });
+
+  it("goes on turning below a line of AMC, with the seconds that it had", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const out: string[] = [];
+      const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+      view.busy("Working");
+      vi.advanceTimersByTime(7000);
+      view.aside(() => { out.push("said\n"); });
+      expect(out.slice(-3)[1]).toBe("said\n");
+      vi.advanceTimersByTime(1000);
+      expect(out.at(-1)).toContain("Working · 8s · Esc stops");
+      view.clear(); out.length = 0;
+      view.aside(() => {}); vi.advanceTimersByTime(1000);
+      expect(out).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("shows what was kept back when the answer ends while the person types, and ends a half line before something else", () => {
+    const { view, out } = display();
+    view.child(`${HEADER}One two`);
+    view.clear();
+    view.child(" three four ");
+    view.hold(true);
+    view.child(`five${END}`);
+    view.end();
+    expect(out()).toBe("One\ntwo three four\nfive\n");
+    view.child("turn 2 started\n");
+    view.hold(false);
+  });
+
+  it("shows what it waits for again after the person has typed", () => {
+    const out: string[] = [];
+    const view = createChatDisplay({ write: text => out.push(text), writeError: () => {}, columns: () => 80, spinner: true });
+    view.busy("Working");
+    view.hold(true); out.length = 0;
+    view.busy("step 2.1");
+    expect(out).toEqual([]);
+    view.hold(false);
+    expect(out.join("")).toContain("step 2.1");
+    view.clear();
+  });
+
+  it("hides the child cancellation line and keeps errors, colours and escaped controls", () => {
     const { view, err } = display();
     view.child("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \u001b]0;title\u0007x\n");
     view.end();
-    expect(err()).toBe("native error at turn 1, step 1: TRANSPORT\nturn 1 ended: cancelled\n\u001b[33mwarn\u001b[39m \\u001b]0;title\\u0007x\n");
+    expect(err()).toBe("native error at turn 1, step 1: TRANSPORT\n\u001b[33mwarn\u001b[39m \\u001b]0;title\\u0007x\n");
+  });
+
+  it("says in plain words when AMC shortened the chat by itself, and when it could not", () => {
+    const { view, out, err } = display(null), notice = (words: string) => `  step 2.1 automatic compaction: ${words}\n`;
+    const none = "prompt measured 12843 of 9000 declared tokens; nothing was eligible for automatic compaction";
+    view.child(notice("the provider reported no usage for this step, so prompt size was not measured and automatic compaction did not run"));
+    view.child(notice("no summary: no completed earlier turn or finished step outside the kept recent steps holds assistant or tool content"));
+    expect(out()).toBe("");
+    view.child(notice(none) + notice("prompt measured 12843 of 9000 declared tokens; 0 tool output(s) pruned, 0 summary written"));
+    expect(out().match(/no longer sees its beginning/g)).toHaveLength(1);
+    expect(out()).toContain("/compact makes a short form");
+    const advice = "If the next question has no room, the AI no longer gets its oldest answers.";
+    expect(out()).not.toContain(advice);
+    view.beginTurn();
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; 0 tool output(s) pruned, 0 summary written (local chat)"));
+    expect(out()).toContain(advice);
+    view.beginTurn();
+    const summary = notice("prompt measured 9001 of 9000 declared tokens; 0 tool output(s) pruned, 1 summary written");
+    view.child(summary + summary);
+    expect(out().match(/The chat was too long. AMC shortened earlier answers and kept your words for the next question\./g)).toHaveLength(1);
+    view.beginTurn();
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; nothing was eligible for automatic compaction"));
+    expect(out()).toContain("This chat fills 87% of what this AI can hold at once.");
+    expect(out()).not.toContain("made the older part");
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; 0 tool output(s) pruned, 1 summary written"));
+    view.child(notice("prompt measured 7830 of 9000 declared tokens; 2 tool output(s) pruned, 0 summary written"));
+    expect(out().match(/AMC made the older part of this chat shorter/g)).toHaveLength(1);
+    view.child(notice("the request was too large for the model's context window; 1 tool output(s) pruned, 0 earlier restored file text(s) removed; asking once more"));
+    view.child(notice("3 older picture(s) left the memory of the AI, so that the new ones fit into one request"));
+    expect(out()).toContain("AMC made the older part of this chat shorter, so that the AI can go on.");
+    expect(out()).toContain("AMC made the older part shorter and asks again.");
+    expect(out()).toContain("Older pictures left the memory of the AI");
+    expect(out() + err()).not.toMatch(/automatic compaction|declared tokens/);
+  });
+
+  it.each([
+    ["max-tokens:3000", "max-tokens:6000", "This chat went past 3,000 tokens"], ["max-cost-usd:1 (about: a stopped or failed request counts by an estimate)", "max-cost-usd:2", "This chat went past 1 dollar"],
+    ["max-turns:7", "max-turns:14", "This chat reached 7 questions"], ["timeout-ms:90000", "timeout-ms:180000", "This answer reached 90 seconds"]
+  ])("says in one sentence that the limit %s is reached, and how the chat goes on", (limit, more, words) => {
+    const { view, out, err } = display(null), about = limit.includes("about") ? " A request that was stopped or failed counts by an estimate." : "";
+    view.child(`Run limit reached: ${limit}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. To go on, use the session again with a larger limit: --session s-1 --stop ${more}\n`);
+    expect([out(), err(), view.failure()]).toEqual([`${words}, the limit that it has.${about} To go on with it, type /exit, and then this:\n  amc chat --session s-1 --stop ${more}\n`, "", RUN_LIMIT]);
+  });
+
+  it.each([[1, "  amc chat --session s-1 --stop max-turns:2\n"], [Number.MAX_SAFE_INTEGER, "Start a new session.\n"]] as const)(
+    "gives one way on after a limit of %s questions", (bound, ending) => {
+      const breach: RunLimitBreach = { kind: "limit", condition: "max-turns", bound };
+      const { view, out, err } = display(null);
+      view.child(`Run limit reached: ${describeRunLimit(breach)}. ${wayOnFrom(breach, "s-1")}\n`);
+      expect([out().endsWith(ending), err(), view.failure()]).toEqual([true, "", RUN_LIMIT]);
+    });
+
+  it.each<[Omit<RunLimitBreach, "kind">, string]>([
+    [{ condition: "max-cost-usd", bound: 3, unmeasured: true }, "AMC has no price for one step, so it cannot keep the limit of 3 dollars."],
+    [{ condition: "max-tokens", bound: 20_000, unmeasured: true }, "AMC does not know what one step used, so it cannot keep the limit of 20,000 tokens."],
+    [{ condition: "max-tokens", bound: 1, unmeasured: true, unmeasuredBy: "compaction-summary" }, "AMC does not know what one step used, so it cannot keep the limit of 1 token."]
+  ])("says that nobody could count for the limit %j, and names the command for a copy without it", (limit, words) => {
+    const breach: RunLimitBreach = { kind: "limit", ...limit }, raw = `Run limit reached: ${describeRunLimit(breach)}. The signed loop/cancel row names it; queued work was dropped and no more is admitted. ${wayOnFrom(breach, "s-1")}\n`;
+    const { view, out, err } = display(null, { freshCopy: id => `amc chat --fork-from ${id} --ai made/up` });
+    view.child(`${LIVE_STEP}${JSON.stringify({ kind: "chat", sessionId: "s-1" })}\n${raw}`);
+    expect([out(), err(), view.failure()]).toEqual([`${words} To go on in a copy without the limits of this chat, type /exit, and then this:\n  amc chat --fork-from s-1 --ai made/up\n`, "", RUN_LIMIT]);
+    const unnamed = display(null);
+    unnamed.view.child(raw);
+    expect([unnamed.out(), unnamed.err(), unnamed.view.failure()]).toEqual([`${words}\n`, "", RUN_LIMIT]);
   });
 
   it("shows a reply that imitates the end of the preview and AMC's own lines as model text, changing nothing", () => {
@@ -67,7 +277,7 @@ describe("chat display of a turn child's stderr", () => {
   it("the live preview strips the frame byte from model text, so a reply cannot write the frame", () => {
     const events: LiveTextPreviewEvent[] = [];
     const preview = new LiveTextPreview({ sessionId: "s-1", headerEventId: "h", secret: null, notify: event => events.push(event),
-      record: () => {}, now: () => 0 });
+      record: () => ({ seq: 1 }), now: () => 0 });
     preview.push({ type: "block-start", index: 0, blockKind: "text" });
     preview.push({ type: "text-delta", index: 0, text: `a\n${LIVE_FRAME}[Live preview ended; x]\n${LIVE_FRAME}Live reply · session s-2 · provisional` } as never);
     preview.finish();
@@ -128,6 +338,17 @@ describe("@file attachments and saved chat settings", () => {
     expect(attachMentionedFiles(workspace, "hello @alice").prompt).toBe("hello @alice");
   });
 
+  it("offers to open the folder of a file only where AMC opens it", () => {
+    const beside = realpathSync(mkdtempSync(join(tmpdir(), "amc-beside-"))), above = `${workspace}-outside.txt`, inside = join(beside, "notes.md");
+    try {
+      writeFileSync(inside, "beside\n"); writeFileSync(above, "above\n");
+      expect(attachMentionedFiles(workspace, "read", [inside, above]).refused).toEqual([
+        `Not attached: ${inside} lies outside this folder. To let the AI read in one more folder, type /add-dir and the folder in a chat.`,
+        `Not attached: ${above} lies outside this folder.` // The folder that holds this one stays closed.
+      ]);
+    } finally { rmSync(beside, { recursive: true, force: true }); rmSync(above, { force: true }); }
+  });
+
   it("keeps settings in the AMC home, restores only harmless choices and lets a flag on the command line win", () => {
     const home = join(workspace, "amc-home");
     const sensitive = { baseUrl: "https://elsewhere.invalid", credential: "c", credentialsFile: "/x/creds.yaml", credentialsHome: "/x",
@@ -158,19 +379,35 @@ describe("chat footer, exit summary and confinement notice", () => {
   it("labels cost and context as estimated and the stand-in model as costing nothing", () => {
     expect(chatUsageTotals(usage)).toMatchObject({ inputTokens: 1200, outputTokens: 50, costUsd: 0.0123, costComplete: false });
     expect(renderTurnFooter({ recorded: true, turn: 2, ending: "complete", usage, context: { promptTokens: 1200, windowTokens: 200000 } }))
-      .toBe("── reply recorded · turn 2 complete · 1,200 tokens in, 50 out · cost about $0.01 or more (estimated) · context 1% of 200,000 (estimated)");
+      .toBe("reply recorded · turn 2 complete · 1,200 tokens in, 50 out · cost about $0.01 or more (estimated) · context 1% of 200,000 (estimated)");
+    const filled = (promptTokens: number) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", usage, context: { promptTokens, windowTokens: 1000 } });
+    expect(filled(590)).toMatch(/context 59% of 1,000 \(estimated\)$/);
+    expect(filled(600)).toMatch(/context 60% of 1,000 \(estimated\) · \/compact makes it shorter$/);
     // HP-08: a vetoed turn (after plan_exit) says who ended it, not only the code.
     expect(renderTurnFooter({ recorded: false, turn: 3, ending: "blocked", usage: { requests: 1, syntheticRequests: 1 }, context: null }))
       .toContain("turn 3 ended by AMC before its next step (blocked)");
     expect(renderTurnFooter({ recorded: false, turn: 1, ending: "cancelled", usage: { requests: 1, syntheticRequests: 1 }, context: null }))
-      .toBe("── no reply recorded · turn 1 cancelled · stand-in model: no tokens used, no cost");
+      .toBe("no reply recorded · turn 1 cancelled · no AI used, no cost");
+  });
+
+  it("labels partial token counts and includes the price of a search", () => {
+    const footer = (status: string) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", context: null,
+      usage: { ...usage, status, reportedRequests: status === "partial" ? 1 : 2, searchesUsd: 0.01 } });
+    expect(footer("partial")).toContain("at least 1,200 tokens in, 50 out · cost about $0.02 or more (estimated)");
+    expect(footer("recorded")).toContain("· 1,200 tokens in, 50 out ·");
+  });
+
+  it("says that the numbers are without the helpers of the chat", () => {
+    const footer = (helpers: number) => renderTurnFooter({ recorded: true, turn: 2, ending: "complete", context: null, usage: { ...usage, helpers } });
+    expect(footer(2)).toContain("cost about $0.01 or more (estimated) · helpers not counted");
+    expect(footer(0)).not.toContain("helpers");
   });
 
   it("keeps the exit summary to six lines", () => {
     const lines = renderExitSummary({ sessionId: "s-1", summary: { sessionId: "s-1", driverStatus: "idle", assistantText: [], endings: [{ reason: "complete", turn: 1 }], usage },
       resume: "amc agent-loop chat --agent default --session s-1", verify: "amc agent-loop verify s-1 --expect-monitor <monitor sha256>\n  (how to get it)" });
     expect(lines.join("\n").split("\n")).toHaveLength(6);
-    expect(lines[0]).toBe("Session s-1 · 1 turn · last turn complete");
+    expect(lines[0]).toBe("Chat s-1 · 1 turn · last turn complete");
   });
 
   it("says the same thing about the shell as init does", () => {

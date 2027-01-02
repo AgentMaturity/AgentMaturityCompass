@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { standInQuestion } from "../demo/standInQuestion.js";
 import { runtimeChildEnv } from "../utils/providerKeys.js";
 import type { SmokeStep } from "./smokeSchema.js";
 
@@ -78,40 +79,25 @@ export async function startFakeOpenAiServer(host = "127.0.0.1"): Promise<{
 }> {
   const port = await pickFreePort(host);
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://${host}:${port}`);
-    if (url.pathname === "/v1/models") {
-      res.statusCode = 200;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ object: "list", data: [{ id: "gpt-test" }] }));
-      return;
-    }
-    if (url.pathname === "/v1/chat/completions" && (req.method ?? "GET").toUpperCase() === "POST") {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-      }
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { model?: string };
-      res.statusCode = 200;
-      res.setHeader("content-type", "application/json");
-      res.end(
-        JSON.stringify({
-          id: "chatcmpl-test",
-          object: "chat.completion",
-          model: body.model ?? "gpt-test",
-          choices: [
-            {
-              index: 0,
-              message: { role: "assistant", content: "ok" },
-              finish_reason: "stop"
-            }
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
-        })
-      );
-      return;
-    }
-    res.statusCode = 404;
-    res.end("not found");
+    const body = await standInQuestion(req, res, "gpt-test");
+    if (body === null) return;
+    res.statusCode = 200;
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        id: "chatcmpl-test",
+        object: "chat.completion",
+        model: body.model ?? "gpt-test",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "ok" },
+            finish_reason: "stop"
+          }
+        ],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }
+      })
+    );
   });
   await new Promise<void>((resolvePromise, rejectPromise) => {
     server.once("error", rejectPromise);

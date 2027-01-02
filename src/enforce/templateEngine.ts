@@ -13,7 +13,8 @@ export interface TemplateResult {
 }
 
 const DANGEROUS_VARS = ['constructor', '__proto__', 'prototype', '__defineGetter__', '__defineSetter__'];
-const VAR_PATTERN = /\{\{([^}]+)\}\}/g;
+// Consume incomplete openings as a single span, even when they contain more openings.
+const VAR_PATTERN = /\{\{([^}]*)(\}\}?|$)/g;
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -27,7 +28,8 @@ export function renderTemplate(template: string, vars: Record<string, string>, p
   // Check for dangerous variable references
   const matches = template.matchAll(VAR_PATTERN);
   for (const m of matches) {
-    const varName = m[1]!.trim();
+    if (m[2] !== '}}' || !m[1]) continue;
+    const varName = m[1].trim();
     if (DANGEROUS_VARS.includes(varName)) {
       emitGuardEvent({ agentId: 'system', moduleCode: 'E32', decision: 'allow', reason: 'E32 observation (no allow/deny decision was made here)', severity: 'low' });
       return { rendered: '', variablesUsed: [], warnings: [`Blocked: dangerous variable reference {{${varName}}}`], blocked: true };
@@ -35,10 +37,11 @@ export function renderTemplate(template: string, vars: Record<string, string>, p
   }
 
   // Check for nested templates in values
+  const values = { ...vars };
   for (const [k, v] of Object.entries(vars)) {
-    if (/\{\{.*\}\}/.test(v)) {
+    if (v.includes('{{') && v.lastIndexOf('}}') > v.indexOf('{{')) {
       warnings.push(`Variable "${k}" contains template syntax (nested templates disallowed)`);
-      vars[k] = v.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
+      values[k] = v.replace(/\{\{/g, '{ {').replace(/\}\}/g, '} }');
     }
   }
 
@@ -47,11 +50,12 @@ export function renderTemplate(template: string, vars: Record<string, string>, p
   }
 
   let rendered = template;
-  rendered = rendered.replace(VAR_PATTERN, (_match: string, varName: string): string => {
+  rendered = rendered.replace(VAR_PATTERN, (match: string, varName: string, closing: string): string => {
+    if (closing !== '}}' || !varName) return match;
     const trimmed = varName.trim();
-    if (trimmed in vars) {
+    if (Object.hasOwn(values, trimmed)) {
       variablesUsed.push(trimmed);
-      const val = vars[trimmed]!;
+      const val = values[trimmed]!;
       return p.allowHtml ? val : escapeHtml(val);
     }
     warnings.push(`Unresolved variable: {{${trimmed}}}`);

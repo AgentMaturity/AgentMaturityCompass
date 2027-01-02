@@ -37,7 +37,7 @@ amc identity verify --host-dir /path/to/amc-host
 - `enabled=false` or `passwordLoginEnabled=false`: local login disabled
 
 To reduce lockout risk, keep at least one working auth path:
-- at least one enabled OIDC/SAML provider, or
+- at least one enabled OIDC provider (the standards-based path, tested with a local OpenID provider) or compact signed-JSON sign-in provider (not SAML 2.0), or
 - local password login enabled for break-glass admin
 
 ## Role Mapping
@@ -56,4 +56,4 @@ Token admission requires finite expiry and issuance claims, a non-empty subject,
 
 No new settings or CLI paths are introduced, so existing signed identity YAML is preserved. Private-network or HTTP identity endpoints and previously accepted EdDSA tokens now fail OIDC admission. See [SSO OIDC](SSO_OIDC.md) for the exact loopback-development exception, key rotation and remaining browser/session boundaries.
 
-Standard SAML remains separate work. [ADR 014](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adr/014-saml-library.md) is a proposed library direction awaiting review; this OIDC implementation does not change the compact SAML runtime or SCIM behavior.
+Standard SAML 2.0 is not supported and remains separate work. [ADR 014](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/adr/014-saml-library.md) is a proposed library direction awaiting review; this OIDC implementation does not change the compact signed-JSON sign-in runtime or SCIM behavior.

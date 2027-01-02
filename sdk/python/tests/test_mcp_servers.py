@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -176,3 +177,26 @@ def test_unresolved_credential_at_new_session_raises_the_runtime_reason(reviewed
             agent.new_session()
     assert raised.value.reason == "mcp-credential-unavailable" and raised.value.code == -32003
     assert "AMC_ABSENT_MCP_FIXTURE_REFERENCE_9B32" not in str(raised.value)
+
+
+@needs_cli
+@pytest.mark.parametrize("reason, message", [
+    ("mcp-off-everywhere", "first is off in all folders. Switch it on again first: amc mcp on user:first --everywhere"),
+    ("mcp-use-unreadable", "AMC cannot read which tool programs are on, so none starts by itself. See them: amc mcp list"),
+])
+def test_personal_switch_refuses_initialize_before_starting_either_server(reviewed, reason, message):
+    home = Path(reviewed["home"])
+    (home / "mcp").mkdir(mode=0o700)
+    os.link(reviewed["paths"][0], home / "mcp/first.json")
+    settings = home / "state/mcp-use/this-computer.json"
+    settings.parent.mkdir(mode=0o700, parents=True)
+    off = {"type": "amc.mcp-use", "version": 1, "folders": {}, "nowhere": ["user:first"]}
+    settings.touch(mode=0o600)
+    settings.write_text(json.dumps(off, sort_keys=True, separators=(",", ":")) if reason == "mcp-off-everywhere" else "{")
+    with pytest.raises(AmcStartupRefusedError) as raised:
+        _start(reviewed["workspace"], reviewed["paths"], reviewed["pins"], credentials_mode="operator-only",
+               credentials_home=reviewed["home"], env=reviewed["env"])
+    assert raised.value.code == -32003
+    assert raised.value.reason == reason and raised.value.data == {"reason": reason}
+    assert message in str(raised.value)
+    assert _received(reviewed) == [[], []]

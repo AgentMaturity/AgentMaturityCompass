@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startAcpStdio, type AcpStdioHandle, type AcpStdioInit } from "../src/acp/acpStdioMain.js";
+import * as sessions from "../src/acp/acpNativeSession.js";
+import * as signatures from "../src/ledger/signaturesAhead.js";
 import { deriveRecordedRequest } from "../src/llm/request/deriveRequest.js";
 import { readEventPayload } from "../src/session/eventPayload.js";
 import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
@@ -66,6 +68,25 @@ function requestText(sessionId: string) {
 }
 
 describe("WP17a native ACP context fork", () => {
+  it("answers initialize during signature work and opens the chat with its results", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(done => { finish = done; });
+    const work = vi.spyOn(signatures, "beginSignatureChecks").mockReturnValue(pending);
+    const open = vi.spyOn(sessions, "prepareAcpNativeSession");
+    try {
+      const peer = client();
+      const initialized = await peer.call("initialize", { protocolVersion: 1, clientCapabilities: {} });
+      expect(initialized.result?.protocolVersion).toBe(1);
+      expect(work).toHaveBeenCalledOnce();
+      const next = peer.call("session/new", scope());
+      await new Promise<void>(done => { setImmediate(done); });
+      expect(open).not.toHaveBeenCalled();
+      finish();
+      expect((await next).result?.sessionId).toBeTypeOf("string");
+      expect(open).toHaveBeenCalledOnce();
+    } finally { finish(); open.mockRestore(); work.mockRestore(); }
+  });
+
   it("advertises standard fork and sends inherited conversation in the child's first reconstructable request", async () => {
     const peer = client();
     const initialized = await peer.call("initialize", { protocolVersion: 1, clientCapabilities: {} });

@@ -1,9 +1,10 @@
 import { verifyBudgetsConfigSignature } from "../budgets/budgets.js";
-import { managedApprovalRequirement } from "../managed/managedFloor.js";
-import { loadManagedState } from "../managed/managedPolicy.js";
 import { loadApprovalPolicy, verifyApprovalPolicySignature } from "../approvals/approvalPolicyEngine.js";
+import { unsureFileRefusal } from "../governor/agentReach.js";
+import { readAgentRules } from "../governor/agentRules.js";
 import { runGovernorCheck } from "../governor/governorCli.js";
 import { governedCallDenial } from "../tools/guards/governedCallDecision.js";
+import { personNeeded } from "../tools/guards/managedFloorGuard.js";
 import { findToolDefinition, loadToolsConfig, validateToolRequest, verifyToolsConfigSignature } from "../toolhub/toolhubValidators.js";
 import { verifyActionPolicySignature } from "../governor/actionPolicyEngine.js";
 import type { ActionClass, RiskTier } from "../types.js";
@@ -132,6 +133,8 @@ function evaluateCanonicalRequest(input: {
   tools: ReturnType<typeof loadToolsConfig>;
   approvalPolicy: ReturnType<typeof loadApprovalPolicy>;
   engineApprovals: boolean;
+  /** The program hands over the path as it was given it. It can start from a folder AMC does not know, or prefer another argument. */
+  pathsAsGiven: boolean;
 }): EvaluatedControlStep {
   const tool = findToolDefinition(input.tools, input.request.name);
   if (!tool) {
@@ -142,6 +145,12 @@ function evaluateCanonicalRequest(input: {
       reason: `Canonical tool ${input.request.name} is not allowed by signed ToolHub config.`,
       reasonCode: "TOOL_NOT_ALLOWED",
     };
+  }
+  // AMC's own search leaves closed files out. The search of another program opens them, so a row that closes files refuses it.
+  const grep = input.request.searchesContent ? findToolDefinition(input.tools, "grep") : null;
+  if (input.request.searchesContent && (grep === null || (grep.deny?.paths?.length ?? 0) > 0)) {
+    return { request: input.request, actionClass: tool.actionClass, outcome: "deny", reasonCode: "TOOL_NOT_ALLOWED",
+      reason: `${grep === null ? "The signed tool list does not offer grep." : "The signed tool list keeps files closed to grep."} A search opens every file it finds, also files that stay closed.` };
   }
   const minimum = input.request.minimumActionClass;
   if (minimum && ACTION_CLASS_RANK[tool.actionClass] < ACTION_CLASS_RANK[minimum]) {
@@ -162,7 +171,9 @@ function evaluateCanonicalRequest(input: {
       reason: `Signed ToolHub policy rejected the current ${tool.name} arguments.` };
   }
   // AXR-01: the checks every governed plane shares, so this call is denied here wherever the native or ToolHub plane denies it.
-  const governed = governedCallDenial(input.workspace, { name: tool.name, agentId: input.agentId, actionClass: tool.actionClass, arguments: input.request.args, requestedMode: "EXECUTE" });
+  const unsure = input.pathsAsGiven && input.request.args.path !== undefined ? unsureFileRefusal(readAgentRules(input.workspace, input.agentId)) : null;
+  const governed = governedCallDenial(input.workspace, { name: tool.name, agentId: input.agentId, actionClass: tool.actionClass, arguments: input.request.args, requestedMode: "EXECUTE" })
+    ?? (unsure === null ? null : { label: "agent-rules", reason: unsure });
   if (governed !== null) {
     return { request: input.request, actionClass: tool.actionClass, outcome: "deny", reasonCode: "ACTION_POLICY_DENIED",
       reason: `Signed AMC policy denied this call (${governed.label}): ${governed.reason}` };
@@ -174,6 +185,7 @@ function evaluateCanonicalRequest(input: {
     actionClass: tool.actionClass,
     riskTier: riskTierFor(tool.actionClass),
     mode: "EXECUTE",
+    houseRulesOnly: true,
   });
   if (!governor.allowed || governor.effectiveMode !== "EXECUTE") {
     return {
@@ -209,9 +221,9 @@ function evaluateCanonicalRequest(input: {
       reasonCode: "APPROVAL_REQUIRED",
     };
   }
-  // HP-22: a class the organisation floor requires approval for is asked, whatever the workspace's approval policy says.
-  const managed = managedApprovalRequirement(loadManagedState(), tool.name, tool, tool.actionClass);
-  if (managed !== null) return { request: input.request, actionClass: tool.actionClass, outcome: "ask", reason: managed, reasonCode: "APPROVAL_REQUIRED" };
+  // A kind the organisation floor (HP-22) or the agent's own rules want a person for is asked, whatever the workspace's approval policy says.
+  const person = personNeeded(tool, { workspace: input.workspace, agentId: input.agentId, actionClass: tool.actionClass });
+  if (person !== null) return { request: input.request, actionClass: tool.actionClass, outcome: "ask", reason: person.reason, reasonCode: "APPROVAL_REQUIRED" };
   return {
     request: input.request,
     actionClass: tool.actionClass,
@@ -278,6 +290,8 @@ interface RequestedControlDecision {
   /** The highest-class canonical tool evaluated: what an authorization record for this call names. */
   target?: AuthorizationTarget | null;
   approvals?: AuthorizationTarget[];
+  /** Every kind of action in the call, each once. */
+  kinds?: readonly ActionClass[];
   /** What the untrusted-input guard recorded and decided for this call (src/enforce/untrustedInputGuard.ts). */
   inputGuard?: InputGuardRecord;
 }
@@ -340,9 +354,11 @@ export function requestedControlDecision(input: {
       tools,
       approvalPolicy,
       engineApprovals: input.request.provider === "claude-code" || input.request.provider === "gemini-cli",
+      pathsAsGiven: input.request.provider === "gemini-cli",
     }));
     const approvals = evaluations.filter(evaluation => evaluation.outcome === "ask" && evaluation.actionClass !== null)
       .map(evaluation => ({ toolName: evaluation.request.name, actionClass: evaluation.actionClass! }));
+    const kinds = [...new Set(evaluations.flatMap(evaluation => evaluation.actionClass ?? []))];
     // Runs after today's policy and can only tighten it (allow < ask < deny); off, it records this call's labels only.
     const guarded = (today: RequestedControlDecision): RequestedControlDecision => applyInputGuard({ workspace: input.workspace,
       agentId: input.agentId, provider: input.request.provider, sessionId: input.request.sessionId, shownAs: input.request.providerToolName,
@@ -352,6 +368,7 @@ export function requestedControlDecision(input: {
       if (!evaluation) throw new Error("control evaluation produced no result");
       return guarded({
         approvals,
+        kinds,
         decision: evaluation.outcome,
         reason: evaluation.reason,
         commandBlastRadius: null,
@@ -367,7 +384,7 @@ export function requestedControlDecision(input: {
       : decisive?.reason ?? "AMC control evaluation failed closed.";
     const top = evaluations.find((evaluation) => evaluation.actionClass === review.highestActionClass);
     const target = top?.actionClass ? { toolName: top.request.name, actionClass: top.actionClass } : null;
-    return guarded({ decision: review.aggregateOutcome, reason, commandBlastRadius: review, target, approvals });
+    return guarded({ decision: review.aggregateOutcome, reason, commandBlastRadius: review, target, approvals, kinds });
   } catch {
     return {
       decision: "deny",

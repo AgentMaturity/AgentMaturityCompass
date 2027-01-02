@@ -9,7 +9,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { z } from "zod";
 import type { AMCConfig, RuntimeName } from "../types.js";
-import { stripAmcSecrets } from "../utils/providerKeys.js";
+import { commandEnv, stripAmcSecrets } from "../utils/providerKeys.js";
 import { detectAdapter } from "../adapters/adapterDetection.js";
 import type { AdapterDefinition } from "../adapters/adapterTypes.js";
 import { claudeCliAdapter } from "../adapters/builtins/claudeCli.js";
@@ -76,7 +76,7 @@ export interface HarnessResult<T> {
 }
 
 export function discoverCapabilities(command: string): RuntimeCapabilities {
-  const help = spawnSync(command, ["--help"], { encoding: "utf8" });
+  const help = spawnSync(command, ["--help"], { encoding: "utf8", env: commandEnv(process.env) });
   const raw = `${help.stdout ?? ""}\n${help.stderr ?? ""}`.trim();
   const flags = new Set<string>();
   const flagRegex = /--[a-zA-Z0-9-]+/g;
@@ -93,7 +93,7 @@ export function discoverCapabilities(command: string): RuntimeCapabilities {
 }
 
 export function resolveCommand(command: string): string | null {
-  const out = spawnSync("which", [command], { encoding: "utf8" });
+  const out = spawnSync("which", [command], { encoding: "utf8", env: commandEnv(process.env) });
   if (out.status === 0) {
     return (out.stdout ?? "").trim() || null;
   }

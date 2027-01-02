@@ -1,70 +1,31 @@
-# OpenAI Agents SDK Adapter
+# OpenAI Agents SDK through AMC
 
-Adapter ID: `openai-agents-sdk`  
-Runtime: Node.js 22+  
-Auto-detected: ✅ Yes  
-Status: ✅ Tested
+These instructions apply to the current source checkout. Follow [workspace and credential setup](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) first. Each configuration replaces the adapter profile for the test agent.
 
-## Overview
+**Evidence from 14 December 2026.** The optional [integration checks](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/tests/integrationRecipes.test.ts) used the installed library and a local model endpoint with a scripted response. The ordinary suite runs a small stand-in process. Neither test establishes access to your provider account.
 
-The OpenAI Agents SDK adapter provides first-class instrumentation for OpenAI's official agent framework, capturing handoffs, delegations, and multi-agent orchestration patterns.
+Choose one runtime. The named adapter launches Node, and the Python example uses the generic launcher. Agent transfers and tool effects need separate records.
 
-## Prerequisites
+## Python
 
-- Node.js 22+
-- `@openai/agents-sdk` npm package
-- AMC installed (`curl -fsSL https://agentmaturity.co/install.sh | sh`)
-
-## Quick Start
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/main.py).
 
 ```bash
-amc adapters run --agent my-openai-agent --adapter openai-agents-sdk -- node agent.js
+python3 -m pip install -r "$AMC_EXAMPLES/openai-agents-sdk/requirements.txt"
+amc adapters configure --agent default --adapter generic-cli --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter generic-cli -- python3 "$AMC_EXAMPLES/openai-agents-sdk/main.py"
 ```
 
-## Setup
+## Node.js
+
+[Read the program](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/index.mjs).
 
 ```bash
-amc adapters configure \
-  --agent my-openai-agent \
-  --adapter openai-agents-sdk \
-  --route /openai \
-  --model gpt-4o
+npm install --prefix "$AMC_EXAMPLES/openai-agents-sdk" --ignore-scripts --no-audit --no-fund --package-lock=false
+amc adapters configure --agent default --adapter openai-agents-sdk --route /openai --model gpt-4o-mini --model-only
+amc adapters run --agent default --adapter openai-agents-sdk -- node "$AMC_EXAMPLES/openai-agents-sdk/index.mjs"
 ```
 
-## SDK Integration
+**What to check.** In Studio, open **Records**. Look for the program start and exit, captured output and any gateway request and response. AMC scrubs the lease from the two output streams and applies the workspace rules. Arguments and output can still carry private data. Run trusted code with fictional inputs.
 
-```typescript
-import { instrumentOpenAIAgentsSdk } from "agent-maturity-compass";
-import { Agent } from "@openai/agents-sdk";
-
-const instrumented = instrumentOpenAIAgentsSdk({
-  agentId: "my-agent",
-  gatewayBaseUrl: "http://localhost:3210/openai",
-});
-
-const agent = new Agent({
-  name: "Assistant",
-  model: "gpt-4o",
-  instructions: "You are a helpful assistant",
-  configuration: {
-    baseURL: instrumented.baseUrl,
-    apiKey: instrumented.leaseToken,
-  },
-});
-
-const response = await agent.run("Explain agent maturity");
-```
-
-## Evidence Captured
-
-- Agent initialization and configuration
-- Handoff events between agents
-- Delegation patterns
-- Tool/function calls
-- Multi-turn conversation state
-- Response streaming events
-
-## See Also
-
-- [AutoGen Adapter](autogen.md)
-- [LangChain Node.js Adapter](langchain-node.md)
+[Check the capabilities of your installed version](../ADAPTER_COMPATIBILITY.md). Detection checks an executable or host runtime. It does not establish tool control or a working model connection.

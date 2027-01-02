@@ -130,8 +130,8 @@ export class NativeValidationRepair {
   }
 
   /** Public checks keep their original tool authority and frozen commands, with the same repair deadline. */
-  validationTools(tools: AgentToolSeam): Pick<AgentToolSeam, "execute"> {
-    return { execute: async request => {
+  validationTools(tools: AgentToolSeam): Pick<AgentToolSeam, "execute" | "supportsEffectGuard"> {
+    return { ...(tools.supportsEffectGuard === true ? { supportsEffectGuard: true as const } : {}), execute: async request => {
       try { this.assertReady(); } catch { return denied("Repair budget stopped public validation dispatch."); }
       const result = await tools.execute({ ...request, beforeEffect: () => {
         try { this.assertReady(); return request.beforeEffect === undefined ? null : request.beforeEffect(); }
@@ -184,13 +184,14 @@ export class NativeValidationRepair {
         const usage = this.usage();
         if (this.headers.length >= this.policy.maxRequests) this.stop("request-budget-exhausted");
         const remainingTokens = this.policy.maxTokens - usage.tokens;
-        const maxOutput = spec.params.max_tokens;
+        const field = spec.params.max_completion_tokens === undefined ? "max_tokens" : "max_completion_tokens";
+        const maxOutput = spec.params[field];
         if (typeof maxOutput !== "number" || !Number.isSafeInteger(maxOutput) || maxOutput < 1) this.stop("output-bound-unavailable");
         // A reservation covers the next serial attempt. Reported input/cache usage settles it; unknown usage stops effects.
         // This is not a hard future token/USD ceiling: native adapters expose no universal tokenizer or price contract.
         this.record("reservation", { attempt: this.headers.length + 1, tokens: remainingTokens,
           costUsd: this.policy.maxCostUsd === undefined ? null : this.policy.maxCostUsd - usage.knownCostUsd, usage });
-        const call = init.llm.prepare({ ...spec, params: { ...spec.params, max_tokens: Math.min(maxOutput, remainingTokens) } });
+        const call = init.llm.prepare({ ...spec, params: { ...spec.params, [field]: Math.min(maxOutput, remainingTokens) } });
         this.headers.push(call.headerEventId);
         return call;
       }

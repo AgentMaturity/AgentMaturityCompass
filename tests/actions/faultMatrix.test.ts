@@ -180,28 +180,30 @@ describe.each(tools)("P1-04 observed fault matrix: %s", tool => {
         expect(f.beforeEffects).toHaveLength(1); expect(canonicalize(f.sor.effects)).toBe(before); exactEffects(f, 1);
       }
       passed = true;
-    } catch (error) { failure = error; throw error; }
+    } catch (error) { failure = error; }
     finally {
       const row: MatrixRow = { tool, fault, status: passed ? "passed" : "failed", fixtureRoot: f.root,
         observations: [...observed, ...f.observations], counts: null, signedRows: [], publicKeys: { monitor: f.monitor, auditor: f.auditor },
-        ...(failure ? { error: failure instanceof Error ? failure.stack ?? failure.message : String(failure) } : {}) };
-      let captureFailure: unknown;
+        ...(!passed ? { error: failure instanceof Error ? failure.stack ?? failure.message : String(failure) } : {}) };
       try {
         restoreAuthority?.();
         row.counts = oracleCounts(f); row.signedRows = retainPublicRows(f);
       } catch (error) { row.captureError = error instanceof Error ? error.stack ?? error.message : String(error);
-        passed = false; row.status = "failed"; captureFailure = error; }
+        if (passed) failure = error;
+        passed = false; row.status = "failed"; }
       finally {
         rows.push(row);
         try { f.finish(passed); }
         catch (error) {
           row.status = "failed";
           row.cleanupError = error instanceof Error ? error.stack ?? error.message : String(error);
-          if (!failure && !captureFailure) throw error;
+          if (passed) failure = error;
+          passed = false;
         }
       }
-      if (!failure && captureFailure) throw captureFailure; // Preserve the earlier body/capture stack when cleanup also fails.
     }
+    // The row records each failure. Report the first one with its original stack.
+    if (!passed) throw failure;
   });
 });
 

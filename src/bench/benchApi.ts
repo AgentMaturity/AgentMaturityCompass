@@ -221,7 +221,7 @@ export async function benchRegistryBrowseForApi(params: {
   if (!entry) throw new Error(`bench registry not configured: ${registryId}`);
   let result: Awaited<ReturnType<typeof browseBenchRegistry>>;
   try {
-    result = await withWorkspaceScope(workspace, () => browseBenchRegistry({ base: entry.type === "file" ? resolve(workspace, entry.base) : entry.base, query }));
+    result = await withWorkspaceScope(workspace, () => browseBenchRegistry({ base: entry.type === "file" ? resolve(workspace, entry.base) : entry.base, query, pinnedFingerprint: entry.pinnedRegistryFingerprint }));
   } catch (cause) {
     // Recheck the actual retained actor before a failed network read can become an HTTP response.
     try { actor?.(); } catch (refusal) { throw new Error("bench registry browse authority refused", { cause: new AggregateError([cause, refusal]) }); }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadAgentConfig } from "../fleet/registry.js";
-import { getAgentPaths, resolveAgentId } from "../fleet/paths.js";
+import { resolveAgentId } from "../fleet/paths.js";
 import { exportEvidenceBundle, verifyEvidenceBundle } from "../bundles/bundle.js";
 import { trustTierByEventIdFromBundle } from "../bundles/bundleEvidence.js";
 import type { AssurancePackResult, AssuranceReport, DiagnosticReport, GatePolicy } from "../types.js";
@@ -31,6 +31,7 @@ import {
 } from "../trust/index.js";
 import { carriedLedgerAnchoring, claimedTime, fileSha256 } from "../trust/signatureCheck.js";
 import { assertNotExample } from "../claims/eligibility/exampleMode.js";
+import { loadRunReport } from "../diagnostic/runReportResolution.js";
 import { timestampDigest } from "../time/tsaClient.js";
 import { artifactTime } from "../time/verifyTimestamp.js";
 import { tsaRevocationVerdict, tsaRevocationWarnings, type TsaRevocation } from "../time/tsaRevocation.js";
@@ -235,12 +236,7 @@ export async function issueCertificate(params: {
     throw new Error(`Cannot issue certificate: transparency merkle invalid (${merkleVerify.errors.join("; ")})`);
   }
   const agentId = resolveAgentId(workspace, params.agentId);
-  const agentPaths = getAgentPaths(workspace, agentId);
-  const runPath = join(agentPaths.runsDir, `${params.runId}.json`);
-  if (!pathExists(runPath)) {
-    throw new Error(`Run file not found: ${runPath}`);
-  }
-  const run = JSON.parse(readUtf8(runPath)) as DiagnosticReport;
+  const run = loadRunReport(workspace, params.runId, agentId);
   assertNotExample(run, "issued a certificate");
   const policyAbs = resolve(workspace, params.policyPath);
   const policySigAbs = `${policyAbs}.sig`;
@@ -622,7 +618,8 @@ export async function verifyCertificate(params: {
         signature: "public-keys/monitor.pub", context: params.trust, keyHistory: certKeyHistory(extracted, "monitor") });
       // D-INT-7: the carried ledger is verified as of the signed issuedTs, iff cert.sig covers it and its signer is admitted.
       const now = verifyInstantFor({ signedTs: cert.issuedTs, admitted: signedLedger && issuer?.status === "admitted" });
-      const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, { now, ...(signedLedger ? { externallyAuthenticatedPayloads: blobs } : {}),
+      // An exported copy carries no checkpoint files, so the ledger is not compared with them here.
+      const ledgerResult = await verifyLedgerIntegrity(verifyWorkspace, { now, checkpointComparison: false, ...(signedLedger ? { externallyAuthenticatedPayloads: blobs } : {}),
         ...(monitor.status === "admitted" && monitor.keyId ? { expectedMonitorFingerprint: monitor.keyId } : {}) });
       if (!ledgerResult.ok) {
         errors.push(...ledgerResult.errors.map((error) => `ledger verify failed: ${error}`));

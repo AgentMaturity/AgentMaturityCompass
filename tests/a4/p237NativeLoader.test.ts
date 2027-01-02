@@ -10,18 +10,24 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NATIVE_TASK_SYSTEM_PROMPT_ENV } from "../../src/acp/acpRuntimeContracts.js";
-import { contextPluginDraft, nativeDeliveryOf, writeContextPlugin } from "../../src/a4/adaptContextPlugin.js";
+import { jobPluginDraft, contextPluginDraft, nativeDeliveryOf, writeContextPlugin } from "../../src/a4/adaptContextPlugin.js";
 import { artifactSigPath } from "../../src/lifecycle/artifactSignature.js";
 import * as regulatedProfile from "../../src/leases/regulatedProfile.js";
 import { openLedger } from "../../src/ledger/ledger.js";
+import { agentRulesContext, agentRulesNote, withAgentRules } from "../../src/prompt/context/agentRulesContext.js";
+import { nativeTaskSchemas } from "../../src/studio/nativeTaskOpenapi.js";
 import { readSignedAgentContextPlugin } from "../../src/prompt/agentContextPluginFile.js";
 import { buildPromptPackForApi } from "../../src/prompt/promptPackApi.js";
 import { promptLatestPackPath } from "../../src/prompt/promptPolicyStore.js";
+import { northstarRules } from "../../src/prompt/promptTemplates.js";
+import { readEventPayload } from "../../src/session/eventPayload.js";
+import { memoryOf } from "../../src/session/memoryParts.js";
 import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { loadNativeTaskContext, NATIVE_DEFAULT_SYSTEM_PROMPT } from "../../src/studio/nativeTaskContext.js";
 import * as projection from "../../src/studio/nativeTaskProjection.js";
 import { createNativeTaskService } from "../../src/studio/nativeTaskService.js";
 import type { NativeTaskService } from "../../src/studio/nativeTaskTypes.js";
+import { trialContext } from "../../src/studio/nativeTrial.js";
 import { closeSqlitePool } from "../../src/storage/sqlitePool.js";
 import { sha256Hex } from "../../src/utils/hash.js";
 import { lockVault } from "../../src/vault/vault.js";
@@ -66,8 +72,21 @@ describe("the native-task loader (P2-37)", () => {
     const anthropic = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "anthropic", regulated: true });
     expect(anthropic.systemPrompt).toBe(`${pack.providerFiles.anthropic.system}\n\n${plugin.text}`);
     expect(anthropic.loaded[0]).toMatch(/^prompt-pack:[0-9a-f]{64}$/);
+    const device = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "ondevice", regulated: true });
+    expect(device.systemPrompt).toContain("AMC Northstar Prompt (openai_northstar_");
+    expect(device.systemPrompt).not.toContain("Provider: Openai");
+    expect(anthropic.systemPrompt).toContain("AMC Northstar Prompt (anthropic_northstar_");
     expect(loadNativeTaskContext({ workspace: root, agentId: "default", provider: "openai", regulated: false }).systemPrompt)
       .toBe(`${pack.providerFiles.openai.systemMessage}\n\n${plugin.text}`);
+  });
+
+  // Kept drafts, saved shortcuts and reviewer invitations are signed over these words. See also SIGNED_CONTEXT in trial.test.ts.
+  test("a draft for review opens with the same words as earlier signed drafts, also for an agent with signed rules", () => {
+    const root = workspace(), opening = "You are a careful assistant.";
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\nWrite only the requested draft for human review.`)).toBe(true);
+    expect(trialContext(root, "default", "stub", "inbox").systemPrompt.startsWith(`${opening}\nYou are rehearsing a fictional inbox.`)).toBe(true);
+    const plugin = writePlugin(root);
+    expect(trialContext(root, "default", "stub").systemPrompt.startsWith(`${opening}\n\n${plugin.text}\nWrite only the requested draft`)).toBe(true);
   });
 
   test("a plugin without its signature, or changed after signing, is not loaded; a regulated workspace refuses the start", () => {
@@ -114,7 +133,7 @@ describe("Studio's native task start hands the composed prompt to the child (P2-
   function doubleChild() {
     vi.spyOn(projection, "readNativeTaskProjection").mockImplementation(() => ({ history: { status: "authenticated", backend: "sqlite", headEventHash: "a".repeat(64),
       eventCount: 1, message: "synthetic" }, storeHeadEventHash: "a".repeat(64), validation: { status: "not-requested", turn: null, configSha256: null, checks: [] },
-      validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
+      hosts: [], memory: memoryOf([]), validationOutputs: [], events: [], nextCursor: 0, firstCursor: 1, droppedEvents: 0, ending: null, endingId: null, closed: false, approvals: [], approvalError: null }) as never);
     const session = { sessionId: "p237-synthetic-session", prompt: vi.fn(() => ({ result: Promise.resolve(), cancel: vi.fn() })), release: vi.fn(async () => {}) };
     return vi.spyOn(AMCNativeClient, "start").mockImplementation(async () => ({ capabilities: {}, processClosed: false, session,
       newSession: vi.fn(async () => session), close: vi.fn(async () => {}) }) as unknown as AMCNativeClient);
@@ -131,6 +150,20 @@ describe("Studio's native task start hands the composed prompt to the child (P2-
     expect(env[NATIVE_TASK_SYSTEM_PROMPT_ENV]).toBe(`${NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n${plugin.text}`);
   });
 
+  test.each(["rules", "pack"])("the view identifies whether %s was left out of the chat", async kind => {
+    const root = workspace();
+    if (kind === "rules") rmSync(artifactSigPath(writePlugin(root).path));
+    else {
+      buildPromptPackForApi({ workspace: root, agentId: "default" });
+      writeFileSync(promptLatestPackPath(root, "default") + ".sha256", "0".repeat(64));
+    }
+    doubleChild();
+    const task = await service(root).start(actor, request());
+    expect(task.state).not.toBe("failed");
+    expect(task.rulesOut).toBe(kind === "rules" ? true : undefined);
+    expect(nativeTaskSchemas().NativeTask).toMatchObject({ properties: { rulesOut: { type: "boolean", const: true } } });
+  });
+
   test("in a regulated workspace an unsigned plugin refuses the start before any child is spawned", async () => {
     const root = workspace();
     rmSync(artifactSigPath(writePlugin(root).path));
@@ -144,11 +177,13 @@ describe("Studio's native task start hands the composed prompt to the child (P2-
 });
 
 describe("the real ACP child records the composed prompt, and Review finds it (P2-37)", () => {
-  test("a stub native session's signed system/prompt row carries the plugin text; nativeDeliveryOf reads it", async () => {
+  test.each(["editor", "page"])("a session from the %s carries one copy of the signed rules", async origin => {
     const root = workspace();
     const plugin = writePlugin(root);
+    const page = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "stub", regulated: true });
+    expect(page.loaded).toEqual([expect.stringMatching(/^context-plugin:/)]);
     const client = await AMCNativeClient.start({ workspace: root, provider: "stub", agentId: "default", tools: "none", command: [process.execPath, resolve("dist/cli.js")],
-      env: { AMC_VAULT_PASSPHRASE: "p237-synthetic-only", AMC_SESSION_STORE: "sqlite", [NATIVE_TASK_SYSTEM_PROMPT_ENV]: `${NATIVE_DEFAULT_SYSTEM_PROMPT}\n\n${plugin.text}` },
+      env: { AMC_VAULT_PASSPHRASE: "p237-synthetic-only", AMC_SESSION_STORE: "sqlite", ...(origin === "page" ? { [NATIVE_TASK_SYSTEM_PROMPT_ENV]: page.systemPrompt! } : {}) },
       timeoutMs: 60_000 });
     let sessionId: string;
     try {
@@ -160,6 +195,13 @@ describe("the real ACP child records the composed prompt, and Review finds it (P
     }
     const ledger = openLedger(root, { readonly: true });
     try {
+      const prompts = ledger.getAllEvents().filter(row => row.session_id === sessionId && row.event_type === "system/prompt");
+      expect(prompts).toHaveLength(1);
+      const read = readEventPayload(root, prompts[0]!);
+      expect(read.status === "ok" && read.bytes.toString("utf8").split(plugin.text).length).toBe(2);
+      const rules = northstarRules("generic_northstar_v3");
+      expect(rules).toHaveLength(5);
+      for (const rule of rules) expect(read.status === "ok" && read.bytes.toString("utf8").split(rule).length).toBe(2);
       expect(nativeDeliveryOf(ledger, "default", plugin.text)).toMatchObject({ status: "loaded", sessionId });
       expect(nativeDeliveryOf(ledger, "default", `${plugin.text} and more`)).toEqual({ status: "not_found" });
       expect(nativeDeliveryOf(ledger, "another-agent", plugin.text)).toEqual({ status: "not_found" });
@@ -167,4 +209,51 @@ describe("the real ACP child records the composed prompt, and Review finds it (P
       ledger.close();
     }
   }, 120_000);
+});
+
+const answer = (questionId: string, value: string | string[]) => ({ questionId, value, source: "user" as const, answeredAtRevision: 1, dependencyDigest: "0".repeat(64) });
+const jobOf = (root: string, revisionNo: number) => ({ workspace: root, agentId: "default", projectId: "notes", revisionNo,
+  job: [answer("agent", "Review {{letters}} " + revisionNo), answer("goals", ["Find {{dates}}"])] });
+
+test("three Job builds keep the Rules sections with their original attribution and the latest job", () => {
+  const root = workspace();
+  writeContextPlugin(root, contextPluginDraft({ ...jobOf(root, 1), answers: [answer("languages", ["English"])], clocks: [] }));
+  for (const revision of [2, 3, 4]) writeContextPlugin(root, jobPluginDraft(jobOf(root, revision))!);
+  const context = loadNativeTaskContext({ workspace: root, agentId: "default", provider: "stub", regulated: true });
+  const text = context.systemPrompt!;
+  expect(text.match(/# A4 context: attribution/g)).toHaveLength(2);
+  expect(text.match(/# A4 context: job/g)).toHaveLength(1);
+  expect(text.match(/a4:notes@r\d+/g)).toEqual(["a4:notes@r4", "a4:notes@r1"]);
+  expect(text).toContain("Review { {letters}} 4");
+  expect(text).toContain("Find { {dates}}");
+  expect(text).toContain("Languages: English");
+  expect(withAgentRules(root, "default", "Editor")?.match(/Review /g)).toHaveLength(1);
+  expect(agentRulesContext(root, "default")).toHaveLength(1);
+});
+
+test("the next terminal answer uses the current job and identifies missing or changed instructions", () => {
+  const root = workspace(), draft = jobPluginDraft(jobOf(root, 1))!;
+  expect(withAgentRules(root, "default", "Own")).toBe("Own");
+  writeContextPlugin(root, draft);
+  expect(withAgentRules(root, "default", "Own")).toContain("letters}} 1");
+  writeContextPlugin(root, jobPluginDraft(jobOf(root, 2))!);
+  expect(withAgentRules(root, "default", "Own")).toContain("letters}} 2");
+  writeFileSync(draft.path, "changed");
+  expect(readSignedAgentContextPlugin(root, "default")).toMatchObject({ status: "unverified", anew: true });
+  expect(agentRulesNote(root, "default")[0]).toContain("works without the rules");
+  expect(agentRulesContext(root, "default")).toEqual([]);
+  rmSync(draft.path);
+  expect(readSignedAgentContextPlugin(root, "default")).toMatchObject({ status: "unverified", anew: true, reason: "the file is gone" });
+  vi.spyOn(regulatedProfile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
+  expect(withAgentRules(root, "default", "Own")).toBeNull();
+  expect(agentRulesContext(root, "default")).toBeNull();
+  expect(agentRulesNote(root, "default")).toEqual([]);
+});
+
+test.each(["Job", "Rules"])("%s checks the byte limit before replacing the signed instructions", part => {
+  const root = workspace(), before = writePlugin(root), original = readFileSync(before.path);
+  const input = { ...jobOf(root, 4), job: [answer("goals", Array.from({ length: 32 }, () => "界".repeat(1000)))] };
+  const build = () => part === "Job" ? jobPluginDraft(input) : contextPluginDraft({ ...input, answers: [], clocks: [] });
+  expect(build).toThrow(expect.objectContaining({ status: 413, code: "INPUT_TOO_LARGE" }));
+  expect(readFileSync(before.path)).toEqual(original);
 });

@@ -152,6 +152,7 @@ export interface ComplianceCategoryResult {
   dimensions: StatusDimensions;
   /** Derived through P0-08's evaluateClaimEligibility, never declared. */
   claimKind: ClaimKind;
+  claimLabel?: string;
   claimReasons: ClaimReasonCode[];
   notEvaluatedReasons: string[];
   reasons: string[];

@@ -53,8 +53,10 @@ describe.skipIf(process.platform === "win32")("amc doctor's studio-admin-token c
     writeFileSync(token, "short\n");
     chmodSync(token, 0o600);
     expect(adminTokenCheck(root)).toEqual({ id: "studio-admin-token", status: "FAIL", message: ".amc/studio/admin.token is not 64 hexadecimal characters",
-      fixHint: "Run: amc down, delete .amc/studio/admin.token, then amc up (a new token is written)" });
+      fixHint: "Run amc studio rotate-admin-token." });
     writeFileSync(token, `${"c".repeat(64)}\n`);
-    expect(adminTokenCheck(root)).toEqual({ id: "studio-admin-token", status: "PASS", message: ".amc/studio/admin.token is private and well formed" });
+    expect(adminTokenCheck(root)?.status).toBe("FAIL");
+    ensureAdminToken(root);
+    expect(adminTokenCheck(root)).toEqual({ id: "studio-admin-token", status: "PASS", message: ".amc/studio/admin.token is private, well formed and current" });
   });
 });

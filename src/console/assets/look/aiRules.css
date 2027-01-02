@@ -1,0 +1,49 @@
+/* What an AI may do: six rows, and the table of all tools under Pro. */
+.i-rows { list-style: none; margin: 32px 0 0; padding: 0; }
+.i-row { display: flex; gap: 20px; align-items: center; justify-content: space-between; padding: 18px 20px; }
+.i-row + .i-row { border-top: 1px solid var(--line); }
+.i-row h2, .i-row h3 { margin: 0; font-size: 18px; }
+.i-row p { margin: 4px 0 0; color: var(--ink-2); }
+.i-row .btn { flex: none; }
+.i-tools td { vertical-align: top; }
+.i-tools small { color: var(--ink-2); }
+.i-tools summary, .i-said summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+.i-print { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .i-row { flex-direction: column; align-items: flex-start; gap: 12px; } }
+.i-row:has(.i-which[open]) { align-items: flex-start; }
+.i-row > div { flex: 1; min-width: 0; }
+.i-row > div > .btn { margin-top: 12px; }
+.i-tools .btn { white-space: nowrap; }
+.i-which summary { min-height: 44px; margin-top: 8px; display: inline-flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: 5px; }
+.i-which h3 { margin: 20px 0 4px; font-size: 16px; }
+.i-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 8px 0 12px; }
+.i-add label:first-child, .i-add p { flex-basis: 100%; margin: 0; }
+.i-add :is(input, select) { min-height: 44px; min-width: 0; max-width: 100%; padding: 10px; color: var(--ink); background: var(--solid); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
+.i-add input { flex: 1 1 200px; }
+.i-add label.i-wide { flex: 1 1 200px; }
+.i-add label > :is(input, select) { display: block; width: 100%; margin-top: 6px; }
+.i-which > .btn + p, .i-which > p + .btn { margin-top: 14px; }
+.block:has(> .i-tools) + p { margin-top: 24px; }
+.y-invite > ul { display: grid; gap: 8px; margin-top: 8px; color: var(--ink-2); }
+/* A quiet button has no edge, so its words stand under the words above it. */
+.y-invite > .btn.quiet { margin: 10px 0 0 -22px; }
+.i-list { list-style: none; margin: 0; padding: 0; }
+.i-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+[data-depth=pro] .i-list li.pro { display: flex !important; }
+.i-list code { overflow-wrap: anywhere; }
+.i-sets li { padding: 8px 0; color: var(--ink-2); }
+.i-sets strong { color: var(--ink); }
+.i-sets small { overflow-wrap: anywhere; }
+.i-tried { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; }
+.i-tried dd { margin: 0; }
+@media (max-width: 600px) { .i-tried { grid-template-columns: 1fr; } .i-tried dd { margin-bottom: 8px; } }
+.i-said details li + li { margin-top: 12px; }
+.i-said code { overflow-wrap: anywhere; }
+.i-bring { margin-top: 16px; }
+.i-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.i-list small { display: block; color: var(--ink-2); }
+.i-do { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.i-check label { display: block; margin: 14px 0 6px; font-weight: 600; }
+.i-check :is(input, select) { width: 100%; min-height: 44px; padding: 10px; color: var(--ink); background: var(--solid); border: 1px solid var(--edge); border-radius: var(--r-ctl); }
+.i-list li:has(.i-do) { padding: 6px 0; }
+.i-which > .actions { margin: 14px 0; }

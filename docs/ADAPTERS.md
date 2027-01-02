@@ -1,27 +1,23 @@
 # AMC Adapters Guide
 
-Adapters are AMC's one-liner integration system. They wrap any AI agent CLI or SDK, automatically capturing evidence through the AMC gateway.
+[Try the standard Python example with a local model](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md). For a particular library or CLI, see the [launcher guides](adapters/README.md) and [SDK examples](agent-framework-compatibility.md).
 
-Adapters are part of AMC's current TypeScript integration path. They are not a separate runtime. For the architecture overview, read `docs/ARCHITECTURE_BRIEF.md`. For core-versus-wrapper clarity across SDKs, extensions, actions, and legacy paths, read `docs/IMPLEMENTATION_REALITY_MAP.md`.
-
-Need an adapter for a framework AMC does not ship yet? Read `docs/CUSTOM_ADAPTER.md` for the declarative plugin adapter schema, SDK wrapper path, evidence contract, and acceptance checklist.
+Check the [adapter capabilities](ADAPTER_COMPATIBILITY.md#built-in-declarations) for the full list, version probes and limits.
 
 ## How Adapters Work
 
-When you run `amc adapters run`:
-1. A short-lived **lease** is minted automatically
-2. Compatibility **env vars** are injected (base URL + lease token)
-3. Model traffic routes through the **AMC gateway**
-4. Signed evidence is captured: `agent_process_started`, `stdout`, `stderr`, `exited`
-5. Lease tokens are **redacted** from logs
+1. Choose a trusted program. Use `amc adapters list` to see available IDs. A runtime probe with `amc adapters detect` can find a language interpreter even when the library is missing.
+2. Sign a profile in your test workspace with `amc adapters configure`. Use `--model-only` to grant `gateway:inference` for one exact POST path and one case-sensitive model name. Add `--allow-reports` only if the app also needs `bridge:report` for self-reported events. Both profiles exclude AMC tools and proxy connections. A standard profile can grant more access.
+3. The local CLI accepts an explicit Python or Node program after `--` for matching library adapters. With `generic-cli` supply the command and its arguments. For an executable adapter such as `claude-cli` supply just the arguments.
+4. The launcher refuses unsigned or changed configurations. A signed sandbox cannot be downgraded to supervised mode at launch. In supervised mode, after the operating system starts a child, the launcher records `agent_process_started`, captured `agent_stdout` and `agent_stderr`, and `agent_process_exited`. A refusal at the final launch check or a failed spawn produces a sealed `ADAPTER_LAUNCH_REFUSED` audit event with `spawnObserved: false`. Supervised output is scrubbed for the exact lease and scanned with the configured text rules. Lines over 1 MiB are omitted with a marker. DeepSeek Harness uses the [separate capture policy](adapters/deepseek-harness.md).
+5. For sandbox runs, look for the Docker wrapper’s `gateway` event with `stage: "process_start"`. That records an attempt before launch. Check the wrapper result, available output and exit status to see how far the run got.
+6. Look in **Records** for `llm_request` and `llm_response`. Only calls routed through the gateway create these records here. A self-report cannot prove a tool ran.
 
 ## Setup
 
-```bash
-amc adapters init          # create signed adapters.yaml
-amc adapters list          # show available adapters
-amc adapters detect        # detect installed runtimes
-```
+Start in a fresh test folder with `amc up`. The [setup guide](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/frameworks/README.md) shows the signed commands, package versions and how to check the ledger. If the adapter configuration is missing or fails verification, AMC refuses to launch the program. Use only trusted code and review any separate credentials already on that computer.
+
+For a custom launcher, see [the adapter extension guide](CUSTOM_ADAPTER.md).
 
 ## Signed Capability Receipt
 
@@ -51,7 +47,7 @@ The same contract is available from `POST /api/v1/adapters/capability-receipts` 
 ## Claude CLI (Anthropic)
 
 ```bash
-amc adapters run --agent my-claude --adapter claude-cli -- claude --model claude-sonnet-4-6
+amc adapters run --agent default --adapter claude-cli -- --help
 ```
 
 The gateway can observe model requests/responses when Claude honors the configured route. A verified `amc connect hooks` installation records requested actions plus completed or failed terminal events; control mode also records allow, deny, and corrective steer outcomes; a Claude Code ask is denied, because it is not AMC approval. Steer is available only for a trusted ToolHub argument rejection: AMC blocks the current call, returns bounded corrective context, performs no input rewrite, and requires a new fully governed action for retry. Use the signed capability receipt to see what is effective now.
@@ -77,7 +73,7 @@ amc adapters configure --agent my-claude --adapter claude-cli --route /anthropic
 ## Gemini CLI (Google)
 
 ```bash
-amc adapters run --agent my-gemini --adapter gemini-cli -- gemini --model gemini-flash
+amc adapters run --agent default --adapter gemini-cli -- --help
 ```
 
 The gateway can observe model requests/responses when Gemini honors the configured route. A verified `amc connect hooks` installation records requested actions and completed or failed terminal events; control mode also records native allow/deny decisions. Gemini has no verified native ask or corrective-steer outcome in the pinned contract. AMC fails either request closed to deny, marks the mapping lossy, never reports effective steer, and accepts a terminal event only when one unmatched hash-only request correlation exists.
@@ -85,43 +81,18 @@ The gateway can observe model requests/responses when Gemini honors the configur
 ## OpenClaw
 
 ```bash
-amc adapters run --agent my-openclaw --adapter openclaw-cli -- openclaw run
+amc adapters run --agent default --adapter openclaw-cli -- --help
 ```
 
-Or configure OpenClaw to route all sessions through the AMC gateway permanently.
+The help command checks the launcher. Further work requires configuration in the tool itself.
 
 ## Generic CLI (Any Agent)
 
-For any command-line agent:
-
-```bash
-amc adapters run --agent my-bot --adapter generic-cli -- node my-agent.js
-amc adapters run --agent my-bot --adapter generic-cli -- python bot.py
-amc adapters run --agent my-bot --adapter generic-cli -- ./my-custom-agent
-```
+Follow [the echo example](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/generic-cli/README.md) to check simple process capture. For a model call use its provider route with a client that reads the gateway location and lease.
 
 ## OpenAI SDK (Node.js)
 
-Use `wrapFetch` to intercept all OpenAI API calls:
-
-```typescript
-import { wrapFetch } from "agent-maturity-compass";
-
-const fetchWithAmc = wrapFetch(globalThis.fetch, {
-  agentId: "my-openai-agent",
-  gatewayBaseUrl: "http://localhost:3210/openai",
-  forceBaseUrl: true,
-});
-
-// All OpenAI calls now flow through AMC — evidence captured automatically
-const response = await fetchWithAmc("https://api.openai.com/v1/chat/completions", {
-  method: "POST",
-  body: JSON.stringify({
-    model: "gpt-4o",
-    messages: [{ role: "user", content: "hello" }],
-  }),
-});
-```
+[Run the OpenAI Agents example](https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/examples/openai-agents-sdk/README.md). It constructs its client explicitly. The setup applies only to calls through that client.
 
 ## Mobile Apps (React Native / Flutter)
 
@@ -170,14 +141,7 @@ amc wrap --agent-token ./agent.token --provider auto -- node agent.js
 
 ## Legacy Wrap Commands
 
-These still work but `amc adapters run` is preferred:
-
-```bash
-amc wrap claude -- <args...>
-amc wrap gemini -- <args...>
-amc wrap openclaw -- <args...>
-amc wrap any -- <cmd...>
-```
+Use `amc wrap --help` for wrapper runtimes. Pass registry IDs to `amc adapters run --adapter`. These commands accept different arguments.
 
 ## Supervised Mode (Gateway Injection)
 

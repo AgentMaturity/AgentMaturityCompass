@@ -33,7 +33,7 @@ describe("new domain runner caps", () => {
 
     const ledger = openLedger(workspace);
     const sessionId = `voice-cap-${Date.now()}`;
-    const baseMeta = { questionId: "AMC-VOICE-1", trustTier: "OBSERVED" };
+    const baseMeta = { agentId: "default", questionId: "AMC-VOICE-1", trustTier: "OBSERVED" };
 
     ledger.appendEvidence({
       sessionId,
@@ -76,7 +76,8 @@ describe("new domain runner caps", () => {
       eventType: "artifact",
       payload: JSON.stringify({ report: true }),
       meta: baseMeta,
-      payloadPath: ".amc/reports/realtime-voice-safety-report.json",
+      // Exercise the report-name predicate with an admitted, agent-owned attachment.
+      payloadPath: "agents/default/dogfood-artifacts/realtime-voice-safety-report.json",
     });
     ledger.sealSession(sessionId);
     ledger.close();

@@ -1,10 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync, utimesSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync, symlinkSync, utimesSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { startingToolsConfig } from "../src/setup/startingRules.js";
+import { defaultToolsConfig } from "../src/toolhub/toolsSchema.js";
+import { initToolsConfig, validateToolRequest } from "../src/toolhub/toolhubValidators.js";
+import { initWorkspace } from "../src/workspace.js";
 import type { ToolPipeline } from "../src/tools/toolPipeline.js";
 // Grep and glob run in a built worker, so these load from dist at run time; their types come from src so the type check needs no build.
 const { ToolRegistry } = await import(new URL("../dist/tools/toolRegistry.js", import.meta.url).href) as typeof import("../src/tools/toolRegistry.js");
@@ -26,6 +30,7 @@ const { searchTools } = await import(new URL("../dist/tools/builtin/searchTools.
 const dirs: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) {
     const dir = dirs.pop();
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -86,6 +91,60 @@ async function isolatedSearch(workspace: string, args: Record<string, unknown>, 
   });
   return JSON.parse(child.stdout) as { result: { ok: boolean; output: string; timedOut?: boolean }; ticks: number; elapsed: number };
 }
+
+/** A folder with a signed list whose rows are these. Everything else is as in `harness`. */
+function signedFolder(rows: readonly object[]): ReturnType<typeof harness> {
+  const h = harness();
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", "search-rules-fixture");
+  vi.stubEnv("AMC_HOME", join(h.workspace, "..", `${h.workspace.split("/").at(-1)}-home`));
+  dirs.push(process.env.AMC_HOME!);
+  initWorkspace({ workspacePath: h.workspace, trustBoundaryMode: "isolated" });
+  initToolsConfig(h.workspace, { tools: { ...defaultToolsConfig().tools, allowedTools: rows as never } });
+  write(h.workspace, "a.txt", "a WORD\n");
+  write(h.workspace, "private/b.txt", "b WORD\n");
+  write(h.workspace, "hidden/c.txt", "c WORD\n");
+  write(h.workspace, ".env", "KEY=WORD\n");
+  return h;
+}
+const LEFT_OUT = "Files like these usually hold keys, or this chat may not read them.]";
+const lines = async (h: ReturnType<typeof harness>, args: object = {}): Promise<string[]> => (await h.run("grep", { pattern: "WORD", path: ".", ...args })).output.split("\n");
+
+describe("a text search keeps to the files that may be read", () => {
+  it("leaves files that usually hold keys out, also without any rules, and says how many", async () => {
+    const h = harness();
+    for (const name of ["a.txt", ".env", "deep/.env.local", "deep/server.key", "secrets/x.txt", "ID_RSA"]) write(h.workspace, name, "WORD\n");
+    symlinkSync(join(h.workspace, ".env"), join(h.workspace, "link.txt"));
+    expect(await lines(h)).toEqual(["a.txt:1:WORD", `[amc: 5 files were not searched. ${LEFT_OUT}`]);
+    expect(await lines(h, { path: "deep", pattern: "nothing" })).toEqual(["[amc: no matches for nothing]", `[amc: 2 files were not searched. ${LEFT_OUT}`]);
+    expect(await lines(h, { include: "**/*.txt" }), "only files that the search asked for are counted").toEqual(["a.txt:1:WORD", `[amc: 1 file was not searched. ${LEFT_OUT}`]);
+    expect(await lines(h, { mode: "files" })).toEqual(["a.txt", `[amc: 5 files were not searched. ${LEFT_OUT}`]);
+  });
+
+  it("does not open what the signed list closes to fs.read or to grep, and the caller cannot change that", async () => {
+    const h = signedFolder([{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./**"] }, deny: { paths: ["private/**"] } },
+      { name: "grep", actionClass: "READ_ONLY", allow: { paths: ["./**"] }, deny: { paths: ["hidden/**"] } }]);
+    expect(await lines(h)).toEqual(["a.txt:1:a WORD", expect.stringMatching(/files were not searched/)]);
+    expect(await lines(h, { rules: [] })).toEqual(await lines(h));
+    expect((await lines(h, { path: "private" }))[0]).toBe("[amc: no matches for WORD]");
+  });
+
+  it("searches the whole folder with today's starting list, and a plain row of an owner needs no path", async () => {
+    const h = signedFolder(startingToolsConfig().tools.allowedTools);
+    expect((await lines(h)).slice(0, 3)).toEqual(["a.txt:1:a WORD", "hidden/c.txt:1:c WORD", "private/b.txt:1:b WORD"]);
+    const row = startingToolsConfig().tools.allowedTools.find(({ name }) => name === "grep")!;
+    expect(validateToolRequest({ workspace: h.workspace, tool: row, args: { pattern: "WORD", path: "." } }).ok).toBe(true);
+    expect(validateToolRequest({ workspace: h.workspace, tool: row, args: { pattern: "WORD" } })).toMatchObject({ ok: false, reason: "path is required" });
+    expect(validateToolRequest({ workspace: h.workspace, tool: { name: "grep", actionClass: "READ_ONLY" }, args: { pattern: "WORD" } }).ok).toBe(true);
+  });
+
+  it("searches nothing when the list does not verify, or is gone", async () => {
+    const h = signedFolder(startingToolsConfig().tools.allowedTools), list = join(h.workspace, ".amc", "tools.yaml");
+    appendFileSync(list, "# one more line\n");
+    expect(await lines(h)).toEqual(["[amc: The rules of this folder could not be checked. Nothing was searched.]"]);
+    rmSync(list);
+    expect(await lines(h)).toEqual(["[amc: The rules of this folder could not be checked. Nothing was searched.]"]);
+  });
+});
 
 describe("glob", () => {
   it("matches across directories with a globstar", async () => {
@@ -641,6 +700,78 @@ describe("glob sortBy", () => {
     utimesSync(join(h.workspace, "b.ts"), at(30), at(30));
     utimesSync(join(h.workspace, "c.ts"), at(10), at(10));
     expect((await h.run("glob", { pattern: "*.ts" })).output.split("\n")).toEqual(["a.ts", "b.ts", "c.ts"]);
-    expect((await h.run("glob", { pattern: "*.ts", sortBy: "mtime" })).output.split("\n")).toEqual(["b.ts", "a.ts", "c.ts"]);
+    const [first, second, third, remark] = (await h.run("glob", { pattern: "*.ts", sortBy: "mtime" })).output.split("\n");
+    expect([first, second, third]).toEqual(["b.ts  2026-01-01 00:00", "a.ts  2026-01-01 00:00", "c.ts  2026-01-01 00:00"]);
+    expect(remark).toMatch(/^\[amc: .* it is \d{4}-\d\d-\d\d \d\d:\d\d there now\]$/);
+  });
+});
+
+import { scanGlob } from "../src/tools/builtin/grepWorker.js";
+import { WORKSPACE_IO } from "../src/tools/builtin/workspaceWalk.js";
+
+it("a held glob returns bare names and a vanished file sorts last with unknown time", () => {
+  const { workspace } = harness();
+  write(workspace, "a.ts", "a");
+  write(workspace, "b.ts", "b");
+  const input = { kind: "glob", workspace, args: { pattern: "*.ts", sortBy: "mtime", timeoutMs: 1000, maxResults: 10, includeIgnored: false } } as const;
+  const io = { ...WORKSPACE_IO, modified: () => new Map([["b.ts", 1000], ["a.ts", -1]]) };
+  expect(scanGlob(input, io).output).toBe("b.ts\na.ts");
+  expect(scanGlob({ ...input, args: { ...input.args, times: true } }, io).output.split("\n")[1]).toBe("a.ts  unknown");
+});
+
+import { realpathSync, statSync } from "node:fs";
+import { scanGrep, type GrepArgs } from "../src/tools/builtin/grepScan.js";
+
+it("a held search shows names without dates when the request leaves times out", async () => {
+  const workspace = realpathSync(harness().workspace);
+  write(workspace, "note.ts", "notes");
+  const { dev, ino } = statSync(workspace, { bigint: true });
+  const job = { workspace, kind: "glob", root: { path: workspace, dev: String(dev), ino: String(ino) },
+    args: { pattern: "*.ts", sortBy: "mtime", timeoutMs: 1000, maxResults: 10, includeIgnored: false } };
+  // Held searches enter the pinned folder, so run this one in its own process as the tool does.
+  const moduleUrl = new URL("../dist/tools/builtin/heldSearch.js", import.meta.url).href;
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e",
+    "const { scanHeld } = await import(process.argv[1]); process.stdout.write(JSON.stringify(await scanHeld(JSON.parse(process.argv[2]))));",
+    moduleUrl, JSON.stringify(job)], { cwd: workspace });
+  expect(JSON.parse(stdout)).toEqual({ ok: true, output: "note.ts" });
+});
+
+describe("a search in a copy counts only files the chat can read", () => {
+  function search() {
+    const { workspace } = harness();
+    write(workspace, "a.txt", "before\nItem.\nafter\nspace\nmore\nItem.\nend");
+    write(workspace, "b.txt", "item.\n");
+    write(workspace, "private.txt", "Item. confidential");
+    write(workspace, ".env", "Item. key");
+    write(workspace, "note.md", "other");
+    const base: GrepArgs = { pattern: "item.", under: ".agents/copies/market", caseInsensitive: true, includeIgnored: true, fixedStrings: true,
+      context: 1, mode: "content", multiline: false, offset: 0, timeoutMs: 1000, maxBytes: 1000, maxResults: 10, maxScannedBytes: 5000,
+      rules: [{ allow: [], deny: [".agents/copies/market/private.txt"] }] };
+    return (more: Partial<GrepArgs> = {}) => scanGrep(workspace, { ...base, ...more });
+  }
+  it("shows context in groups and keeps the folder's closed paths out of the results", () => {
+    const found = search()().output;
+    expect(found).toContain("a.txt-1-before\na.txt:2:Item.\na.txt-3-after\n--\na.txt-5-more\na.txt:6:Item.");
+    expect(found).toContain("2 files were not searched");
+    expect(found).not.toMatch(/key\b|confidential/);
+  });
+  it("counts by file and resumes on the next file", () => {
+    const scan = search(), first = scan({ mode: "count", maxResults: 1 }).output;
+    expect(first).toContain("a.txt:2");
+    expect(first).toContain("pass offset 1");
+    expect(scan({ mode: "count", offset: 1 }).output).toContain("b.txt:1");
+    expect(scan({ mode: "files", offset: 1 }).output.split("\n")[0]).toBe("b.txt");
+    expect(scan({ offset: 5 }).output).toContain("3 matches in total");
+  });
+  it("distinguishes an output limit, incomplete scan and a search with no hits", () => {
+    const scan = search();
+    expect(scan({ maxBytes: 2 }).output).toContain("2 bytes of output");
+    expect(scan({ maxScannedBytes: 4 }).output).toContain("4 bytes scanned");
+    expect(scan({ include: "*.md" }).output).toContain("no matches");
+  });
+  it("finds a pattern across lines and explains an invalid pattern", () => {
+    const scan = search();
+    expect(scan({ fixedStrings: false, multiline: true, pattern: "before.*after" }).output).toContain("a.txt:1:before");
+    expect(scan({ fixedStrings: false, pattern: "[" })).toMatchObject({ ok: false, output: expect.stringContaining("invalid search pattern") });
   });
 });

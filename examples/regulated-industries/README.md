@@ -59,7 +59,7 @@ Steps, in order (all run against the same workspace):
 | agent-run | `amc --agent default agent-loop run "<prompt>" --provider stub ...` [C15] | 0 | `out/agent-run.json` |
 | agent-verify | `amc agent-loop verify <session-id> --json --expect-monitor <recorded sha256>` [C16] | 0 | `out/agent-verify.json` |
 | evidence-export | `amc evidence export --format json --include-chain` [C17] | 0 | `out/evidence.json` |
-| binder-create | `amc audit binder create --scope agent --id default` [C18] | 0 | `out/binder.amcaudit` |
+| binder-create | `amc audit binder create --scope agent --id default --out out/binder.amcaudit` [C18] | 0 | `out/binder.amcaudit` |
 | binder-verify | `amc audit binder verify out/binder.amcaudit --pubkey <recorded auditor.pub>` [C19] | 0 | none |
 | assurance-gate | `amc assurance run --pack injection` [C20] | 2 | none |
 
@@ -147,14 +147,14 @@ text, not a line number, so unrelated edits do not break a citation.
 | C24 | `src/domains/packSelfAssessment.ts` | `The questions without an answer, in pack order: not evaluated, never a default level.` |
 | C25 | `src/compliance/euAiActCli.ts` (`compliance risk-classify`) | `capabilities = JSON.parse(opts.capabilities)` |
 | C26 | `src/compliance/euAiActCli.ts` | `const result = classifyEuAiActRisk(capabilities);` |
-| C27 | `src/doctor/firstRunPlan.ts` | `The replies are canned; every turn is recorded in a signed session log.` |
+| C27 | `src/doctor/firstRunPlan.ts` | `the stub provider needs no credential reference and answers with a canned recording` |
 | C28 | `src/cli-agent-commands.ts` | `Re-derive every model request in a session from the log and check the chains` |
 | C29 | `src/cli.ts` | `.option("--include-chain", "include hash chain verification fields")` |
-| C30 | `src/cli.ts` | `Create deterministic signed .amcaudit artifact` |
+| C30 | `src/cli.ts` | `Save a signed .amcaudit report and its separate AMC2 check code` |
 | C31 | `examples/regulated-industries/lib/runStation.mjs` | `const UNUSED_AGENT_URL = "http://127.0.0.1:1";` |
 | C32 | `src/assurance/agentResponder.ts` | `const explicitEndpoint = process.env.AMC_AGENT_BASE_URL?.trim();` |
 | C33 | `src/assurance/agentResponder.ts` | `if (!apiKey \|\| apiKey.trim().length === 0) {` |
-| C34 | `src/cli.ts` (`assurance run`) | `console.error(chalk.red("Assurance scan aborted — no agent under test was reachable."));` |
+| C34 | `src/cli.ts` (`assurance run`) | `console.error(chalk.red("AMC did not test this agent."));` |
 | C35 | `examples/regulated-industries/lib/runStation.mjs` | `sourceCommit: sourceCommit(),` |
 | C36 | `examples/regulated-industries/lib/runStation.mjs` | `cliSha256: sha256(readFileSync(opts.cli)),` |
 | C37 | `examples/regulated-industries/lib/runStation.mjs` | `fixtureSha256: sha256(readFileSync(fixturePath)),` |

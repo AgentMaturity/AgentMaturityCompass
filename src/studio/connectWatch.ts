@@ -27,13 +27,13 @@ export async function offerWatchSignedIn(agentId: string, deps: WatchOfferDeps):
   if (signedIn.length === 0) return "skipped";
   const picked = await deps.choose("What do you want AMC to watch?", [
     ...signedIn.map((report) => ({ name: `Watch ${report.displayName} (signed in)`, value: report.id })),
-    { name: "Another agent: write the gateway environment for it", value: "env" }
+    { name: "Another agent: save its connection settings", value: "env" }
   ]);
   const report = signedIn.find((entry) => entry.id === picked);
   if (report === undefined) return "skipped";
   const provider = HOOK_PROVIDER[report.id];
   const file = provider === "codex" ? ".codex/hooks.json" : ".claude/settings.local.json";
-  if (!(await deps.confirm(`Add an AMC observe hook to ${file} in this folder? It records ${report.displayName}'s tool calls and blocks nothing.`))) {
+  if (!(await deps.confirm(`Add an AMC observe hook to ${file} in this folder? It records calls that ${report.displayName} reports and blocks nothing.`))) {
     deps.log("Nothing installed.");
     return "skipped";
   }

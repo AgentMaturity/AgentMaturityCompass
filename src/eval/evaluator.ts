@@ -22,7 +22,7 @@ import { findCalibration, judgeKey, judgeRubric } from "./suiteJudgeCalibration.
 import { redactSecrets } from "../shield/redaction/redactSecrets.js";
 import { gradeCommand, gradeText, type GraderResult } from "./suiteGraders.js";
 import type { LoadedSuite } from "./suiteLoader.js";
-import type { EvalCheck, EvalJudgeCheck, EvalTask } from "./suiteSchema.js";
+import { judgeOnlyChecks, type EvalCheck, type EvalJudgeCheck, type EvalTask } from "./suiteSchema.js";
 
 
 export interface CriterionVerdict {
@@ -148,7 +148,7 @@ export async function runCheck(check: EvalCheck, ctx: EvaluationContext): Promis
  * deciding check's, or on a pass every gating check's.
  */
 export function combineChecks(id: string, requiredAsked: boolean | undefined, checks: readonly CheckResult[]): CriterionVerdict {
-  const advisory = checks.every((check) => check.type === "llm_judge");
+  const advisory = judgeOnlyChecks(checks);
   // Only an uncalibrated judge steps aside. A judge the cross-vendor rule stopped still gates as not-run: dropping it
   // would let signing that rule turn a criterion its judge would have failed into a pass.
   const gating = checks.filter((check) => !(check.type === "llm_judge" && check.status === "not-run" && check.reason === "judge-uncalibrated"));

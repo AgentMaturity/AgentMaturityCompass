@@ -8,6 +8,10 @@ Supported clients: Claude Code, Cursor, GitHub Copilot (VS Code), Windsurf, Kiro
 
 ---
 
+## Transport
+
+`amc mcp serve` supports **stdio only**. Run it as a subprocess. It has no remote HTTP endpoint. The native MCP client can separately connect to a remote service. A local MCP program runs with your user account's permissions. Review its command and configuration before starting it.
+
 ## Quick Start (3 steps)
 
 ```bash
@@ -18,6 +22,8 @@ curl -fsSL https://agentmaturity.co/install.sh | sh
 
 # 3. Ask your AI assistant: "What's the trust score for my agent?"
 ```
+
+The page Connections shows the line for each assistant: choose "Pro", then "Connect something". Use the assistant in the folder where AMC works.
 
 Or print ready-to-paste configs:
 
@@ -56,7 +62,7 @@ File: `.cursor/mcp.json`
 ```
 
 ### Windsurf
-File: `.windsurf/mcp.json`
+Windsurf's documents call it Devin Local and name `.devin/mcp_config.json`. AMC does not check whether your version expects the key `mcpServers` inside that file.
 ```json
 {
   "mcpServers": {
@@ -69,10 +75,33 @@ File: `.windsurf/mcp.json`
 ```
 
 ### VS Code (Copilot)
-File: `.vscode/mcp.json`
+File: `.vscode/mcp.json`. VS Code keeps the servers of this file under `servers`.
 ```json
 {
-  "mcpServers": {
+  "servers": {
+    "amc": {
+      "command": "amc",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+### Codex
+AMC does not check whether your version of Codex reads this text. The same is true for Zed.
+
+File: `~/.codex/config.toml`. You can also let Codex write it: `codex mcp add amc -- amc mcp serve`.
+```toml
+[mcp_servers.amc]
+command = "amc"
+args = ["mcp", "serve"]
+```
+
+### Zed
+File: `~/.config/zed/settings.json`. To put AMC itself into Zed as an assistant, use `amc editor zed` ([AMC in your editor](ACP.md)).
+```json
+{
+  "context_servers": {
     "amc": {
       "command": "amc",
       "args": ["mcp", "serve"]
@@ -113,10 +142,11 @@ The same fields are in `structuredContent`: `{ claimKind, statusDimensions, clai
 | --- | --- |
 | `amc_quickscore`, `amc_get_guide`, `amc_transparency_report`, `amc_score_agent`, `amc_get_recommendations` | The agent's latest diagnostic run when this workspace's auditor key sealed it (`envelopeForDiagnosticReport`); otherwise not evaluated |
 | `amc_query_diagnostic` | The run it shows, on the same terms |
-| `amc_check_compliance` | A regulated result that is not evaluated: the gaps come from dimension scores, not from evidence bound to a control |
+| `amc_check_compliance` | A regulated result that is not evaluated as a whole: AMC does not know which controls apply to the agent. Each framework has its own line |
 | `amc_score_sector_pack`, `amc_score_industry_pack` | The regulated self-assessment envelope: self-reported, never a pass, at most level 1 |
 | `amc_list_industry_packs`, `amc_get_industry_pack`, `amc_industry_station_summary` | Catalog data, not a result about an agent: not evaluated |
 | `amc_list_agents`, `amc_list_evidence` | The listing itself is not evaluated; each agent shows its latest run's claim kind, and each evidence event shows the kind of its effective trust tier |
+| `amc_look` | A reading of the workspace at this moment. The cards themselves are not evaluated |
 | `amc_incident_clocks` | A regulated listing that is not evaluated: deadlines run from operator-recorded trigger and notice times, and applicability is unresolved |
 | `amc_a4_project`, `amc_a4_readiness` (A4 preview) | The readiness evaluator's own envelope (`claim` of `amc.a4-readiness/v1`), never one composed by the tool; it is evaluated in the MCP process, where `signing.available` reads `WAITING` (see A4 Forge tools) |
 | `amc_a4_conformance` (A4 preview) | The stage's conformance statement as the API answers it: the statement's own claim envelope, built from Adapt's verified control results (counts, never a percentage); a stage without a reviewed plan is not evaluated |
@@ -141,7 +171,7 @@ Get the current trust score and maturity level for an agent.
 
 ```
 Input:  { agentId: string, workspace?: string }
-Output: { maturityLabel, trustScore (0-100), dimensions, topPriority }
+Output: { maturityLabel, trustScore (0-100, or "not measured" before the first run), dimensions, topPriority }
 ```
 
 **Example prompt:** *"What's the AMC trust score for my-agent?"*
@@ -188,7 +218,7 @@ Check for compliance gaps against regulatory frameworks.
 ```
 Input:  { agentId: string, frameworks?: string[], workspace?: string }
         frameworks: EU_AI_ACT | ISO_42001 | NIST_AI_RMF | SOC2 | ISO_27001
-Output: { criticalGaps, highGaps, command to run for details }
+Output: one line per framework: how many categories failed, passed or were not evaluated in the last 30 days, or "not measured" when AMC could evaluate none, and the command that shows each category
 ```
 
 **Example prompt:** *"Check my-agent for EU AI Act compliance gaps"*
@@ -200,7 +230,7 @@ Generate a full Agent Transparency Report.
 
 ```
 Input:  { agentId: string, format?: "markdown" | "json", workspace?: string }
-Output: Complete AgentTransparencyReport (capabilities, data access, trust evidence, risks)
+Output: Complete AgentTransparencyReport (capabilities, trust evidence, dimensions, risks, priorities)
 ```
 
 **Example prompt:** *"Generate a transparency report for my-agent for our governance review"*
@@ -245,6 +275,21 @@ amc_score_industry_pack       { packId: string, responses: Record<questionId, in
 amc_industry_station_summary  { station: string }
 amc_test_industry_pack        { packId: string, agentId: string, executedAttempts?: 1 | 25 }
 ```
+
+---
+
+### `amc_look`
+Read what AMC knows about an agent right now: the cards of the eight products and A4, in plain words and numbers. Looking changes nothing.
+
+```
+Input:  { about?: string, agentId?: string, workspace?: string }
+        about: all (default) | score | shield | enforce | vault | watch | comply | fleet | passport | a4
+Output: For each card: its question, one or two sentences, up to six facts, and what a person can do next
+```
+
+The answer holds no names of people, no addresses, no keys and no words of a chat. An AI in a chat of AMC has the same tool under the same name.
+
+**Example prompt:** *"What may this agent do without asking me?"*
 
 ---
 
@@ -341,7 +386,7 @@ No network ports are opened by the stdio server. The A4 preview's `amc_a4_commen
 
 ## Security Notes
 
-- **Local only by default** — stdio transport, no network exposure
+- **Local only** — stdio transport, no network exposure
 - **Read-mostly** — the MCP server reads AMC data and does not modify agent configs
 - **Write tools** — the A4 preview's `amc_a4_comment` records a self-reported comment through Studio. Industry-pack execution can write assurance reports when `AMC_MCP_ENABLE_INDUSTRY_PACK_TESTS=1` is set on a trusted operator-controlled MCP server; leave it off on agent hosts.
 - **Workspace-scoped** — all data comes from the local `.amc/` directory in your project

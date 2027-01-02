@@ -14,5 +14,3 @@ Citation corrections (experimental until expert review): OMB M-25-21, SR 26-2, E
 - The diagnostic question on multi-jurisdiction AI regulation no longer tells users to assess against the revoked EO 14110.
 
 Contributor tooling: `npm run check:citations` now fails on any superseded-as-live citation (CIT001 is zero tolerance), and `scripts/citations-baseline.json` is lowered to the remaining counts.
-
-freeze-exception: P0-24 — citation corrections to existing station-pack questions, which the freeze allows; no question or CLI command path is added

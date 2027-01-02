@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { runHookForward } from "../src/adapters/hookForwarder.js";
+import { runHookForward } from "../src/adapters/hookForward.js";
 import { getHookIntegrationStatus, installHookIntegration, removeHookIntegration } from "../src/adapters/hookIntegration.js";
 import { CLAUDE_OBSERVE_SESSION_HOOKS, claudeSessionSha256 } from "../src/adapters/hookProviders/claudeCode.js";
 import { openLedger } from "../src/ledger/ledger.js";

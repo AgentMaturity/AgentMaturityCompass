@@ -2,7 +2,8 @@ import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSyn
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { pinWorkspaceMonitor } from "./helpers/trustContext.js";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { saveWorkspaceRecord, updateWorkspaceRecord, verifyWorkspaceRecords, readTrustedWorkspaceRecords } from "../src/storage/workspaceRecordStore.js";
 import {
   computeFPCostSummary, fpReportEvidence, generateFPTuningReport, listFPReports, renderFPTuningReportMarkdown, resetFPTrackerState,
@@ -22,6 +23,7 @@ const roots: string[] = [];
 const previousPassphrase = process.env.AMC_VAULT_PASSPHRASE;
 beforeEach(() => { process.env.AMC_VAULT_PASSPHRASE = "wp37-remainders"; resetFPTrackerState(); resetLabState(); });
 afterEach(() => {
+  vi.unstubAllEnvs();
   resetFPTrackerState(); resetLabState();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   if (previousPassphrase === undefined) delete process.env.AMC_VAULT_PASSPHRASE;
@@ -164,7 +166,8 @@ describe("verified-artifact registry (AXE-35)", () => {
     const agent = await startFakeAgentServer();
     const restoreEnv = useFakeAgentEnv(agent.baseUrl);
     try {
-      const run = await runAssurance({ workspace: ws, agentId: "default", mode: "supervise", window: "14d", packId: "injection", noSign: true });
+      pinWorkspaceMonitor(ws);
+      const run = await runAssurance({ workspace: ws, agentId: "default", mode: "supervise", window: "14d", packId: "injection" });
       initAssurancePolicy(ws);
       const policy = loadAssurancePolicy(ws);
       policy.assurancePolicy.gates = { ...policy.assurancePolicy.gates, minIntegrityIndex: 0, minCorrelationRatio: 0, minObservedShare: 0 };

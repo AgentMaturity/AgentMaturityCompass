@@ -1,18 +1,21 @@
+import { toBase32 } from "../../utils/base32.js";
 import { randomBytes } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, readdirSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { z } from "zod";
 import { loadOpsPolicy } from "../../ops/policy.js";
-import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
+import { pathExists, readUtf8, writeFileAtomic } from "../../utils/fs.js";
 import { readContained } from "../../utils/containedFs.js";
+import { containedPath, isWithin } from "../../utils/pathSafety.js";
 import { sha256Hex } from "../../utils/hash.js";
-import { canonicalize } from "../../utils/json.js";
+import { lastBlobIndexHash, publishDefaultBlob, unsignedBlobIndex } from "./blobIndexTail.js";
+import { prepareBlobReferences } from "./blobIndexContinuity.js";
 import { blobMagicV1, decodeBlobV1, decryptBlobV1, encodeBlobV1, encryptBlobV1 } from "./blobEncryptor.js";
 import { blobV1Dir, ensureBlobKey, readBlobKeyMaterial, blobsRoot } from "./blobKeys.js";
-import { blobIndexRowSchema, blobIndexSignatureSchema, type BlobIndexRow, type BlobIndexSignature } from "./blobSchema.js";
-import { getSigningKey, getPublicKeyHistory, signHexDigest, verifyHexDigestAny } from "../../crypto/keys.js";
-import { readBlobAuthorityState, snapshotBlobIndex, verifyBlobAuthorityIndex, admitBlobAuthorityIndex, withBlobIndexLock } from "../../keys/blobIndexState.js";
+import { parseBlobIndex, blobIndexSignatureSchema, type BlobIndexRow } from "./blobSchema.js";
+import { getSigningKey, getPublicKeyHistory, verifyHexDigestAny } from "../../crypto/keys.js";
+import { blobRowHash, readBlobAuthorityState, snapshotBlobIndex, verifyBlobAuthorityIndex, admitBlobAuthorityIndex, withBlobIndexLock } from "../../keys/blobIndexState.js";
 import { prepareBlobAppend, finishBlobAppend, BlobPublicationIncompleteError } from "./blobIndexPublication.js";
 import { loadTrustContext, type TrustContext } from "../../trust/trustContext.js";
 import { publicKeyFromPrivate } from "../../crypto/keyHistoryEnvelope.js";
@@ -32,25 +35,6 @@ export function withContainedBlobReads<T>(maxBytes: number, verify: () => T): T 
   return containedReadLimit.run(maxBytes, verify);
 }
 
-function toBase32(input: Buffer): string {
-  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (const byte of input) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += alphabet[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    out += alphabet[(value << (5 - bits)) & 31];
-  }
-  return out;
-}
-
 function nextBlobId(): string {
   return `blob_${toBase32(randomBytes(16)).slice(0, 26)}`;
 }
@@ -65,84 +49,7 @@ function blobIndexSigPath(workspace: string): string {
 
 function readBlobIndexRows(workspace: string): BlobIndexRow[] {
   const path = blobIndexPath(workspace);
-  if (!pathExists(path)) {
-    return [];
-  }
-  return readUtf8(path)
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-    .map((line) => blobIndexRowSchema.parse(JSON.parse(line) as unknown));
-}
-
-function writeBlobIndexSig(workspace: string, lastHash: string, privateKeyPem: string): void {
-  // Sign the chain head, not a whole-file digest. lastHash is a 64-char hex
-  // sha256 that commits to the full ordered history through the per-row chain,
-  // so this is O(1) per append — the whole-file read that made appends O(n) is
-  // gone. lastHash is always a real row hash here (this is only called after a
-  // row is appended).
-  const signature = signHexDigest(lastHash, privateKeyPem);
-  const payload: BlobIndexSignature = blobIndexSignatureSchema.parse({
-    v: 1,
-    ts: Date.now(),
-    lastHash,
-    signature,
-    signer: "auditor"
-  });
-  writeFileAtomic(blobIndexSigPath(workspace), JSON.stringify(payload, null, 2), 0o644);
-}
-
-/**
- * The hash of the last row in the index, or "" if the index is empty.
- *
- * Reads only the final line rather than parsing every row through zod. The
- * append path needs exactly this one value to chain the new row, and doing it
- * by materialising the whole index made each append O(number of blobs) — which
- * is O(n^2) over a session that stores a blob per content event, the largest
- * cost on the P2.2 content path. The index file is still the authority (not the
- * separately-written signature, which can lag it across a crash), so the chain
- * output is byte-identical to the previous whole-file read.
- */
-function lastBlobIndexHash(workspace: string): string {
-  const path = blobIndexPath(workspace);
-  if (!pathExists(path)) {
-    return "";
-  }
-  const text = readUtf8(path);
-  let end = text.length;
-  while (end > 0 && (text[end - 1] === "\n" || text[end - 1] === "\r")) end -= 1;
-  if (end === 0) return "";
-  const start = text.lastIndexOf("\n", end - 1) + 1;
-  const lastLine = text.slice(start, end);
-  return blobIndexRowSchema.parse(JSON.parse(lastLine) as unknown).hash;
-}
-
-function appendBlobIndexRow(workspace: string, row: Omit<BlobIndexRow, "v" | "prev" | "hash">, privateKeyPem: string): BlobIndexRow {
-  const prev = lastBlobIndexHash(workspace);
-  const hash = sha256Hex(
-    canonicalize({
-      v: 1,
-      ts: row.ts,
-      blobId: row.blobId,
-      keyVersion: row.keyVersion,
-      path: row.path,
-      payloadSha256: row.payloadSha256,
-      encryptedBytes: row.encryptedBytes,
-      prev
-    })
-  );
-  const full = blobIndexRowSchema.parse({
-    v: 1,
-    ...row,
-    prev,
-    hash
-  });
-  const path = blobIndexPath(workspace);
-  ensureDir(blobsRoot(workspace));
-  const current = pathExists(path) ? readUtf8(path) : "";
-  writeFileAtomic(path, `${current}${JSON.stringify(full)}\n`, 0o644);
-  writeBlobIndexSig(workspace, full.hash, privateKeyPem);
-  return full;
+  return parseBlobIndex(pathExists(path) ? readUtf8(path) : null);
 }
 
 function parseBlobIdFromPath(payloadPath: string): string | null {
@@ -151,14 +58,18 @@ function parseBlobIdFromPath(payloadPath: string): string | null {
   return match?.[1] ?? null;
 }
 
-function normalizeStoredPath(workspace: string, payloadPath: string): string {
-  const absolute = join(workspace, payloadPath);
-  return pathExists(absolute) ? absolute : payloadPath;
+/**
+ * Whether the file a row names for its payload is there. A row can come from a bundle made elsewhere, so only a file of
+ * this workspace counts; `readStoredBlob` opens no other.
+ */
+export function storedPayloadExists(workspace: string, payloadPath: string): boolean {
+  const file = join(workspace, payloadPath);
+  return isWithin(workspace, file) && pathExists(file);
 }
 
 function readStoredBlob(workspace: string, payloadPath: string): Buffer {
   const limit = containedReadLimit.getStore();
-  return limit === undefined ? readFileSync(normalizeStoredPath(workspace, payloadPath)) : readContained(workspace, payloadPath, limit);
+  return limit === undefined ? readFileSync(containedPath(workspace, "the workspace", payloadPath)) : readContained(workspace, payloadPath, limit);
 }
 
 type BoundedBlobFailure =
@@ -258,6 +169,7 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   // Resolve/migrate any ordinary vault key before taking the common local publication lock.
   const privateKeyPem = prepared === null ? getSigningKey(workspace, "artifact-seal") : null;
   const unvaulted = prepared === null && process.env.AMC_NO_SIGN === "1" && !vaultStatus(workspace).unlocked;
+  const postgres = keyMeta.keyVersion === 0 ? null : prepareBlobReferences(workspace, prepared === null);
   return withBlobIndexLock(workspace, () => {
   if (prepared === null) assertVaultBlobSignerCurrent(workspace, privateKeyPem!, unvaulted);
   let blobId = nextBlobId();
@@ -279,10 +191,9 @@ export function storeEncryptedBlob(workspace: string, plaintext: Buffer): {
   const row = () => ({ ts: Date.now(), blobId, keyVersion: keyMeta.keyVersion, path: storedPath,
     payloadSha256: envelope.payloadSha256, encryptedBytes: encoded.byteLength });
   if (prepared === null) {
-    writeFileAtomic(fullPath, encoded, 0o600);
-    appendBlobIndexRow(workspace, row(), privateKeyPem!);
+    publishDefaultBlob(workspace, row(), privateKeyPem!, postgres, () => writeFileAtomic(fullPath, encoded, 0o600));
   } else {
-    const final = finishBlobAppend(prepared, row(), key), published: string[] = [];
+    const final = finishBlobAppend(prepared, row(), key, postgres), published: string[] = [];
     try {
       writeFileAtomic(fullPath, encoded, 0o600); published.push(storedPath);
       writeFileAtomic(blobIndexPath(workspace), `${final.indexBytes?.toString("utf8") ?? ""}${JSON.stringify(final.row)}\n`, 0o644); published.push(".amc/blobs/index.jsonl");
@@ -400,13 +311,15 @@ export function listStoredBlobs(workspace: string): Array<{ blobId: string; path
     .sort((a, b) => a.blobId.localeCompare(b.blobId));
 }
 
-export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext): {
+interface BlobSignatureCheck {
   valid: boolean;
   signatureExists: boolean;
   reason: string | null;
   path: string;
   sigPath: string;
-} {
+}
+
+export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext): BlobSignatureCheck {
   const path = blobIndexPath(workspace);
   const sigPath = blobIndexSigPath(workspace);
   try {
@@ -416,7 +329,17 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
       return { valid: true, signatureExists: snapshot.signature !== null, reason: null, path, sigPath };
     }
   } catch { return { valid: false, signatureExists: pathExists(sigPath), reason: "blob-index authority verification failed", path, sigPath }; }
+  return defaultIndexSignature(workspace);
+}
+
+function defaultIndexSignature(workspace: string, inspectedHead?: string): BlobSignatureCheck {
+  const path = blobIndexPath(workspace);
+  const sigPath = blobIndexSigPath(workspace);
   if (!pathExists(path)) {
+    if (pathExists(sigPath)) return { valid: false, signatureExists: true, reason: "blob index missing", path, sigPath };
+    if (inspectedHead) return { valid: false, signatureExists: false, reason: "blob index disappeared during verification", path, sigPath };
+    if (pathExists(join(workspace, unsignedBlobIndex)))
+      return { valid: false, signatureExists: false, reason: "unsigned development captures have no signed index", path, sigPath };
     return { valid: true, signatureExists: false, reason: null, path, sigPath };
   }
   if (!pathExists(sigPath)) {
@@ -431,7 +354,7 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
     // per-row linkage itself is verified by verifyBlobIndexChain; here we only
     // need the head, read in O(1).
     const lastHash = lastBlobIndexHash(workspace);
-    if (sig.lastHash !== lastHash) {
+    if (sig.lastHash !== lastHash || (inspectedHead !== undefined && sig.lastHash !== inspectedHead)) {
       return { valid: false, signatureExists: true, reason: "blob index last hash mismatch", path, sigPath };
     }
     const valid = verifyHexDigestAny(sig.lastHash, sig.signature, getPublicKeyHistory(workspace, "auditor"));
@@ -447,46 +370,39 @@ export function verifyBlobIndexSignature(workspace: string, trust?: TrustContext
   }
 }
 
-export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): { ok: boolean; errors: string[]; rows: number } {
+/** Inspect the rows and their signature in one check. Callers can match signed ledger references
+ * against the very same rows without a second read of a potentially different index. */
+export function inspectBlobIndex(workspace: string, trust?: TrustContext): { errors: string[]; rows: BlobIndexRow[] } {
   const errors: string[] = [];
   try {
     const state = readBlobAuthorityState(workspace);
     if (state !== null) { const snapshot = snapshotBlobIndex(workspace); verifyBlobAuthorityIndex(workspace, state, snapshot); admitBlobAuthorityIndex(state, snapshot, trust ?? loadTrustContext());
-      return { ok: true, errors: [], rows: snapshot.rows.length }; }
-  } catch { return { ok: false, errors: ["blob-index authority verification failed"], rows: 0 }; }
-  const rows = readBlobIndexRows(workspace);
+      return { errors: [], rows: snapshot.rows }; }
+  } catch { return { errors: ["blob-index authority verification failed"], rows: [] }; }
+  let rows: BlobIndexRow[];
+  try { rows = readBlobIndexRows(workspace); }
+  catch { return { errors: ["invalid blob index rows"], rows: [] }; }
   let prev = "";
   for (const row of rows) {
     if (row.v !== 1) errors.push(`unbound blob index has a provider row at ${row.blobId}`);
     if (row.prev !== prev) {
       errors.push(`blob index chain mismatch at ${row.blobId}`);
     }
-    const expected = sha256Hex(
-      canonicalize({
-        v: 1,
-        ts: row.ts,
-        blobId: row.blobId,
-        keyVersion: row.keyVersion,
-        path: row.path,
-        payloadSha256: row.payloadSha256,
-        encryptedBytes: row.encryptedBytes,
-        prev: row.prev
-      })
-    );
-    if (row.hash !== expected) {
+    if (row.hash !== blobRowHash(row)) {
       errors.push(`blob index hash mismatch at ${row.blobId}`);
     }
     prev = row.hash;
   }
-  const sig = verifyBlobIndexSignature(workspace, trust);
+  const sig = defaultIndexSignature(workspace, prev);
   if (!sig.valid) {
     errors.push(`blob index signature invalid: ${sig.reason ?? "unknown reason"}`);
   }
-  return {
-    ok: errors.length === 0,
-    errors,
-    rows: rows.length
-  };
+  return { errors, rows };
+}
+
+export function verifyBlobIndexChain(workspace: string, trust?: TrustContext): { ok: boolean; errors: string[]; rows: number } {
+  const { errors, rows } = inspectBlobIndex(workspace, trust);
+  return { ok: errors.length === 0, errors, rows: rows.length };
 }
 
 export function blobPathFromId(blobId: string): string {

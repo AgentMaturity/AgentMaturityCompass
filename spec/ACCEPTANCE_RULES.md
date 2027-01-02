@@ -406,7 +406,11 @@ Integrity (`integrity: fail` with the code named):
    ledger, `A4_SLICE_TRUNCATED`).
 2. Audit rows. Each `evidence_event_id` resolves to an `audit` row whose meta has `auditType: "A4_STATE"`,
    `source: "a4-store"`, `trustTier: "SELF_REPORTED"` and this transition's `projectId` and `seq`
-   (`A4_AUDIT_ROW_UNBOUND`). Its `payload_sha256` equals `body_digest` and its inline payload, when present, is
+   (`A4_AUDIT_ROW_UNBOUND`). Each signed session ID must equal `a4-<projectId>-<seq>`. On an unlocked protected
+   ledger, authenticate the private metadata and compare both identifiers. A read-only keyless export with
+   sealed metadata must omit both identifiers from public metadata. Verify its exact signed session ID, public
+   tags, row signature, receipt and transition digest. This proves the binding without inspecting private
+   metadata or encrypted content. Its `payload_sha256` equals `body_digest` and its inline payload, when present, is
    `body_json`. Its `event_hash` is `sha256(prev_event_hash + canonicalMetadata + payload_sha256)` over the stored row
    (evidence-event rule 3), where `canonicalMetadata` is the canonical form of
    `{ id, ts, session_id, runtime, event_type, payload_path, payload_inline, meta_json }` with

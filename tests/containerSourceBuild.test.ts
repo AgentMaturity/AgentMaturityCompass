@@ -44,7 +44,7 @@ describe("container source build and runtime contracts", () => {
     expect(existsSync("deploy/compose/Dockerfile")).toBe(false);
   });
 
-  it("gives the build's tsc a heap limit that does not depend on the builder's memory (LIVE-DEPLOY-16)", () => {
+  it("gives build tools a heap limit that does not depend on the builder's memory (LIVE-DEPLOY-16)", () => {
     // V8 sizes its default heap from physical memory: in a 6 GB builder (the colima VM) tsc aborted with "heap out of
     // memory" (exit 134). 4096 MB is the default a 16 GB+ build host gets. Only the build step carries it.
     const file = read("Dockerfile");
@@ -74,7 +74,8 @@ describe("container source build and runtime contracts", () => {
       .map((entry) => entry.replace(/\/\*\*$/, "/"));
     // npm includes the parent README when a nested example is packed.
     if (packed.some((entry) => entry.startsWith("examples/"))) packed.push("examples/README.md");
-    const missing = [...assets.map((path) => statSync(path).isDirectory() ? `${path}/x` : path), ...receipts, ...packed].filter((path) => !covered(path));
+    // check:gates compares the action's default with the grade the shipped evidence can reach.
+    const missing = ["action.yml", ...assets.map((path) => statSync(path).isDirectory() ? `${path}/x` : path), ...receipts, ...packed].filter((path) => !covered(path));
     expect(missing).toEqual([]);
   });
 

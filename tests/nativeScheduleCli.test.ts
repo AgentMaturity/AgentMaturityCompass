@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { contextPluginDraft, writeContextPlugin } from "../src/a4/adaptContextPlugin.js";
+import * as profile from "../src/leases/regulatedProfile.js";
 import { initWorkspace } from "../src/workspace.js";
 import { registerAgentCommands } from "../src/cli-agent-commands.js";
 import { registerNativeScheduleCommands } from "../src/cli-native-schedule-commands.js";
@@ -56,14 +58,14 @@ describe("the native public management contract", () => {
     expect(timer).not.toHaveBeenCalled(); expect(output.log).not.toHaveBeenCalled();
   });
 
-  it("is hidden from help and the command inventory, labelled experimental and not qualified (D-12)", () => {
+  it("lists the signed scheduler in help and the public inventory after the two local six-hour checks", () => {
     const program = new Command();
     registerAgentCommands(program, io());
     const group = program.commands.find(command => command.name() === "native-schedule");
-    expect(group?.description()).toMatch(/^Experimental, not qualified: /);
-    expect(program.helpInformation()).not.toContain("native-schedule");
-    expect(buildCommandInventory(program).map(entry => entry.path).filter(path => path.startsWith("native-schedule"))).toEqual([]);
-    expect(buildCommandInventory(program, { includeInternal: true }).map(entry => entry.path)).toContain("native-schedule list");
+    expect(group?.description()).toMatch(/signed.*schedule/i);
+    expect(program.helpInformation()).toContain("native-schedule");
+    expect(buildCommandInventory(program).map(entry => entry.path))
+      .toEqual(expect.arrayContaining(["native-schedule list", "native-schedule run-due", "native-schedule trigger-key"]));
   });
 
   it("previews, signs a disabled definition, enables, disables and removes through current digest pins", async () => {
@@ -142,6 +144,37 @@ const textOnlyTransport: HttpTransport = async request => {
 };
 
 describe("public due execution reaches the existing native composed lifecycle", () => {
+  it("gives every scheduled round the signed rules once", async () => {
+    const dir = workspace();
+    saveSchedules(dir, [definition(true)]);
+    const draft = contextPluginDraft({ workspace: dir, agentId: "default", projectId: "planned", revisionNo: 3, answers: [], clocks: [] });
+    writeContextPlugin(dir, draft);
+    const text = (JSON.parse(draft.bytes) as { text: string }).text;
+    const { runComposedTurn } = await import("../src/kernel/agentLoopRunner.js");
+    const sent: string[] = [];
+    const command = cli(dir, { loadRuntime: async () => ({ runComposedTurn: options => runComposedTurn({ ...options, transport: request => {
+      sent.push(request.body.toString("utf8"));
+      return textOnlyTransport(request);
+    } }) }) });
+    await command.parse("run-due", ...executionArgs(pins(dir)));
+    expect(sent).toHaveLength(2);
+    for (const body of sent) expect(body.split(JSON.stringify(text).slice(1, -1))).toHaveLength(2);
+  });
+
+  it("stops a regulated schedule before dispatch when the signed rules cannot be read", async () => {
+    const dir = workspace();
+    saveSchedules(dir, [definition(true)]);
+    const draft = contextPluginDraft({ workspace: dir, agentId: "default", projectId: "planned", revisionNo: 3, answers: [], clocks: [] });
+    writeContextPlugin(dir, draft);
+    writeFileSync(draft.path, "{}");
+    vi.spyOn(profile, "regulatedLeaseProfile").mockReturnValue({ regulated: true, maxLeaseTtlMs: null, verified: true });
+    const runComposedTurn = vi.fn(async () => { throw new Error("unexpected dispatch"); });
+    const command = cli(dir, { loadRuntime: async () => ({ runComposedTurn }) });
+    await command.parse("run-due", ...executionArgs(pins(dir)));
+    expect(command.output.error).toHaveBeenCalledWith(expect.stringContaining("AMC cannot read the rules"));
+    expect(runComposedTurn).not.toHaveBeenCalled();
+  });
+
   it("runs bounded native child sessions, records their actual IDs, closes claims and does not repeat the same occurrence", async () => {
     const dir = workspace(); saveSchedules(dir, [definition(true)]);
     const { runComposedTurn } = await import("../src/kernel/agentLoopRunner.js");

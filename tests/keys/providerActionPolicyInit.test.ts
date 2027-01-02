@@ -121,7 +121,7 @@ describe("actual action policy init under config-purpose provider authority", ()
     const calls = f.fake.requests.filter(row => row.operation === "Sign"); expect(calls).toHaveLength(1);
     expect(calls[0]!.input.Message).toEqual(Buffer.from(sha256Hex(readFileSync(f.file)), "hex"));
     const before = f.pair();
-    expect(() => policy.initActionPolicy(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
+    expect(() => policy.initActionPolicy(f.workspace, candidate)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
     expect(() => policy.signActionPolicy(f.workspace)).toThrow(expect.objectContaining({ code: "KEY_PROVIDER_HELD" })); expect(f.pair()).toEqual(before);
   });
 

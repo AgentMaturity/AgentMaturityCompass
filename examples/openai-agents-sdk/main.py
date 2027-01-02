@@ -1,24 +1,12 @@
-"""
-OpenAI Agents SDK with AMC Integration
+"""OpenAI Agents SDK with fictional local lookup tools and an explicit AMC client."""
 
-Demonstrates the OpenAI Agents SDK (formerly Swarm-like patterns) with
-LLM calls routed through the AMC Gateway for evidence collection.
+import asyncio
+import sys
+from pathlib import Path
 
-The Agents SDK uses the OpenAI client, which reads OPENAI_BASE_URL
-from the environment — AMC integration is automatic.
-"""
-
-import os
-from openai import OpenAI
-from agents import Agent, Runner, function_tool
-
-# ─── AMC Integration ───────────────────────────────────────────────
-# AMC sets OPENAI_BASE_URL to route all API calls through the gateway.
-# The OpenAI client and Agents SDK read this automatically.
-gateway_url = os.environ.get("AMC_GATEWAY_URL") or os.environ.get("OPENAI_BASE_URL")
-if gateway_url:
-    print(f"[AMC] Routing LLM calls through gateway: {gateway_url}")
-# ────────────────────────────────────────────────────────────────────
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "frameworks"))
+from agents import Agent, OpenAIChatCompletionsModel, RunConfig, Runner, function_tool
+from amc_gateway import async_client, show_reply
 
 
 @function_tool
@@ -44,31 +32,27 @@ def get_population(city: str) -> str:
     return pop_data.get(city.lower(), f"No data for {city}")
 
 
-def main() -> None:
-    # Create an agent with tools
-    travel_agent = Agent(
-        name="TravelAdvisor",
-        instructions=(
-            "You are a travel advisor. Use the available tools to get weather "
-            "and population data, then give a brief travel recommendation."
-        ),
-        tools=[get_weather, get_population],
-        model="gpt-4o-mini",
-    )
-
-    print("=== OpenAI Agents SDK ===")
-
-    # Run the agent
-    result = Runner.run_sync(
-        travel_agent,
-        "Should I visit Tokyo or London this weekend?",
-    )
-
-    print(f"Agent response: {result.final_output}")
-    print(f"Tool calls made: {len(result.raw_responses)}")
-
-    print("\n[AMC] All LLM calls captured as evidence via gateway proxy.")
+async def main() -> None:
+    model, client = async_client()
+    async with client:
+        travel_agent = Agent(
+            name="TravelAdvisor",
+            instructions=(
+                "Use the fictional lookup tools for a short travel comparison. "
+                "Clearly label the information as fictional."
+            ),
+            tools=[get_weather, get_population],
+            model=OpenAIChatCompletionsModel(model=model, openai_client=client),
+        )
+        result = await Runner.run(
+            travel_agent,
+            "Compare fictional trips to Tokyo and London.",
+            run_config=RunConfig(tracing_disabled=True),
+            max_turns=3,
+        )
+        print(f"Model responses: {len(result.raw_responses)}")
+        show_reply(result.final_output)
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

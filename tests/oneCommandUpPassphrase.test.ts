@@ -1,16 +1,19 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seam = vi.hoisted(() => ({ vaultExists: false, opensWith: "", answers: {} as Record<string, unknown>, asked: [] as Array<{ name: string; validate?: (v: string) => unknown }>, events: [] as string[], remembered: null as null | { passphrase: string; backend: "file" } }));
-vi.mock("../src/vault/vault.js", () => ({ vaultExists: () => seam.vaultExists, vaultOpensWith: (_ws: string, passphrase: string) => passphrase === seam.opensWith }));
-vi.mock("inquirer", () => ({ default: { prompt: async (questions: Array<{ name: string; validate?: (v: string) => unknown }>) => {
+vi.mock("../src/vault/vault.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/vault/vault.js")>()), vaultExists: () => seam.vaultExists, vaultOpensWith: (_ws: string, passphrase: string) => passphrase === seam.opensWith }));
+vi.mock("inquirer", async importOriginal => ({
+  ...(await importOriginal<typeof import("inquirer")>()), default: { prompt: async (questions: Array<{ name: string; validate?: (v: string) => unknown }>) => {
   seam.asked.push(...questions);
   return Object.fromEntries(questions.map((question) => [question.name, seam.answers[question.name]]));
 } } }));
-vi.mock("../src/vault/passphraseStore.js", () => ({
+vi.mock("../src/vault/passphraseStore.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/vault/passphraseStore.js")>()),
   getRememberedVaultPassphrase: () => { seam.events.push("load"); return seam.remembered; },
   rememberEnabled: (env: NodeJS.ProcessEnv = process.env) => !["0", "false", "off", "no"].includes((env.AMC_VAULT_REMEMBER ?? "").trim().toLowerCase()),
   rememberedLocation: () => "the store",
@@ -18,7 +21,12 @@ vi.mock("../src/vault/passphraseStore.js", () => ({
   rememberVaultPassphrase: () => { seam.events.push("store"); return { backend: "file", location: "/home/x/.config/amc/vault-credentials.json" }; }
 }));
 
-import { ensureUpVaultPassphrase, printConsoleSignInStep } from "../src/studio/oneCommandUp.js";
+vi.mock("../src/cli-trust-pin-command.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli-trust-pin-command.js")>()),
+  offerMonitorPin: async (workspace: string, canPrompt: boolean) => { seam.events.push(`offer ${workspace} ${canPrompt}`); }
+}));
+
+import { ensureUpVaultPassphrase, finishUp, printConsoleSignInStep, printUpSummary } from "../src/studio/oneCommandUp.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
 
 const roots: string[] = [];
@@ -42,6 +50,76 @@ function logged(): string[] {
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => { const line = stripVTControlCharacters(args.join(" ")); lines.push(line); seam.events.push(line); });
   return lines;
 }
+
+// T-143: amc up asks about the monitor pin by the rule amc init uses, which needs to know whether the person typed the
+// passphrase in this command (the pin asks for it again at its own prompt).
+describe("whether amc up's passphrase was typed by the person", () => {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  afterEach(() => {
+    if (original) Object.defineProperty(process.stdin, "isTTY", original);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  });
+
+  it("is true for an entered or chosen-own passphrase, false for an exported, generated, remembered or saved one", async () => {
+    logged();
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true, writable: true });
+    seam.vaultExists = true; seam.opensWith = "the-real-vault-pass"; seam.answers = { entered: "the-real-vault-pass", rememberChoice: false };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(true);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.vaultExists = false; seam.answers = { choice: "custom", value: "my-own-passphrase", rememberChoice: false };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(true);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.answers = { choice: "auto" };
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", "exported");
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.remembered = { passphrase: "remembered-pass", backend: "file" }; seam.vaultExists = false;
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+    vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+    seam.remembered = null;
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true, writable: true });
+    expect(await ensureUpVaultPassphrase("/nonexistent/amc-up-ws", true)).toBe(false);
+  });
+});
+
+// T-143: the fresh start of amc up ends with the console sign-in step, then the pin offer last (the offer clears
+// AMC_VAULT_PASSPHRASE), asked by the one rule amc init uses.
+describe("the end of amc up", () => {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  afterEach(() => {
+    if (original) Object.defineProperty(process.stdin, "isTTY", original);
+    else delete (process.stdin as { isTTY?: boolean }).isTTY;
+  });
+
+  it("prints the sign-in step, then offers the pin, prompting only a person at a terminal who typed the passphrase", async () => {
+    const root = mkdtempSync(join(tmpdir(), "amc-up-finish-"));
+    roots.push(root);
+    logged();
+    Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true, writable: true });
+    await finishUp(root, "http://127.0.0.1:1/console", true);
+    expect(seam.events.length).toBe(2);
+    expect(seam.events[0]).toContain("Sign in to AMC");
+    expect(seam.events[1]).toBe(`offer ${root} true`);
+    seam.events = [];
+    await finishUp(root, "http://127.0.0.1:1/console", false);
+    expect(seam.events.at(-1)).toBe(`offer ${root} false`);
+    seam.events = [];
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true, writable: true });
+    await finishUp(root, "http://127.0.0.1:1/console", true);
+    expect(seam.events.at(-1)).toBe(`offer ${root} false`);
+  });
+
+  // A fresh amc up starts a real Studio daemon, so the wiring is checked in the source: the up action ends with finishUp.
+  it("is what the fresh-start path of the amc up action ends with", () => {
+    const cli = readFileSync(join(process.cwd(), "src", "cli.ts"), "utf8");
+    const upAction = cli.slice(cli.indexOf('.command("up")'), cli.indexOf('const hostCmd = program.command("host")'));
+    expect(upAction.trimEnd()).toMatch(/await finishUp\(workspace, `http:\/\/\$\{state\.host\}:\$\{state\.apiPort\}\/console`, typedPassphrase, linked\);\n\s*\}\);$/);
+    // The separate foreground console also prints sign-in help. Up delegates the whole step to finishUp.
+    expect(upAction).not.toContain("printConsoleSignInStep(");
+  });
+});
 
 describe("amc up in a non-interactive shell (B1)", () => {
   const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -164,7 +242,7 @@ describe("amc up in a terminal with a vault that already exists", () => {
   it("offers the passphrase bare amc saved only when it opens the vault, and uses it on a yes", async () => {
     seam.answers = { useSaved: true, rememberChoice: false };
     logged();
-    await ensureUpVaultPassphrase(workspaceWithSavedFile("the-real-vault-pass"), true);
+    expect(await ensureUpVaultPassphrase(workspaceWithSavedFile("the-real-vault-pass"), true), "a saved passphrase was not typed").toBe(false);
     expect(seam.asked.map((question) => question.name)).toEqual(["useSaved", "rememberChoice"]);
     // No key set committed on this machine (a clone, a copy, a 1.x vault): "no" is the default answer (SH-SANDBOX-07).
     expect((seam.asked[0] as { default?: boolean }).default).toBe(false);
@@ -281,6 +359,17 @@ describe("amc up with AMC_VAULT_PASSPHRASE_FILE", () => {
 });
 
 describe("amc up names the console sign-in step (B2)", () => {
+  it("prints no setup or pin instructions after showing a chat link", async () => {
+    const workspace = mkdtempSync(join(tmpdir(), "amc-up-browser-"));
+    roots.push(workspace);
+    const lines = logged();
+    await finishUp(workspace, "http://127.0.0.1:3212/console", false, true);
+    const printed = lines.join("\n");
+    expect(printed).toBe("");
+    expect(printed).not.toContain("amc user init");
+    expect(printed).not.toContain("AMC_VAULT_PASSPHRASE");
+  });
+
   it("says how to create the first account while none exists, and nothing after", () => {
     const workspace = mkdtempSync(join(tmpdir(), "amc-up-signin-"));
     roots.push(workspace);
@@ -297,4 +386,94 @@ describe("amc up names the console sign-in step (B2)", () => {
     printConsoleSignInStep(workspace, "http://127.0.0.1:3212/console");
     expect(lines).toEqual([]);
   });
+});
+
+it.each(["new", "running", "linked", "untrusted"])("up gives the person the address and next step for a %s start", async kind => {
+  const workspace = mkdtempSync(join(tmpdir(), "amc-up-summary-"));
+  roots.push(workspace);
+  const out: string[] = [], errors: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation(text => { out.push(String(text)); return true; });
+  vi.spyOn(process.stderr, "write").mockImplementation(text => { errors.push(String(text)); return true; });
+  vi.spyOn(await import("../src/diagnostic/runReportResolution.js"), "latestRunSummary").mockReturnValue(null);
+  const inbox = vi.spyOn(await import("../src/approvals/approvalInbox.js"), "listApprovalInbox").mockReturnValue([]);
+  const state = { pid: process.pid, startedTs: Date.now(), host: kind === "running" ? "::1" : "127.0.0.1",
+    currentAgent: "desk", apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0,
+    logFile: join(workspace, "up.log"), vaultUnlocked: true, untrustedConfig: kind === "untrusted" };
+  expect(await printUpSummary(workspace, state, kind === "linked", kind === "running")).toBe(false);
+  if (kind === "linked") expect(out.join("")).not.toMatch(/http:|amc down/);
+  else {
+    expect(out[0]).toBe(kind === "running" ? "AMC is already running in this folder. Open http://[::1]:51327/console\n" : "AMC is running. Open http://127.0.0.1:51327/console\n");
+    expect(out.at(-1)).toBe("To stop AMC, type amc down. More addresses: amc status.\n");
+  }
+  if (kind === "untrusted") {
+    expect(inbox).not.toHaveBeenCalled();
+    expect(errors.join("")).toContain("AMC could not check some signed settings. Type amc doctor.");
+    expect(out.join("")).not.toContain("Latest score");
+  } else {
+    expect(out.join("")).toContain("Nothing from desk waits for your yes.\n");
+    expect(out.join("")).toContain("desk: AMC is not set up in this folder yet. Open a chat here, and AMC sets it up. Open a chat: amc chat\n");
+  }
+});
+
+it.each([true, false])("without a terminal amc up explains how to open the vault with a local passphrase file present (%s)", async kept => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-kept-")));
+  roots.push(workspace);
+  mkdirSync(join(workspace, ".amc"));
+  const file = join(workspace, ".amc", "local-vault-passphrase");
+  if (kept) writeFileSync(file, "amc-kept-fixture", { mode: 0o600 });
+  seam.vaultExists = true;
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  const tty = process.stdin.isTTY;
+  try {
+    process.stdin.isTTY = false;
+    const result: unknown = await ensureUpVaultPassphrase(workspace, true, true).catch((error: unknown) => error);
+    expect(result).toBeInstanceOf(Error);
+    const { message } = result as Error;
+    expect(message.includes(`AMC keeps it in ${file} and uses it only after your yes.`)).toBe(kept);
+    expect(message).toContain("Type amc up in a terminal");
+    expect(message).toContain("Without a terminal, run: export AMC_VAULT_PASSPHRASE=");
+    expect(message).not.toContain("amc-kept-fixture");
+    expect(process.env.AMC_VAULT_PASSPHRASE).toBeUndefined();
+    expect(seam.asked).toEqual([]);
+  } finally { process.stdin.isTTY = tty; }
+});
+
+it.each([
+  ["first", "default", 0, "Nothing waits", "AMC has not measured this agent yet.", "Measure now: amc run --score-only"],
+  ["unverified", "desk", 1, "1 request from desk waits", "The saved measurement does not pass its check", "Measure now: amc --agent desk run --score-only"],
+  ["unpinned", "default", 2, "2 requests wait", "nobody has confirmed the key", "Confirm the key: amc trust pin-monitor"],
+  ["little", "desk", 2, "2 requests from desk wait", "it has seen too little work for a level", "Measure now: amc --agent desk run --score-only"],
+  ["ready", "default", 1, "1 request waits", "This agent is at level 3.0 of 5. Skills is its weakest area.", "Make it better: amc improve"]
+] as const)("amc up gives pending requests and the Score card's first step for %s", async (kind, agentId, count, requests, sentence, command) => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-up-score-")));
+  roots.push(workspace);
+  mkdirSync(join(workspace, ".amc"));
+  vi.stubEnv("AMC_AGENT_ID", undefined);
+  const reports = await import("../src/diagnostic/runReportResolution.js");
+  const monitor = await import("../src/trust/monitorPin.js");
+  const approvals = await import("../src/approvals/approvalInbox.js");
+  vi.spyOn(reports, "latestRunSummary").mockReturnValue(null);
+  const report = { ts: 1, evidenceCoverage: 1, evidenceReadiness: { claimEligible: kind === "ready" },
+    layerScores: [{ layerName: "Rules", avgFinalLevel: 4 }, { layerName: "Skills", avgFinalLevel: 2 }] };
+  vi.spyOn(reports, "latestDisplayRun").mockReturnValue(kind === "first" ? null : { verified: kind !== "unverified",
+    report: report as import("../src/types.js").DiagnosticReport });
+  vi.spyOn(monitor, "monitorPinStatus").mockReturnValue({ pinned: kind !== "unpinned" } as import("../src/trust/monitorPin.js").MonitorPinStatus);
+  const inbox = vi.spyOn(approvals, "listApprovalInbox").mockReturnValue(Array.from({ length: count }, () => ({ status: "PENDING" } as import("../src/approvals/approvalInbox.js").ApprovalInboxItem)));
+  const lines: string[] = [];
+  vi.spyOn(process.stdout, "write").mockImplementation(text => { lines.push(String(text)); return true; });
+  const state = { pid: process.pid, startedTs: Date.now(), host: "127.0.0.1", currentAgent: agentId,
+    apiPort: 51327, gatewayPort: 0, proxyPort: 0, dashboardPort: 0, logFile: "", vaultUnlocked: true, untrustedConfig: false };
+  await printUpSummary(workspace, state, true, false);
+  expect(inbox).toHaveBeenCalledWith(expect.objectContaining({ workspace, agentId, status: "PENDING" }));
+  expect(lines[0]).toBe(`${requests} for your yes.\n`);
+  expect(lines[1]).toContain(sentence);
+  expect(lines[1]?.startsWith("desk: ")).toBe(agentId === "desk");
+  expect(lines[1]?.trim()).toMatch(new RegExp(command + "$"));
+  expect(lines.join("")).not.toContain("--agent default");
+  if (kind === "first") {
+    lines.length = 0;
+    expect(await printUpSummary(workspace, state, false, false, true)).toBe(false);
+    expect(lines.join("")).not.toContain("Measure now");
+    expect(lines.join("")).toContain("Nothing waits for your yes.");
+  }
 });

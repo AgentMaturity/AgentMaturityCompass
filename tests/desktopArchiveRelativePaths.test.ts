@@ -34,7 +34,8 @@ exec "${real}" "$@"
 
 function standInNpmTarball(): string {
   const src = join(dir, "src");
-  for (const file of ["package/package.json", "package/dist/cli.js", "package/scripts/postinstall.js", "package/LICENSE"]) {
+  for (const file of ["package/package.json", "package/dist/cli.js", "package/scripts/postinstall.js", "package/LICENSE",
+    "package/THIRD_PARTY_NOTICES", "package/dist/console/assets/look/fonts/jbmono-latin.woff2", "package/dist/console/assets/look/fonts/OFL.txt"]) {
     mkdirSync(join(src, file, ".."), { recursive: true });
     writeFileSync(join(src, file), "{}\n");
   }

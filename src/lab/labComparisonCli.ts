@@ -10,7 +10,7 @@ export function printLabComparison(pairs: ReadonlyArray<Required<LabComparisonPa
       if (p.missingDimensions[side].length) console.log(chalk.yellow(`    Missing ${side} dimensions: ${p.missingDimensions[side].join(", ")}`));
     }
     for (const [dim, delta] of Object.entries(p.deltas)) {
-      const color = delta > 0 ? chalk.green : delta < 0 ? chalk.red : chalk.white;
+      const color = delta > 0 ? chalk.green : delta < 0 ? chalk.red : chalk.reset;
       console.log(color(`    ${dim}: ${delta > 0 ? "+" : ""}${(delta * 100).toFixed(1)}%`));
     }
   }

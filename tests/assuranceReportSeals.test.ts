@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { OrgSseHub } from "../src/org/orgSse.js";
+import { emitMeasuredAssuranceBreach } from "../src/assurance/assuranceSse.js";
+
 import { assuranceReadinessGate } from "../src/assurance/assuranceControlPlane.js";
 import { latestAssuranceByPack } from "../src/assurance/assuranceRunner.js";
 import { issueCertificate, verifyCertificate } from "../src/assurance/certificate.js";
@@ -23,12 +26,15 @@ import { workspaceKeyTrust, pinWorkspaceMonitor } from "./helpers/trustContext.j
  */
 const dirs: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
 function workspace(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "amc-assurance-seals-")));
   dirs.push(dir);
+  // This new installation has its own monitor. Never compare it to the previous fixture's operator pin.
+  vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   initWorkspace({ workspacePath: dir, trustBoundaryMode: "isolated" });
   pinWorkspaceMonitor(dir); // the operator pins the monitor key recorded at creation
   return dir;
@@ -48,6 +54,30 @@ function plantUnsealed(dir: string, id: string, ts: number, overall: number): vo
 }
 
 describe("assurance readers take sealed reports only, and a refused newer report blocks", () => {
+  test("the alert stream distinguishes an ungraded check from a measured zero", () => {
+    const hub = new OrgSseHub();
+    const events = vi.spyOn(hub, "emit");
+    try {
+      for (const score of [
+        { status: "INSUFFICIENT_EVIDENCE", riskAssuranceScore: 0 }, { status: "ERROR", riskAssuranceScore: 0 },
+        { status: "FAIL", riskAssuranceScore: null }, { status: "PASS", riskAssuranceScore: 99 }
+      ]) emitMeasuredAssuranceBreach(hub, score);
+      expect(events).not.toHaveBeenCalled();
+      emitMeasuredAssuranceBreach(hub, { status: "FAIL", riskAssuranceScore: 0 });
+      expect(events).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "ASSURANCE_THRESHOLD_BREACH" }));
+    } finally { events.mockRestore(); }
+  });
+
+  test("a sealed but ungraded run blocks readiness without a threshold verdict", () => {
+    const dir = workspace();
+    writeProvenancedAssuranceReport(dir, { name: "inconclusive", ts: Date.now() - 5_000,
+      packs: [{ packId: "injection", scenarios: [{ scenarioId: "s1", pass: false, inconclusive: true }] }] });
+    const gate = assuranceReadinessGate(dir);
+    expect(gate).toMatchObject({ ok: false, latestStatus: "INSUFFICIENT_EVIDENCE", latestRunId: "inconclusive" });
+    expect(gate.reasons).toContain("ASSURANCE_INSUFFICIENT_EVIDENCE");
+    expect(gate.reasons).not.toContain("ASSURANCE_THRESHOLD_BREACH");
+  });
+
   test("the readiness gate is not passed by a planted unsealed latest report", () => {
     const dir = workspace();
     writeProvenancedAssuranceReport(dir, { name: "sealed-low", ts: Date.now() - 60_000, packs: [{ packId: "injection", scenarios: [{ pass: true, score0to100: 40 }], score0to100: 40 }] });

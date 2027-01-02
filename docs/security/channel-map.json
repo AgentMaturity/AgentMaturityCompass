@@ -1,12 +1,14 @@
 {
   "version": 1,
-  "verifiedAt": "2026-10-07",
-  "commit": "e25cce1a03b17a023d4aadfbcdb71dfe653db87a",
+  "verifiedAt": "2026-12-14",
+  "commit": "e6e4a4c67057e0c4e7e87299f8c6067f0238449a",
   "channels": [
     {
       "id": "tool-pipeline",
       "name": "Tool pipeline",
       "enforcementPoints": [
+        { "path": "src/tools/toolPipeline.ts", "symbol": "recorderFailure" },
+        { "path": "src/runtime/killSwitch.ts", "symbol": "killSwitchDenial" },
         { "path": "src/tools/toolPipeline.ts", "symbol": "ToolPipeline" },
         { "path": "src/tools/toolPipeline.ts", "symbol": "askApproval" },
         { "path": "src/agent/agentToolset.ts", "symbol": "agentToolset" },
@@ -20,8 +22,8 @@
       "evidence": "Tool evidence rows: audit TOOL_CALL_ALLOWED, TOOL_CALL_DENIED or TOOL_CALL_FAILED, a metric row and a stdout descriptor, written by the composed recorder; for an authorized call each carries authorizationId and authorizationDigest, and one AUTHORIZATION_RECORD row holds the record; one EFFECTIVE_POLICY audit row and a signed .amc/effective-policy/<receiptId>.json per native session and guard set (compiled policy digest and revision, controls with enforcement and boundary, guard labels, guardrails, downgrades), cited in every authorization record's evidenceRefs",
       "status": "enforced",
       "bypasses": [
-        "A recorder that throws after the body ran is swallowed in ToolPipeline.execute; the effect stands and its row is missing",
-        "Exceptions and break-glass are not part of the authorization record (P2-24); tenant and deployment ids stay unregistered because the compiled plan does not carry them",
+        "A failed evidence write stops later calls through the affected pipeline. A completed external effect still needs independent reconciliation.",
+        "A signed exception or break-glass event requires separate review. A kill cannot cancel a completed external effect.",
         "A workspace with no active compiled plan runs without one; its receipts record the downgrade no_compiled_policy",
         "Egress and deletion rules of a compiled plan are carried on the policy object and not enforced (P2-01); receipts label them enforcement none",
         "The kernel tool service (src/kernel/services/toolServices.ts) enforces the compiled policy but writes no effective-policy receipt; it has no session writer"
@@ -189,6 +191,13 @@
       "id": "studio",
       "name": "Studio API and UI",
       "enforcementPoints": [
+        { "path": "src/studio/otlpIngress.ts", "symbol": "otlpIngress" },
+        { "path": "src/workspaces/workspaceRouter.ts", "symbol": "directLocalOtlp" },
+        { "path": "src/watch/otlpReceiver.ts", "symbol": "handleOtlpHttp" },
+        { "path": "src/bridge/bridgeAuth.ts", "symbol": "verifyBridgeLease" },
+        { "path": "src/watch/traceSessionLink.ts", "symbol": "sourceSessionLinker" },
+        { "path": "src/studio/adminToken.ts", "symbol": "studioAdminAuthority" },
+        { "path": "src/studio/agentTokenIndex.ts", "symbol": "matchAgent" },
         { "path": "src/studio/studioServer.ts", "symbol": "authenticate" },
         { "path": "src/studio/nativeAdmission.ts", "symbol": "nativeCsrfTokenForSession" },
         { "path": "src/studio/nativeAdmission.ts", "symbol": "nativeAllowedBrowserOrigins" },
@@ -199,18 +208,84 @@
         { "path": "src/a4/a4Router.ts", "symbol": "a4PreviewEnabled" },
         { "path": "src/a4/a4Router.ts", "symbol": "handleA4Route" }
       ],
-      "evidence": "Native task events",
+      "evidence": "Native task events and self-reported project trace receipts",
       "status": "enforced",
       "bypasses": [
+        "Remote OTLP relies on a named proxy to report TLS and the actual client. A signed report cannot establish the truth of a producer-supplied conversation ID.",
         "Claim kinds are not yet labelled on Studio and API output"
       ],
       "owners": ["P0-23", "D-06"],
       "asi": ["ASI03", "ASI09"]
     },
     {
+      "id": "cli-bridge",
+      "name": "Studio command bridge",
+      "enforcementPoints": [
+        { "path": "src/studio/cliBridge.ts", "symbol": "isCliBridgePath" },
+        { "path": "src/studio/cliBridge.ts", "symbol": "cliExecRefusal" },
+        { "path": "src/studio/cliBridge.ts", "symbol": "cliBatchRefusal" },
+        { "path": "src/studio/cliBridge.ts", "symbol": "isHostModeRefusedPath" },
+        { "path": "src/studio/studioServer.ts", "symbol": "isHostModeRefusedPath" },
+        { "path": "src/utils/providerKeys.ts", "symbol": "bridgedCliChildEnv" }
+      ],
+      "evidence": "Route refusals and command outcomes. Individual commands can leave their own signed records.",
+      "status": "enforced",
+      "bypasses": ["A response alone cannot prove which effects completed. Review the operator, grant and service logs."],
+      "owners": ["T-002", "T-094", "T-096"],
+      "asi": ["ASI02", "ASI03"]
+    },
+    {
+      "id": "pack-registry",
+      "name": "Pack registry",
+      "enforcementPoints": [
+        { "path": "src/packs/packRegistry.ts", "symbol": "PackRegistryServer" },
+        { "path": "src/packs/packPublication.ts", "symbol": "publishRequest" },
+        { "path": "src/packs/packPublication.ts", "symbol": "publisherDigest" }
+      ],
+      "evidence": "Read-only default, publication decisions, package metadata and content hashes.",
+      "status": "enforced",
+      "bypasses": ["Publishers share an operator-managed credential. A hash does not establish regulatory coverage."],
+      "owners": ["T-095"],
+      "asi": ["ASI04"]
+    },
+    {
+      "id": "plugin-registry",
+      "name": "Plugin registry",
+      "enforcementPoints": [
+        { "path": "src/plugins/pluginRegistry.ts", "symbol": "servePluginRegistry" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "resolveRegistryRequest" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "storeRegistryKey" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "rotateRegistryKey" }
+      ],
+      "evidence": "Signed index and allowlisted public artifacts. Verify the index against a separate trust anchor.",
+      "status": "enforced",
+      "bypasses": ["Distribution is public to reachable clients. Key custody and independent pin distribution belong to the operator."],
+      "owners": ["T-093"],
+      "asi": ["ASI04"]
+    },
+    {
+      "id": "bench-registry",
+      "name": "Benchmark registry",
+      "enforcementPoints": [
+        { "path": "src/bench/benchRegistryServer.ts", "symbol": "serveBenchRegistry" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "resolveRegistryRequest" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "storeRegistryKey" },
+        { "path": "src/registry/staticRegistry.ts", "symbol": "rotateRegistryKey" }
+      ],
+      "evidence": "Signed index and allowlisted public artifacts. Verify the index against a separate trust anchor.",
+      "status": "enforced",
+      "bypasses": ["Distribution is public to reachable clients. Key custody and independent pin distribution belong to the operator."],
+      "owners": ["T-093"],
+      "asi": ["ASI04"]
+    },
+    {
       "id": "cli",
       "name": "CLI",
       "enforcementPoints": [
+        { "path": "src/cli/initPassphrase.ts", "symbol": "generatedPassphraseForInit" },
+        { "path": "src/vault/vaultCli.ts", "symbol": "changeVaultPassphraseInteractive" },
+        { "path": "src/ops/retention/retentionRun.ts", "symbol": "runRetentionSync" },
+        { "path": "src/residency/deletionGate.ts", "symbol": "withDeletionGate" },
         { "path": "src/cli.ts", "symbol": "skipVault" },
         { "path": "src/vault/vault.ts", "symbol": "unlockVault" },
         { "path": "src/a4/a4Identity.ts", "symbol": "resolveA4LoginPrincipal" }
@@ -219,7 +294,7 @@
       "status": "advisory",
       "bypasses": [
         "Authority is local file access plus the vault passphrase; the operator is trusted",
-        "amc init --skip-vault sets AMC_VAULT_PASSPHRASE to \"skip-vault-\" plus Date.now(), a guessable passphrase"
+        "An operator must protect any automatically generated passphrase, its recovery copies and the machine account."
       ],
       "owners": ["P0-22"],
       "asi": ["ASI03", "ASI09"]
@@ -291,6 +366,8 @@
       "id": "helm-compose",
       "name": "Helm and Compose",
       "enforcementPoints": [
+        { "path": "Dockerfile", "symbol": "NODE_IMAGE" },
+        { "path": "docker/Dockerfile.quickstart", "symbol": "NODE_IMAGE" },
         { "path": "deploy/helm/amc/templates/secret.yaml", "symbol": "createSecret" },
         { "path": "deploy/helm/amc/templates/_helpers.tpl", "symbol": "amc.bootstrapValue" },
         { "path": "deploy/compose/docker-compose.yml", "symbol": "AMC_VAULT_PASSPHRASE_FILE" }
@@ -298,8 +375,8 @@
       "evidence": "Render refusals; helm test and deploy-verify results the operator keeps",
       "status": "advisory",
       "bypasses": [
-        "A workspace bootstrapped by chart 0.1.0 keeps the published vault passphrase; no amc vault command changes a passphrase",
-        "Compose reads file secrets the operator must create; nothing checks them"
+        "A workspace provisioned with an old shared secret requires an operator to change its passphrase and assess signing key exposure.",
+        "A build argument can override the default pinned image. Operators must review the resolved deployment and its file secrets."
       ],
       "owners": ["P0-35", "P0-37"],
       "asi": ["ASI04"]
@@ -351,7 +428,7 @@
       "failure": "Legal hold unknown at deletion",
       "behaviour": "Deny at the deletion executor",
       "evidenceState": "Denied",
-      "tests": [],
+      "tests": ["tests/compliance/dataResidencyPersistence.test.ts", "tests/keys/asyncRetentionPublication.test.ts"],
       "owners": ["P2-01"]
     },
     {

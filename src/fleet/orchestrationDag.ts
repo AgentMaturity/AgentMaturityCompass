@@ -13,6 +13,7 @@ import { z } from "zod";
 import { sha256Hex } from "../utils/hash.js";
 import { canonicalize } from "../utils/json.js";
 import { ensureDir, pathExists, writeFileAtomic } from "../utils/fs.js";
+import { childPath } from "../utils/pathSafety.js";
 import { getSigningKey, signHexDigest } from "../crypto/keys.js";
 import { fleetRoot } from "./paths.js";
 import { withControlFileLock } from "../lifecycle/controlFileLock.js";
@@ -81,7 +82,7 @@ function dagDir(workspace: string): string {
 }
 
 function dagFilePath(workspace: string, dagId: string): string {
-  return join(dagDir(workspace), `${dagId}.json`);
+  return childPath(dagDir(workspace), "the call graphs folder", `${dagId}.json`);
 }
 
 // ---------------------------------------------------------------------------

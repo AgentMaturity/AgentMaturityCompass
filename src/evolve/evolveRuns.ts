@@ -27,6 +27,7 @@ import { SessionService } from "../session/sessionService.js";
 import { writeFileAtomic } from "../utils/fs.js";
 import { loadSessionEventHistory } from "../session/sessionEventHistory.js";
 import { readEventPayload } from "../session/eventPayload.js";
+import { closedRecordWords } from "../session/startRefusal.js";
 import { parseCanonicalJson } from "../utils/json.js";
 import { sha256Hex } from "../utils/hash.js";
 import { amcVersion } from "../version.js";
@@ -162,7 +163,8 @@ export async function probe(ctx: LoopContext, input: { label: string; loaded: Lo
   ctx.onProgress?.(`running ${input.label}`);
   const record = await abstainOnError("run-error", async () => {
     const { results, resultsSha256, json } = await runEvalSuite({ workspace: ctx.workspace, loaded: input.loaded, provider: ctx.provider, attempts: ctx.attempts, agentId: ctx.agentId,
-      persona: input.persona, opaqueAttemptDirs: true, resume: false, ...(input.taskIds === undefined ? {} : { taskIds: input.taskIds }),
+      persona: input.persona, opaqueAttemptDirs: true, protectEvaluationInputs: true, resume: false,
+      ...(input.taskIds === undefined ? {} : { taskIds: input.taskIds }),
       ...(ctx.attemptTransport === undefined ? {} : { stubTransport: ctx.attemptTransport }) });
     mkdirSync(join(loopDir(ctx.workspace, ctx.loopId), "runs"), { recursive: true });
     writeFileAtomic(join(loopDir(ctx.workspace, ctx.loopId), "runs", `${results.runId}.json`), json, 0o600);
@@ -219,6 +221,10 @@ function stageRows(workspace: string, sessionId: string): { rows: StageRow[]; ha
     const meta = JSON.parse(row.meta_json) as Record<string, unknown>;
     if (meta.kind !== "improvement/stage" || row.event_type !== "audit") return [];
     const payload = readEventPayload(workspace, row);
+    if (payload.status === "missing") {
+      const closed = closedRecordWords(workspace, [row]);
+      if (closed) throw new Error(closed);
+    }
     if (payload.status !== "ok" || sha256Hex(payload.bytes) !== row.payload_sha256) throw new Error("a journal stage payload does not verify");
     return [{ meta, value: parseCanonicalJson(payload.bytes) as Record<string, unknown> }];
   });

@@ -3,12 +3,12 @@ import { URL } from "node:url";
 import { resolve } from "node:path";
 import type { UserRole } from "../auth/roles.js";
 import type { ActionClass } from "../types.js";
-import { sessionFromRequest } from "../auth/authApi.js";
-import { parseCookieHeader } from "../auth/sessionTokens.js";
+import { sessionFromRequest, signInFrom } from "../auth/authApi.js";
 import { nativeCsrfTokenForSession } from "./nativeAdmission.js";
 import { authenticateStudioAgent } from "./agentCredentialAuth.js";
 import { loadGatewayConfig } from "../gateway/config.js";
 import { extractLeaseCarrier } from "../leases/leaseCarriers.js";
+import { recordRefusedLease } from "../leases/leaseRefusalAudit.js";
 import { readRevokedLeaseIds } from "../leases/leaseStore.js";
 import { verifyLeaseToken } from "../leases/leaseVerifier.js";
 import { workspaceIdFromDirectory } from "../workspaces/workspaceId.js";
@@ -25,6 +25,8 @@ export interface AuthContext {
   username: string | null;
   userId: string | null;
   nativeCsrfToken: string | null;
+  staticGrantId?: string;
+  thisComputer?: true;
   sessionAuthSource?: "LOCAL_USER" | "WORKSPACE_ROUTER";
 }
 
@@ -63,17 +65,18 @@ export function authenticate(req: IncomingMessage, workspace: string, adminToken
       username: session.payload.username,
       userId: session.payload.userId,
       nativeCsrfToken: nativeCsrfTokenForSession(session.payload),
+      ...(session.payload.scope === "this_computer" && { thisComputer: true }),
       sessionAuthSource: session.authSource
     };
   }
 
   const agent = authenticateStudioAgent({
     workspace, headers: req.headers, rawHeaders: req.rawHeaders,
-    url: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`),
+    url: new URL(req.url ?? "/", "http://studio.invalid"),
     allowQueryCarrier: leaseQueryCarrierEnabled(workspace)
   });
   return agent === null ? null : {
-    isAdmin: false, agentId: agent.agentId, scopes: agent.scopes,
+    isAdmin: false, agentId: agent.agentId, scopes: agent.scopes, staticGrantId: agent.staticGrantId,
     roles: new Set(["AGENT"]), username: agent.username,
     userId: null, nativeCsrfToken: null
   };
@@ -81,6 +84,17 @@ export function authenticate(req: IncomingMessage, workspace: string, adminToken
 
 export function hasScope(auth: AuthContext, scope: string): boolean {
   return auth.isAdmin || auth.scopes.has("*") || auth.scopes.has(scope);
+}
+
+function carriedLease(workspace: string, req: IncomingMessage): { leaseToken: string | null; path: string } {
+  const url = new URL(req.url ?? "/", "http://studio.invalid");
+  return { leaseToken: extractLeaseCarrier({ headers: req.headers, url, allowQueryCarrier: leaseQueryCarrierEnabled(workspace) }).leaseToken, path: url.pathname };
+}
+
+/** For a route that refuses an agent's lease by its scopes, before verifyLeaseForScope looks at it. */
+export function recordScopeRefusal(workspace: string, req: IncomingMessage, scope: string): void {
+  const { leaseToken, path } = carriedLease(workspace, req);
+  if (leaseToken) recordRefusedLease({ workspace, source: "studio", token: leaseToken, reason: `lease scope denied: ${scope}`, path });
 }
 
 export function verifyLeaseForScope(params: {
@@ -92,13 +106,7 @@ export function verifyLeaseForScope(params: {
   model?: string | null;
   actionClass?: ActionClass;
 }): { ok: true } | { ok: false; status: number; error: string } {
-  const parsedUrl = new URL(params.req.url ?? "/", `http://${params.req.headers.host ?? "127.0.0.1"}`);
-  const carrier = extractLeaseCarrier({
-    headers: params.req.headers,
-    url: parsedUrl,
-    allowQueryCarrier: leaseQueryCarrierEnabled(params.workspace)
-  });
-  const leaseToken = carrier.leaseToken ?? undefined;
+  const { leaseToken, path } = carriedLease(params.workspace, params.req);
   if (!leaseToken) {
     return {
       ok: false,
@@ -129,6 +137,7 @@ export function verifyLeaseForScope(params: {
   });
   if (!verification.ok) {
     const message = verification.error ?? "lease verification failed";
+    recordRefusedLease({ workspace: params.workspace, source: "studio", token: leaseToken, reason: message, path });
     const status = message.includes("scope denied") ||
       message.includes("route denied") ||
       message.includes("model denied") ||
@@ -155,9 +164,9 @@ export class StudioToolhubIntentAuthorityError extends Error {
 export function captureStudioToolhubIntentAuthority(req: IncomingMessage, options: { workspace: string; token: string },
   agentId: string, expectedIdentity: Pick<AuthContext, "isAdmin" | "userId" | "agentId">) {
   const originalWorkspace = options.workspace, workspace = resolve(originalWorkspace), token = options.token;
-  const identity = { ...expectedIdentity }, method = req.method, pathname = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).pathname;
+  const identity = { ...expectedIdentity }, method = req.method, pathname = new URL(req.url ?? "/", "http://studio.invalid").pathname;
   const carrier = () => extractLeaseCarrier({ headers: req.headers,
-    url: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`), allowQueryCarrier: leaseQueryCarrierEnabled(originalWorkspace) });
+    url: new URL(req.url ?? "/", "http://studio.invalid"), allowQueryCarrier: leaseQueryCarrierEnabled(originalWorkspace) });
   const originalCarrier = canonicalize(carrier());
   // Authentication may consume several credentials while the lease reader selects only its first carrier.
   // Keep exact consumed values private; this comparison never supplies authentication or permission.
@@ -165,7 +174,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
   const credentialInputs = () => {
     const admin = req.headers["x-amc-admin-token"];
     if (identity.isAdmin) return canonicalize({ admin });
-    const session = parseCookieHeader(req.headers.cookie, "amc_session");
+    const session = signInFrom(workspace, req.headers.cookie);
     if (identity.agentId === null) return canonicalize({ admin, session });
     const names: string[] = [];
     for (let index = 0; index < req.rawHeaders.length; index += 2) {
@@ -175,7 +184,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
     return canonicalize({ admin, session,
       headers: securityHeaders.map(name => [name, req.headers[name] ?? null]),
       names: names.sort(),
-      query: new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).searchParams.getAll("amc_lease") });
+      query: new URL(req.url ?? "/", "http://studio.invalid").searchParams.getAll("amc_lease") });
   };
   const originalCredentials = credentialInputs();
   const assertOriginalCredentials = () => {
@@ -188,7 +197,7 @@ export function captureStudioToolhubIntentAuthority(req: IncomingMessage, option
     try {
       if (options.workspace !== originalWorkspace || resolve(originalWorkspace) !== workspace || options.token !== token
         || req.method !== method || method !== "POST"
-        || new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`).pathname !== pathname || pathname !== "/toolhub/intent")
+        || new URL(req.url ?? "/", "http://studio.invalid").pathname !== pathname || pathname !== "/toolhub/intent")
         throw new StudioToolhubIntentAuthorityError(401, "original tool intent request authority changed while signing");
       const current = authenticate(req, originalWorkspace, token);
       if (current === null || current.isAdmin !== identity.isAdmin || current.userId !== identity.userId || current.agentId !== identity.agentId)

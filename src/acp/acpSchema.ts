@@ -35,6 +35,7 @@ export const ACP_INBOUND_SHAPES = [
   "NewSessionRequest",
   "LoadSessionRequest",
   "ForkSessionRequest",
+  "ListSessionsRequest",
   "PromptRequest",
   "CancelNotification",
   /** The client's reply to our `session/request_permission` (SH-UI-04). */

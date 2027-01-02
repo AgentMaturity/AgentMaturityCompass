@@ -21,10 +21,13 @@ function readSignedControlJournalCore<T>(input: {
   journalDir: string;
   parsePayload: (payload: unknown) => T;
   allowUncommittedTail?: boolean;
+  archivedEntries?: ReadonlyMap<number, Uint8Array>;
 }): SignedControlJournalSnapshot<T> {
   const checkpointDir = controlCheckpointDir(input.workspace, input.controlKind);
   const checkpointRevisions = numberedJsonRevisions(checkpointDir);
-  const localRevisionCandidates = numberedJsonRevisions(input.journalDir);
+  const localRevisionCandidates = input.archivedEntries
+    ? [...input.archivedEntries.keys()].sort((a, b) => a - b)
+    : numberedJsonRevisions(input.journalDir);
   const trustPin = readTrustPin(input.workspace, input.controlKind);
   if (checkpointRevisions.length === 0) {
     if (trustPin) {
@@ -93,6 +96,7 @@ function readSignedControlJournalCore<T>(input: {
   for (const revision of localRevisions) {
     const path = signedControlJournalEntryPath(input.journalDir, revision);
     const verified = parseAndVerifyEntry({
+      bytes: input.archivedEntries?.get(revision),
       controlKind: input.controlKind,
       path,
       revision,
@@ -274,6 +278,17 @@ function recoverPendingPublication<T>(input: {
 const MISSING_CHECKPOINT_NEXT_STEP = " Its checkpoint is kept outside the workspace (AMC_CONTROL_CHECKPOINT_DIR, by default ~/.amc/control-checkpoints) "
   + "under the workspace's path: run AMC with the workspace at its original path and the checkpoint root it used, or restore that root "
   + "from the backup taken with the workspace (docs/runbooks/GUARDRAIL_CONTROL_STATE.md, \"Checkpoint storage and upgrades\").";
+
+/** Verify archived bytes against the destination's separately restored trust pin and checkpoint chain. */
+export function verifyArchivedJournal(workspace: string, controlKind: SignedControlKind,
+  archivedEntries: ReadonlyMap<number, Uint8Array>): void {
+  if (pathExists(signedControlPendingPath(workspace, controlKind))) {
+    throw new SignedControlJournalError("Control checkpoint publication pending");
+  }
+  const snapshot = readSignedControlJournalCore({ workspace, controlKind, archivedEntries,
+    journalDir: controlKind, parsePayload: payload => payload });
+  if (snapshot.integrity !== "trusted") throw new SignedControlJournalError("Missing control checkpoint");
+}
 
 export function readSignedControlJournal<T>(input: {
   workspace: string;

@@ -11,8 +11,9 @@ export async function readA4StorageHold(request, projectId, stage, error) {
   if (!isA4StorageHold(error)) throw error;
   const path = `/api/v1/a4/projects/${encodeURIComponent(projectId)}`;
   const stageQuery = STAGES.includes(stage) ? `?stage=${stage}` : "";
+  const signal = AbortSignal.timeout(10_000);
   const [project, readiness, verification] = await Promise.all([
-    request(path), request(`${path}/readiness${stageQuery}`), request(`${path}/verify`)
+    request(path, { signal }), request(`${path}/readiness${stageQuery}`, { signal }), request(`${path}/verify`, { signal })
   ]);
   return render(project, readiness, verification, error);
 }
@@ -49,6 +50,6 @@ function render(project, readiness, verification, error) {
       <h3 id="a4HoldUnavailable">Unavailable during the storage hold</h3>
       <p>${unavailable.map(esc).join(", ")}.</p>
       <button type="button" disabled aria-describedby="a4HoldUnavailable">Build</button>
-      <p class="muted">Reload this page after storage admission is restored.</p>
+      <p class="muted">If the active catalog changed, open <a href="./a4">Agent projects</a> to check for a reviewed update. Reload this page after storage admission is restored.</p>
     </section>`;
 }

@@ -128,7 +128,7 @@ describe("public OpenAPI webhook schemas", () => {
 
     expect(route).toBeTruthy();
     expect(route.servers.map((server: any) => server.url)).toEqual([
-      "http://localhost:3000",
+      "http://localhost:3212",
       "https://{host}",
       "https://{host}/w/{workspaceId}"
     ]);
@@ -159,6 +159,8 @@ describe("public OpenAPI webhook schemas", () => {
       expect(doc).toContain("x-amc-webhook-token");
       expect(doc).toContain("value/webhook/token");
       expect(doc).toContain("not an HMAC request signature");
+      expect(doc).toContain("an OWNER or OPERATOR session for that workspace");
+      expect(doc).toContain("A webhook token alone cannot open a hosted workspace.");
     }
   });
 });

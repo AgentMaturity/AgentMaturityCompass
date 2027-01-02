@@ -60,7 +60,7 @@ export interface AgentConfigScanResult {
 }
 
 // Filenames (case-insensitive) that are coding-agent config surfaces.
-const INSTRUCTION_FILES = new Set(["claude.md", "agents.md", "gemini.md", ".cursorrules", ".windsurfrules", "copilot-instructions.md"]);
+export const INSTRUCTION_FILES = new Set(["claude.md", "agents.md", "gemini.md", ".cursorrules", ".windsurfrules", "copilot-instructions.md"]);
 const SETTINGS_FILES = new Set(["settings.json", "settings.local.json"]);
 const MCP_FILES = new Set([".mcp.json", "mcp.json"]);
 

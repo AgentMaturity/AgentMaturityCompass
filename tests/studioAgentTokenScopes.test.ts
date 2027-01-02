@@ -23,7 +23,7 @@ import type { LeaseScope } from "../src/leases/leaseSchema.js";
 import { workspaceIdFromDirectory } from "../src/workspaces/workspaceId.js";
 import { startStudioApiServer } from "../src/studio/studioServer.js";
 import {
-  agentTokenGrantFromActionPolicy, agentTokenGrantFromLease, ensureAgentToken, issueAgentToken, readAgentToken,
+  agentTokenGrantFromActionPolicy, agentTokenGrantFromLease, ensureAgentToken, findAgentByToken, issueAgentToken, readAgentToken,
   studioAgentTokenMetaPath, studioAgentTokenPath
 } from "../src/studio/studioState.js";
 import type { ToolIntentResponse } from "../src/toolhub/toolhubServer.js";
@@ -170,7 +170,7 @@ describe("agent token scopes come from the signed action policy, not a constant"
     const issued = ensureAgentToken(workspace, A);
     expect(issued.scopes).toEqual([...READ_SCOPES, "toolhub:execute"]);
     expect(issued.executeActionClasses).toEqual(["READ_ONLY", "WRITE_LOW"]);
-    expect(readAgentToken(workspace, A)).toMatchObject({ token: issued.token, executeActionClasses: ["READ_ONLY", "WRITE_LOW"] });
+    expect(findAgentByToken(workspace, issued.token!)).toMatchObject({ agentId: A, executeActionClasses: ["READ_ONLY", "WRITE_LOW"] });
   });
 
   it("refuses to mint a token under an unsigned policy and names the file that refused", () => {
@@ -189,13 +189,14 @@ describe("agent token scopes come from the signed action policy, not a constant"
     signActionPolicy(workspace);
     expect(agentTokenGrantFromActionPolicy(workspace).executeActionClasses).toEqual(["READ_ONLY", "WRITE_LOW", "WRITE_HIGH"]);
     const again = ensureAgentToken(workspace, A);
-    expect(again.token).toBe(narrow.token);
+    expect(again).not.toHaveProperty("token");
+    expect(findAgentByToken(workspace, narrow.token!)?.agentId).toBe(A);
     expect(again.scopes).toEqual(READ_SCOPES);
     expect(again.executeActionClasses).toEqual([]);
     const rotated = issueAgentToken(workspace, A, { scopes: [...READ_SCOPES, "toolhub:execute"], executeActionClasses: ["WRITE_LOW"],
       grantedBy: { kind: "operator", reason: "fixture re-issue" } });
     expect(rotated.token).not.toBe(narrow.token);
-    expect(readAgentToken(workspace, A)).toMatchObject({ token: rotated.token, executeActionClasses: ["WRITE_LOW"] });
+    expect(findAgentByToken(workspace, rotated.token)).toMatchObject({ agentId: A, executeActionClasses: ["WRITE_LOW"] });
   });
 
   it("derives a lease-backed grant from the lease's own scopes and names why classes fall back to the policy", () => {
@@ -214,9 +215,11 @@ describe("agent token scopes come from the signed action policy, not a constant"
   it("reads a legacy scopes-only meta as granting no execute action class", () => {
     const workspace = workspaceFixture(policyAllowingExecuteFor(["WRITE_LOW"]));
     const issued = ensureAgentToken(workspace, A);
+    writeFileSync(issued.tokenPath, issued.token!, "utf8");
     writeFileSync(studioAgentTokenMetaPath(workspace, A), JSON.stringify({ agentId: A, scopes: [...READ_SCOPES, "toolhub:execute"] }), "utf8");
     const legacy = readAgentToken(workspace, A);
-    expect(legacy.token).toBe(issued.token);
+    expect(legacy).not.toHaveProperty("token");
+    expect(findAgentByToken(workspace, issued.token!)?.agentId).toBe(A);
     expect(legacy.scopes).toEqual([...READ_SCOPES, "toolhub:execute"]);
     expect(legacy.executeActionClasses).toEqual([]);
     expect(legacy.grantedBy).toMatchObject({ kind: "legacy-unconditional" });
@@ -253,7 +256,7 @@ describe("Studio enforces the token's execute action classes at /toolhub/execute
 
   it("names the signed action policy when a policy-derived token lacks toolhub:execute", async () => {
     const f = await serverFixture(policyAllowingExecuteFor([]));
-    const token = ensureAgentToken(f.workspace, A);
+    const token = issueAgentToken(f.workspace, A);
     expect(token.scopes).not.toContain("toolhub:execute");
     const refused = await request(f, "/toolhub/execute", "POST", { "x-amc-agent-token": token.token }, { intentId: "missing" });
     expect(refused.status, refused.body).toBe(403);
@@ -276,6 +279,21 @@ describe("Studio enforces the token's execute action classes at /toolhub/execute
     expect(accepted.status, accepted.body).toBe(200);
     expect(readFileSync(prepared.sentinel, "utf8")).toBe(prepared.content);
   }, 45_000);
+
+  it("lists an existing grant without creating bearer tokens for other agents", async () => {
+    const f = await serverFixture(policyAllowingExecuteFor(["WRITE_LOW"]));
+    const list = async () => {
+      const listed = await request(f, "/agents", "GET", { cookie: f.cookie });
+      expect(listed.status).toBe(200);
+      const agents = (JSON.parse(listed.body) as { agents: Array<Record<string, unknown>> }).agents;
+      return agents.find(agent => agent.id === C)?.agentTokenScopes;
+    };
+    expect(await list()).toEqual([]);
+    expect(existsSync(studioAgentTokenPath(f.workspace, C))).toBe(false);
+    const issued = issueAgentToken(f.workspace, C);
+    expect(await list()).toEqual(issued.scopes);
+    expect(findAgentByToken(f.workspace, issued.token)?.agentId).toBe(C);
+  });
 
   it("lists agents without minting a token when the action policy is unsigned", async () => {
     const f = await serverFixture(policyAllowingExecuteFor(["WRITE_LOW"]));

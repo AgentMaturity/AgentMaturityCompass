@@ -43,7 +43,7 @@ describe("frameworkGuide", () => {
   it("generates custom/generic guide as fallback", () => {
     const guide = generateFrameworkGuide("custom");
     expect(guide.patterns.length).toBeGreaterThanOrEqual(1);
-    expect(guide.patterns[0]!.codeExample).toContain("init");
+    expect(guide.patterns[0]!.codeExample).toContain("amc adapters run --agent default --adapter generic-cli --");
   });
 
   it("all patterns have required fields", () => {

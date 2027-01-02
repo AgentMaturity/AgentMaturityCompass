@@ -1,0 +1,406 @@
+/* The new look of AMC in names: black, white and one green. The other sheets in this folder use these names only.
+   --lume is the one bright green. It marks the next step of a person and nothing else.
+
+   Dark is the base. pageTransition.js names the theme in use on the root element before the first paint, also for "Auto".
+   Light stands here a second time for a page without JavaScript, because CSS has no way to share a block between a
+   selector and a media query. tests/console/look/tokens.test.ts keeps both equal. */
+
+:root {
+  color-scheme: dark;
+
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; /* also the sign of AMC, whatever letters a person chose */
+  --letters: var(--sans);
+  --font: var(--letters); /* with "A font of your own" its name stands in front (pageTransition.js) */
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --measure: 780px; /* the width of an answer (look.line-width) */
+  --row: 12px; /* the room above and below a line of a table (look.density) */
+
+  --r-paper: 6px;
+  --r-ctl: 12px;
+  --r-card: 22px;
+  --r-sheet: 28px;
+  --r-pill: 999px;
+
+  --t-fast: 120ms;
+  --t-mid: 180ms;
+  --in: cubic-bezier(.16, 1, .3, 1);
+
+  --lume: rgb(74 239 121);
+  --lume-hi: rgb(127 245 164);
+  --on-lume: rgb(4 20 10);
+  --mark-2: rgb(74 239 121);
+  --brand: rgb(74 239 121); /* the sign of AMC, whatever colour a person chose */
+
+  /* The window's title bar takes one of these two (pageTransition.js). They are the grounds of the two looks. */
+  --compass-dark-bg: rgb(6 8 7);
+  --compass-light-bg: rgb(230 235 232);
+
+  /* grounds */
+  --ground: rgb(6 8 7);
+  --solid: rgb(15 20 18);
+  --sunk: rgb(10 14 12);
+  --hover: rgb(255 255 255 / .08);
+
+  /* words and lines: ink-2 is quieter, ink-3 the quietest that can still be read */
+  --ink: rgb(243 247 244);
+  --ink-2: rgb(194 204 198);
+  --ink-3: rgb(161 173 166);
+  --line: rgb(255 255 255 / .09);
+  --line-2: rgb(255 255 255 / .18);
+  --edge: rgb(145 158 151);
+  --focus: rgb(255 255 255);
+
+  /* states */
+  --wait: rgb(255 196 92);
+  --wait-mark: rgb(255 196 92);
+  --wait-soft: rgb(255 196 92 / .14);
+  --on-wait: rgb(26 16 0);
+  --stop: rgb(255 130 121);
+
+  /* code in colours: words of the language, texts in quotes, numbers, and marks such as tags and names */
+  --code-word: rgb(139 196 255);
+  --code-text: rgb(150 224 172);
+  --code-number: rgb(240 196 140);
+  --code-mark: rgb(246 168 194);
+
+  /* the light behind the main thing, and the light that rises from below */
+  --light-1: rgb(31 122 65);
+  --light-2: rgb(20 82 43);
+  --light-3: rgb(10 42 23 / .6);
+  --rise-1: rgb(29 107 57);
+  --rise-2: rgb(16 65 31);
+
+  /* glass */
+  --frost: linear-gradient(180deg, rgb(255 255 255 / .12), rgb(255 255 255 / .05) 150px), rgb(10 15 12 / .65);
+  --frost-edge: rgb(255 255 255 / .15);
+  --sat: 1;
+  --lip: rgb(255 255 255 / .19);
+  --bar: rgb(10 14 12 / .85);
+  --veil: rgb(0 0 0 / .53);
+  --veil-deep: rgb(0 0 0 / .8);
+
+  /* buttons and fields: the edge of a control has 3 to 1 against what is around it, also on glass over the light */
+  --btn: rgb(255 255 255 / .07);
+  --btn-edge: rgb(255 255 255 / .57);
+
+  /* the face of a person: saturation and lightness. The hue comes from the name, or is one of these six */
+  --face-green: 145;
+  --face-blue: 215;
+  --face-violet: 265;
+  --face-pink: 330;
+  --face-orange: 22;
+  --face-yellow: 52;
+  --face: 26% 24%;
+  --face-ink: 60% 90%;
+  --face-ring: rgb(6 8 7);
+
+  --shadow: 0 2px 6px rgb(0 0 0 / .4), 0 26px 60px -12px rgb(0 0 0 / .73);
+  --shadow-paper: 0 2px 5px rgb(0 0 0 / .33), 0 26px 44px -20px rgb(0 0 0 / .87);
+
+  /* the box for a key (parts/ways.css): its glass front, and the clear things that go into it */
+  --lock: linear-gradient(112deg, rgb(255 255 255 / .14), rgb(255 255 255 / .03) 32%, transparent 46%),
+    linear-gradient(180deg, rgb(13 20 17 / .72), rgb(7 11 9 / .86) 58%);
+  --thing-1: rgb(255 255 255 / .18);
+  --thing-2: rgb(255 255 255 / .07);
+  --thing-ink: rgb(255 255 255);
+  --thing-edge: rgb(255 255 255 / .72);
+
+  /* the land that light.js draws: the colour of its lines, and red green blue of its lit and shaded slopes */
+  --contour: rgb(125 255 166);
+  --contour-force: 1;
+  --relief-hi: 74 239 121;
+  --relief-lo: 0 0 0;
+  --relief-force: 30;
+}
+
+[data-theme=light] {
+  color-scheme: light;
+
+  --mark-2: rgb(17 138 63);
+  --brand: rgb(17 138 63);
+
+  --ground: rgb(230 235 232);
+  --solid: rgb(255 255 255);
+  --sunk: rgb(238 243 240);
+  --hover: rgb(10 16 12 / .05);
+
+  --ink: rgb(10 16 12);
+  --ink-2: rgb(61 74 67);
+  --ink-3: rgb(86 99 92);
+  --line: rgb(10 16 12 / .09);
+  --line-2: rgb(10 16 12 / .2);
+  --edge: rgb(107 120 113);
+  --focus: rgb(10 16 12);
+
+  --wait: rgb(122 80 0);
+  --wait-mark: rgb(199 119 0);
+  --wait-soft: rgb(255 176 46 / .2);
+  --stop: rgb(174 35 24);
+
+  --code-word: rgb(20 84 160);
+  --code-text: rgb(18 100 52);
+  --code-number: rgb(134 70 0);
+  --code-mark: rgb(158 34 92);
+
+  --light-1: rgb(159 220 182);
+  --light-2: rgb(196 232 208);
+  --light-3: rgb(217 239 225 / .6);
+  --rise-1: rgb(169 223 188);
+  --rise-2: rgb(207 233 216);
+
+  --frost: linear-gradient(180deg, rgb(255 255 255 / .65), rgb(255 255 255 / .36) 150px);
+  --frost-edge: rgb(255 255 255);
+  --sat: 1.7;
+  --lip: rgb(255 255 255);
+  --bar: rgb(255 255 255 / .92);
+
+  --btn: rgb(255 255 255 / .72);
+  --btn-edge: rgb(10 16 12 / .58);
+
+  --face: 34% 84%;
+  --face-ink: 60% 18%;
+  --face-ring: rgb(255 255 255);
+
+  --shadow: 0 1px 3px rgb(10 16 12 / .07), 0 24px 54px -14px rgb(10 42 24 / .19);
+  --shadow-paper: 0 1px 3px rgb(10 16 12 / .09), 0 22px 40px -20px rgb(10 42 24 / .28);
+
+  --lock: linear-gradient(112deg, rgb(255 255 255 / .17), rgb(255 255 255 / .04) 32%, transparent 46%),
+    linear-gradient(180deg, rgb(15 27 21 / .87), rgb(10 18 14 / .95) 58%);
+  --thing-1: rgb(255 255 255);
+  --thing-2: rgb(238 245 240 / .92);
+  --thing-ink: rgb(10 16 12);
+  --thing-edge: rgb(10 16 12 / .58);
+
+  --contour: rgb(10 74 34);
+  --contour-force: .8;
+  --relief-hi: 255 255 255;
+  --relief-lo: 70 104 84;
+  --relief-force: 0;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+
+    --mark-2: rgb(17 138 63);
+    --brand: rgb(17 138 63);
+
+    --ground: rgb(230 235 232);
+    --solid: rgb(255 255 255);
+    --sunk: rgb(238 243 240);
+    --hover: rgb(10 16 12 / .05);
+
+    --ink: rgb(10 16 12);
+    --ink-2: rgb(61 74 67);
+    --ink-3: rgb(86 99 92);
+    --line: rgb(10 16 12 / .09);
+    --line-2: rgb(10 16 12 / .2);
+    --edge: rgb(107 120 113);
+    --focus: rgb(10 16 12);
+
+    --wait: rgb(122 80 0);
+    --wait-mark: rgb(199 119 0);
+    --wait-soft: rgb(255 176 46 / .2);
+    --stop: rgb(174 35 24);
+
+    --code-word: rgb(20 84 160);
+    --code-text: rgb(18 100 52);
+    --code-number: rgb(134 70 0);
+    --code-mark: rgb(158 34 92);
+
+    --light-1: rgb(159 220 182);
+    --light-2: rgb(196 232 208);
+    --light-3: rgb(217 239 225 / .6);
+    --rise-1: rgb(169 223 188);
+    --rise-2: rgb(207 233 216);
+
+    --frost: linear-gradient(180deg, rgb(255 255 255 / .65), rgb(255 255 255 / .36) 150px);
+    --frost-edge: rgb(255 255 255);
+    --sat: 1.7;
+    --lip: rgb(255 255 255);
+    --bar: rgb(255 255 255 / .92);
+
+    --btn: rgb(255 255 255 / .72);
+    --btn-edge: rgb(10 16 12 / .58);
+
+    --face: 34% 84%;
+    --face-ink: 60% 18%;
+    --face-ring: rgb(255 255 255);
+
+    --shadow: 0 1px 3px rgb(10 16 12 / .07), 0 24px 54px -14px rgb(10 42 24 / .19);
+    --shadow-paper: 0 1px 3px rgb(10 16 12 / .09), 0 22px 40px -20px rgb(10 42 24 / .28);
+
+    --lock: linear-gradient(112deg, rgb(255 255 255 / .17), rgb(255 255 255 / .04) 32%, transparent 46%),
+      linear-gradient(180deg, rgb(15 27 21 / .87), rgb(10 18 14 / .95) 58%);
+    --thing-1: rgb(255 255 255);
+    --thing-2: rgb(238 245 240 / .92);
+    --thing-ink: rgb(10 16 12);
+    --thing-edge: rgb(10 16 12 / .58);
+
+    --contour: rgb(10 74 34);
+    --contour-force: .8;
+    --relief-hi: 255 255 255;
+    --relief-lo: 70 104 84;
+    --relief-force: 0;
+  }
+}
+
+/* Paper is the exact work an agent made. It is white in both looks, so its words are dark in both. */
+.paper {
+  --ground: rgb(255 255 255);
+  --ink: rgb(10 16 12);
+  --ink-2: rgb(61 74 67);
+  --ink-3: rgb(86 99 92);
+  --line: rgb(10 16 12 / .11);
+  --line-2: rgb(10 16 12 / .2);
+  --edge: rgb(107 120 113);
+  --hover: rgb(10 16 12 / .04);
+  --sunk: rgb(238 243 240);
+  --wait: rgb(122 80 0);
+  --stop: rgb(174 35 24);
+  --code-word: rgb(20 84 160);
+  --code-text: rgb(18 100 52);
+  --code-number: rgb(134 70 0);
+  --code-mark: rgb(158 34 92);
+  --focus: rgb(10 16 12);
+  --btn: rgb(255 255 255);
+  --btn-edge: rgb(10 16 12 / .58);
+  color: var(--ink);
+}
+
+/* The box for a key is dark glass in both looks, and the presses below an answer on paper stand on the dark veil. So their
+   words are light in both. */
+.u-lock,
+.c-sheet .actions {
+  color-scheme: dark;
+  --ground: rgb(7 11 9);
+  --ink: rgb(243 247 244);
+  --ink-2: rgb(211 220 214);
+  --ink-3: rgb(179 190 183);
+  --line-2: rgb(255 255 255 / .2);
+  --edge: rgb(145 158 151);
+  --hover: rgb(255 255 255 / .08);
+  --sunk: rgb(7 11 9);
+  --stop: rgb(255 130 121);
+  --focus: rgb(255 255 255);
+  --btn: rgb(255 255 255 / .07);
+  --btn-edge: rgb(255 255 255 / .57);
+  color: var(--ink);
+}
+
+/* "Colour of AMC" in the settings (look.accent). Each colour changes the names that carry the green and no other: the same
+   lightness as the green, another hue. The light values also count for a light part of a dark page, as in the picture of
+   both looks. No colour lies near amber or red, because these two have a meaning. The sign keeps --brand. */
+
+[data-look-accent=teal] {
+  --lume: rgb(5 233 224); --lume-hi: rgb(115 240 232); --mark-2: rgb(5 233 224);
+  --light-1: rgb(3 119 114); --light-2: rgb(6 80 76); --light-3: rgb(8 41 39 / .6);
+  --rise-1: rgb(8 104 100); --rise-2: rgb(2 63 61); --contour: rgb(109 249 241);
+  --relief-hi: 5 233 224;
+}
+[data-look-accent=teal][data-theme=light],
+[data-look-accent=teal] [data-theme=light] {
+  --mark-2: rgb(3 133 127); --light-1: rgb(159 216 212); --light-2: rgb(196 230 227);
+  --light-3: rgb(217 237 236 / .6); --rise-1: rgb(168 220 216); --rise-2: rgb(207 231 229);
+  --contour: rgb(1 71 68);
+}
+
+[data-look-accent=blue] {
+  --lume: rgb(168 206 255); --lume-hi: rgb(191 218 254); --mark-2: rgb(168 206 255);
+  --light-1: rgb(63 104 157); --light-2: rgb(42 70 106); --light-3: rgb(21 36 54 / .6);
+  --rise-1: rgb(56 92 137); --rise-2: rgb(31 55 85); --contour: rgb(203 225 254);
+  --relief-hi: 168 206 255;
+}
+[data-look-accent=blue][data-theme=light],
+[data-look-accent=blue] [data-theme=light] {
+  --mark-2: rgb(64 117 182); --light-1: rgb(176 206 245); --light-2: rgb(205 223 248);
+  --light-3: rgb(222 234 248 / .6); --rise-1: rgb(183 210 246); --rise-2: rgb(213 227 244);
+  --contour: rgb(34 62 98);
+}
+
+[data-look-accent=violet] {
+  --lume: rgb(212 190 255); --lume-hi: rgb(222 206 254); --mark-2: rgb(212 190 255);
+  --light-1: rgb(112 89 150); --light-2: rgb(75 59 102); --light-3: rgb(38 30 52 / .6);
+  --rise-1: rgb(98 78 132); --rise-2: rgb(59 46 82); --contour: rgb(228 216 254);
+  --relief-hi: 212 190 255;
+}
+[data-look-accent=violet][data-theme=light],
+[data-look-accent=violet] [data-theme=light] {
+  --mark-2: rgb(126 97 174); --light-1: rgb(210 194 241); --light-2: rgb(225 216 245);
+  --light-3: rgb(235 229 247 / .6); --rise-1: rgb(213 200 242); --rise-2: rgb(228 221 242);
+  --contour: rgb(67 51 94);
+}
+
+[data-look-accent=pink] {
+  --lume: rgb(255 176 212); --lume-hi: rgb(255 196 223); --mark-2: rgb(255 176 212);
+  --light-1: rgb(146 76 111); --light-2: rgb(99 50 74); --light-3: rgb(51 26 38 / .6);
+  --rise-1: rgb(128 67 98); --rise-2: rgb(79 39 59); --contour: rgb(254 208 229);
+  --relief-hi: 255 176 212;
+}
+[data-look-accent=pink][data-theme=light],
+[data-look-accent=pink] [data-theme=light] {
+  --mark-2: rgb(168 80 125); --light-1: rgb(240 185 210); --light-2: rgb(245 211 225);
+  --light-3: rgb(247 226 235 / .6); --rise-1: rgb(241 192 214); --rise-2: rgb(242 218 228);
+  --contour: rgb(91 42 67);
+}
+
+[data-look-accent=grey] {
+  --lume: rgb(228 228 228); --lume-hi: rgb(243 243 243); --mark-2: rgb(203 203 203);
+  --light-1: rgb(103 103 103); --light-2: rgb(69 69 69); --light-3: rgb(35 35 35 / .6);
+  --rise-1: rgb(90 90 90); --rise-2: rgb(54 54 54); --contour: rgb(223 223 223);
+  --relief-hi: 203 203 203;
+}
+[data-look-accent=grey][data-theme=light],
+[data-look-accent=grey] [data-theme=light] {
+  --mark-2: rgb(115 115 115); --light-1: rgb(203 203 203); --light-2: rgb(221 221 221);
+  --light-3: rgb(232 232 232 / .6); --rise-1: rgb(208 208 208); --rise-2: rgb(225 225 225);
+  --contour: rgb(61 61 61);
+}
+
+/* For people who mix up red and green: blue is good, yellow waits, orange or brown stops. */
+[data-look-accent=tell-apart] {
+  --lume: rgb(110 180 255); --lume-hi: rgb(150 203 255); --mark-2: rgb(110 180 255);
+  --light-1: rgb(59 106 156); --light-2: rgb(38 71 105); --light-3: rgb(20 36 54 / .6);
+  --rise-1: rgb(52 93 137); --rise-2: rgb(29 56 85); --contour: rgb(201 226 255);
+  --relief-hi: 110 180 255; --wait: rgb(255 220 110); --wait-mark: rgb(255 220 110);
+  --wait-soft: rgb(255 220 110 / .14); --stop: rgb(255 140 60);
+}
+[data-look-accent=tell-apart][data-theme=light],
+[data-look-accent=tell-apart] [data-theme=light] {
+  --mark-2: rgb(0 82 180); --light-1: rgb(173 207 245); --light-2: rgb(203 224 247);
+  --light-3: rgb(222 234 248 / .6); --rise-1: rgb(181 211 245); --rise-2: rgb(212 227 244);
+  --contour: rgb(30 63 97); --wait: rgb(122 80 0); --wait-mark: rgb(179 121 3);
+  --wait-soft: rgb(255 176 46 / .2); --stop: rgb(116 36 0);
+}
+[data-look-accent=tell-apart] .paper { --stop: rgb(116 36 0); }
+[data-look-accent=tell-apart] :is(.u-lock, .c-sheet .actions) { --stop: rgb(255 140 60); }
+
+/* "Letters" (look.letters). Fonts of the computer only, never one from the web. */
+[data-look-letters=serif] { --letters: ui-serif, "New York", Georgia, "Times New Roman", serif; }
+
+/* More contrast, when the person asks the system for it: no quiet words and no quiet edges.
+   Written three times, or the block for Auto above would win. */
+@media (prefers-contrast: more) {
+  :root:root:root {
+    --ink-2: var(--ink);
+    --ink-3: var(--ink);
+    --line: var(--edge);
+    --line-2: var(--edge);
+    --edge: var(--ink);
+    --btn-edge: var(--ink);
+    --frost-edge: var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-mid: 0ms;
+  }
+}
+
+/* "Width of an answer" and "Lists and tables" (Settings, Look and reading). Long lists have their own line for Tight. */
+[data-look-line-width=narrow] { --measure: 620px; }
+[data-look-line-width=wide] { --measure: 1060px; }
+[data-look-density=tight] { --row: 6px; }

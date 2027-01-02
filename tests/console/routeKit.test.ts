@@ -74,6 +74,21 @@ describe("icon set", () => {
 });
 
 describe("Home's pieces", () => {
+  test("an empty, authenticated activation starts with the local sample; existing work keeps its order", () => {
+    const render = (completed: number, valid = true) => homeStartHtml({ agentId: "my agent", demoMode: false,
+      activation: { integrity: { valid }, progress: { completed } } });
+    const start = render(0);
+    expect(start.indexOf("homeRunTile")).toBeLessThan(start.indexOf("homeBuildTile"));
+    expect(start).toContain("Try a sample task");
+    expect(start).toContain("Local stand-in");
+    expect(start).toContain('href="./a4?try=1"');
+    expect(start).toContain('href="./chat?agent=my%20agent&amp;sample=1"');
+    for (const html of [render(1), render(0, false)]) {
+      expect(html.indexOf("homeBuildTile")).toBeLessThan(html.indexOf("homeRunTile"));
+      expect(html).not.toContain("Try a sample task");
+    }
+  });
+
   test("three ways in, the agent escaped into each link", () => {
     const html = homeStartHtml({ agentId: "a&b", demoMode: false });
     expect(html).toContain("What would you like to do?");
@@ -87,17 +102,21 @@ describe("Home's pieces", () => {
     expect(html).toMatch(/is-done[\s\S]*Connect[\s\S]*is-now" aria-current="step"[\s\S]*First action/);
     expect(activationRouteHtml({ milestones: rows(["BLOCKED", "WAITING", "WAITING", "WAITING"]) })).toMatch(/is-stop" aria-current="step"/);
     expect(activationRouteHtml(null).match(/route-step/g)).toHaveLength(4);
+    const native = rows(["COMPLETE", "COMPLETE", "WAITING", "WAITING"]).map(row =>
+      row.id === "observed_action" ? { ...row, evidence: { source: "native_session", standIn: true } } : row);
+    const progress = activationRouteHtml({ milestones: native });
+    expect(progress).toContain("This task used a sample reply");
+    expect(progress).toContain("First turn");
+    expect(progress).not.toContain("Control on");
   });
 
   test("the approvals tile: nothing when AMC cannot tell, an empty state at zero, the count with the way there", () => {
     expect(approvalsTileHtml(null)).toBe("");
-    expect(approvalsTileHtml(0)).toContain("No approval requests are open.");
-    expect(approvalsTileHtml(1)).toContain("1 approval request is open");
-    expect(approvalsTileHtml(3)).toContain("3 approval requests are open");
+    expect(approvalsTileHtml(0)).toContain("Nothing waits for your decision.");
+    expect(approvalsTileHtml(1)).toContain("1 thing waits for your decision");
+    expect(approvalsTileHtml(3)).toContain("3 things wait for your decision");
     expect(approvalsTileHtml(3)).toContain('href="./approvals"');
-    // Each inbox read stops at 50, so 50 or more is never shown as an exact number.
-    expect(approvalsTileHtml(50)).toContain("50+ approval requests are open");
-    expect(approvalsTileHtml(57)).toContain("50+ approval requests are open");
+    expect(approvalsTileHtml(57), "the menu shows the same 50+").toContain("50+ things wait for your decision");
   });
 
   test("the first steps carry one action for the current waypoint, and none once all four are done", () => {

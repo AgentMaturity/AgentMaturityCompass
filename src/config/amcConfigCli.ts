@@ -141,7 +141,7 @@ ci:
 
 # ─── Security ────────────────────────────────────────────────────────────────
 # security:
-#   trustBoundaryMode: shared  # shared | isolated
+#   trustBoundaryMode: isolated  # isolated (default) | shared
 
 # ─── Global Environment Variables ────────────────────────────────────────────
 # env:
@@ -211,6 +211,12 @@ export function configValidate(options: ConfigValidateOptions): void {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      const message = "Check the evaluation file and its agents list. Run amc config init to make an example.";
+      process.stdout.write(JSON.stringify({ ok: false, message }) + "\n");
+      process.exitCode = 1;
+      return;
+    }
     console.error(chalk.red(`✗ ${msg}`));
     process.exit(1);
   }

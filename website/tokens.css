@@ -1,0 +1,29 @@
+/* The website and the packaged console import these same colour values. */
+:root {
+  --compass-light-bg: #F4F6F8;
+  --compass-light-surface: #FFFFFF;
+  --compass-light-surface-2: #E9EDF2;
+  --compass-light-ink: #0F172A;
+  --compass-light-muted: #515E74;
+  --compass-light-line: #D5DBE4;
+  --compass-light-line-strong: #7A879C;
+  --compass-light-accent: #147A3B;
+  --compass-light-accent-ink: #FFFFFF;
+  --compass-light-wait: #964607;
+  --compass-light-wait-ink: #FFFFFF;
+  --compass-light-stop: #B91C1C;
+  --compass-light-stop-ink: #FFFFFF;
+  --compass-dark-bg: #0F172A;
+  --compass-dark-surface: #17213A;
+  --compass-dark-surface-2: #1F2B49;
+  --compass-dark-ink: #F1F5F9;
+  --compass-dark-muted: #A3B0C6;
+  --compass-dark-line: #2C3A5C;
+  --compass-dark-line-strong: #6A7BA1;
+  --compass-dark-accent: #4AEF79;
+  --compass-dark-accent-ink: #06130A;
+  --compass-dark-wait: #FBBF24;
+  --compass-dark-wait-ink: #1F1300;
+  --compass-dark-stop: #FB8B8B;
+  --compass-dark-stop-ink: #1F0606;
+}

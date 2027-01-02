@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -36,6 +36,20 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe("source-quality ratchet", () => {
+  it("the committed baseline names only files that exist", () => {
+    const { duplicates, deadCode } = parseBaseline(readFileSync("scripts/quality/source-quality-baseline.json", "utf8"));
+    const files = [...duplicates.flatMap((entry: { paths: string[] }) => entry.paths.map(path => join("src", path))),
+      ...deadCode.map((entry: { file: string }) => entry.file)];
+    expect(files.length).toBeGreaterThan(1000);
+    // Delete a file's entries with `npm run quality:baseline -- duplicates --shrink` (or `dead-code`) when the file goes.
+    expect([...new Set(files)].filter(file => !existsSync(file))).toEqual([]);
+  });
+  it("CODEOWNERS attribution does not add findings or hide real issues", () => {
+    const issue = { file: "package.json", dependencies: [{ name: "unused" }] };
+    const result = knipFindings({ issues: [{ ...issue, owners: [{ name: "@reviewer" }] }] });
+    expect(result).toEqual(knipFindings({ issues: [issue] }));
+    expect(result).toHaveLength(1);
+  });
   it("passes when the current findings equal the baseline", () => {
     for (const [scan, findings] of [
       ["duplicates", duplicateFindings(fixture("jscpd-report.json"))],

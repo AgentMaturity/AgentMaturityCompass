@@ -102,7 +102,7 @@ describe("amc doctor names each first-run precondition and its fix", () => {
     const text = renderDoctorText(report);
     expect(text).toContain("[WARN] runtime-firewall-policy");
     expect(text).toContain("fix: Run: amc firewall enable");
-    expect(text).toMatch(/warning\(s\) name a precondition that is still missing/);
+    expect(text).toMatch(/Warnings with a fix: \d+/);
     expect(text).not.toContain("All critical checks pass");
   });
 
@@ -169,6 +169,18 @@ describe("amc doctor names each first-run precondition and its fix", () => {
       + "it is not used here because this shell carries the agent marker CLAUDECODE");
   });
 
+  it("asks for nothing at a person's terminal, where each command that signs asks for the keys", async () => {
+    for (const name of AGENT_ENV_MARKERS) vi.stubEnv(name, undefined);
+    const tty = process.stdin.isTTY;
+    process.stdin.isTTY = true;
+    try {
+      const report = await runDoctorRules(root);
+      expect(report.checks.find((row) => row.id === "vault")).toEqual({ id: "vault", status: "INFO",
+        message: "The keys of this folder are locked. A command that signs asks for them at this terminal." });
+      expect(renderDoctorText(report)).not.toMatch(/AMC is locked|Vault locked/);
+    } finally { process.stdin.isTTY = tty; }
+  });
+
   it("passes the vault check when a remembered passphrase unlocked it, naming where it was kept", async () => {
     seam.vaultUnlocked = true;
     seam.rememberedAt = "/fixture/amc-home/vault-credentials.json";
@@ -232,6 +244,13 @@ describe("amc doctor names each first-run precondition and its fix", () => {
 });
 
 describe("the first-run action plan `amc init` prints", () => {
+  it("names the chat with tools in a new workspace, where they are on, and the firewall policy only where they are off", () => {
+    const on = firstRunActions(true), off = firstRunActions();
+    expect(on.map((action) => action.cmd)).toEqual(["amc", "amc agent-loop chat --provider stub", "amc agent-loop chat", PINNED_VERIFY_COMMAND]);
+    expect(on[2]?.desc).toBe("Chat with an AI you have a key for, or one on this computer. It may read the files in this folder. It asks you before it changes one.");
+    expect(on.filter((_, index) => index !== 2)).toEqual(off.filter((_, index) => index !== 2));
+  });
+
   it("starts plain (the menu, a keyless demo chat, the firewall policy) and ends with the optional monitor-key pin", () => {
     const actions = firstRunActions();
     expect(actions.map((action) => action.cmd)).toEqual(["amc", "amc agent-loop chat --provider stub", "amc firewall enable", PINNED_VERIFY_COMMAND]);

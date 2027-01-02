@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parse } from "yaml";
 
 const root = process.cwd();
 const dist = (path) => pathToFileURL(join(root, "dist", path)).href;
@@ -166,6 +167,13 @@ function table(title, questions) {
   }
 }
 table("Default bank (amc-legacy-240-v1)", getQuestionSet().questions);
+const { referenceCeiling, referenceCeilingLine } = await import(dist("unified/gradeReach.js"));
+const { listAssurancePacks } = await import(dist("assurance/packs/index.js"));
+const ceiling = referenceCeiling(getQuestionSet().questions, listAssurancePacks());
+const gate = parse(readFileSync(join(root, "action.yml"), "utf8")).inputs["fail-below"].default;
+console.log(referenceCeilingLine(ceiling, false));
+const { REGRESSION_GATE } = await import(dist("unified/grades.js"));
+if (gate !== REGRESSION_GATE) fail("The root action must check signed question regressions by default.");
 table("Lifecycle set (amc-lifecycle-2026-v1)", lifecycle);
 console.log(`\n${EVIDENCE_EMITTERS.length} registered emitters, ${EVIDENCE_MAPS.length} evidence maps, ${auditLiterals} literal audit emissions classified, ${requirements} evaluated gate requirements checked.`);
 

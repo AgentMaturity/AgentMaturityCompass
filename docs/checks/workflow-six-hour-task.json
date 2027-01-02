@@ -1,0 +1,40 @@
+{
+  "format": "amc.local-six-hour-check/1",
+  "commit": "596bb4a4f97c552306fa7117e4b4202198417b32",
+  "reportSha256": "f64738a2af726b5fd3f5fb6d7daf804985526c5480bfd69afa89368b4105e6e5",
+  "runtime": {
+    "studio/nativeWorkflow": "fc1e0a48f5d623650a6f5137b80de1c3ba7f7910e427b81f20b3e2db5a4186d9",
+    "studio/taskQueueStore": "fbd8c5a2d8feadc04e7ceb35c8f1f8398fc3075da1881e8f67ae6c15c398c788",
+    "studio/nativeTaskSupervisor": "8576d2b340497096b40496caa4c3b56770fd6d3e24b57df899886b5629d7d488",
+    "autonomy/scheduleStore": "7e9825f0b3a4d815f67827f2b24be931ee25c8a789731b78dafec0b4d6da9d05",
+    "acp/acpStdioMain": "376ac34ab63ae4eb58af835644530dd34a8b98865f04a122eec103bf5d8a9a42",
+    "agent/agentSession": "c317b3c8b4fe9dbd141fc4da059a366d13e93f6ff9cbe40c81f4d0e78ad901fd",
+    "studio/nativeTaskService": "aa162e60dbae282acdcd9d1a3fd8e3461861dc5793fd5ae98ea11f80b1c3032b",
+    "agent/runReport": "674f5bae0b5bd0ed5c1bc78536136be10b55211463c369b0dbb8071af7e6de9a",
+    "cli": "167f93b179db19bce033b1cca57df1ff8417d8228bafc41e068560878581afa6"
+  },
+  "platform": "darwin",
+  "arch": "arm64",
+  "node": "v22.23.1",
+  "provider": "scripted stub",
+  "started": "2026-12-13T21:36:28.894Z",
+  "finished": "2026-12-14T03:36:40.716Z",
+  "elapsedMs": 21611558,
+  "observedSpanMs": 21605064,
+  "httpRequests": 0,
+  "verifiedSessions": 1,
+  "turnsPerSession": 2,
+  "workflowSha256": "08806730b8fdf3b90bb729af700c61a655e8188ad8e50977daa822982f0f88ff",
+  "singleTask": true,
+  "releasedUntil": "2026-12-14T03:36:35.410Z",
+  "followupBegan": "2026-12-14T03:36:39.263Z",
+  "outcomes": [
+    {
+      "digest": "b7f58477e25909da91427d691e9baa7d43268c1e5691169164e5b1c2bbdcf282",
+      "started": 1797197790851,
+      "ended": 1797219399566,
+      "state": "NOT_CHECKABLE",
+      "teardown": "sealed"
+    }
+  ]
+}

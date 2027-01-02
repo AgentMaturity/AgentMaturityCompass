@@ -39,7 +39,7 @@ function fixture() {
   return { root, workspace, run, calls };
 }
 test.skipIf(process.platform === "win32")("actual verify --repair --apply --yes awaits both real signatures and archives under the original signed receipt wire", async () => {
-  // Archived, then plain verify's verdict on what is left (no ledger): exit 1.
+  // Archived, then plain verify's verdict on the ledger that begins after it, under no pinned key: exit 1.
   const f = fixture(), result = await f.run(["verify", "--repair", "--apply", "--yes"]); expect(result.code, result.stdout + result.stderr).toBe(1); expect(result.signal).toBeNull(); expect(result.error).toBeUndefined();
   expect(result.stdout).toContain("signed as REPAIR_RECEIPT"); const ids = readdirSync(join(f.workspace, ".amc", "quarantine")); expect(ids).toHaveLength(1);
   const dir = join(f.workspace, ".amc", "quarantine", ids[0]!), planBytes = readFileSync(join(dir, "repair-plan.json")), bytes = readFileSync(join(dir, "repair-receipt.json"));
@@ -47,7 +47,8 @@ test.skipIf(process.platform === "win32")("actual verify --repair --apply --yes 
   expect(signed.digestSha256).toBe(digest); expect(verify(null, Buffer.from(digest, "hex"), getSigningPublicKeyPem(f.workspace, "artifact-seal"), Buffer.from(signed.signature, "base64"))).toBe(true);
   expect(readFileSync(f.calls, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line))).toEqual([
     { ref: { provider: "file", id: "artifact-seal" }, bytes: sha256Hex(planBytes) }, { ref: { provider: "file", id: "artifact-seal" }, bytes: digest }]);
-  for (const row of receipt.moved) { expect(existsSync(join(f.workspace, row.from))).toBe(false); expect(sha256Hex(readFileSync(join(f.workspace, row.to)))).toBe(row.sha256); }
+  expect(result.stdout).toContain("AMC started a new evidence ledger."); // so only the ledger's own place is taken again
+  for (const row of receipt.moved) { if (!row.from.startsWith(".amc/evidence.sqlite")) expect(existsSync(join(f.workspace, row.from))).toBe(false); expect(sha256Hex(readFileSync(join(f.workspace, row.to)))).toBe(row.sha256); }
 }, 90_000);
 test.skipIf(process.platform === "win32")("actual CLI post-move marker refusal reports retained partial evidence without a false no-moves diagnostic", async () => {
   const f = fixture(), result = await f.run(["verify", "--repair", "--apply", "--yes"], false, true);

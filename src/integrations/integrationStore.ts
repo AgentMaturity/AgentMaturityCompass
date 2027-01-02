@@ -1,3 +1,5 @@
+import { isConnectorSecretRef } from "./integrationSchema.js";
+import { reservedConnectionKey } from "./reservedConnectionKey.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -11,10 +13,11 @@ import { captureOrgFiles, captureOrgPairs, orgPairBytes } from "../org/preparedO
 import { orgSignatureSchema } from "../org/orgSchema.js";
 import { ensureDir, pathExists, readUtf8, writeFileAtomic } from "../utils/fs.js";
 import { sha256Hex } from "../utils/hash.js";
+import { assertStartingFile } from "../utils/startingFile.js";
 import { isWithin, physicalPathWithMissingSuffix } from "../utils/pathSafety.js";
-import { getVaultSecret, setVaultSecret, unlockVault, vaultStatus } from "../vault/vault.js";
+import { ensureVaultUnlocked } from "../vault/openVault.js";
+import { getVaultSecret, setVaultSecret, vaultStatus } from "../vault/vault.js";
 import { integrationsConfigSchema, type IntegrationsConfig } from "./integrationSchema.js";
-import { VAULT_LOCKED_MESSAGE } from "../vault/vaultLockedError.js";
 
 const integrationsSignatureSchema = orgSignatureSchema.omit({ envelope: true });
 
@@ -40,6 +43,18 @@ export function assertConnectorConfigGeneration(workspace: string, generation: n
   }
 }
 
+function numbered(body: Buffer, sequence: number): string {
+  const document = YAML.parseDocument(body.toString("utf8"));
+  document.setIn(["integrations", "connectorGeneration"], sequence);
+  return document.toString();
+}
+
+/** In a workspace that has had a connector, AMC's own text also carries the number of the last signed version. */
+function assertIntegrationsStart(workspace: string, path: string, body: Buffer): void {
+  const last = readHighWater(connectorGenerationKey(workspace))?.sequence;
+  assertStartingFile(workspace, path, body, "amc integrations sign", last === undefined ? [] : [numbered(body, last)]);
+}
+
 function stageConnectorGeneration(workspace: string, body: Buffer, config: IntegrationsConfig) {
   const key = connectorGenerationKey(workspace);
   const settings = config.integrations;
@@ -49,9 +64,7 @@ function stageConnectorGeneration(workspace: string, body: Buffer, config: Integ
   requireMachineConnectorState(workspace);
   const sequence = (expected?.sequence ?? 0) + 1;
   if (!Number.isSafeInteger(sequence)) throw new Error("The connector configuration generation is exhausted.");
-  const document = YAML.parseDocument(body.toString("utf8"));
-  document.setIn(["integrations", "connectorGeneration"], sequence);
-  const bytes = Buffer.from(document.toString()), digest = sha256Hex(bytes);
+  const bytes = Buffer.from(numbered(body, sequence)), digest = sha256Hex(bytes);
   const assertCurrent = () => {
     requireMachineConnectorState(workspace);
     const current = readHighWater(key);
@@ -73,17 +86,6 @@ export function integrationsConfigPath(workspace: string): string {
 
 export function integrationsConfigSigPath(workspace: string): string {
   return `${integrationsConfigPath(workspace)}.sig`;
-}
-
-function ensureVaultUnlocked(workspace: string): void {
-  const status = vaultStatus(workspace);
-  if (!status.unlocked) {
-    const passphrase = process.env.AMC_VAULT_PASSPHRASE;
-    if (!passphrase) {
-      throw new Error(VAULT_LOCKED_MESSAGE);
-    }
-    unlockVault(workspace, passphrase);
-  }
 }
 
 function defaultIntegrationsConfig(): IntegrationsConfig {
@@ -149,8 +151,8 @@ function defaultIntegrationsConfig(): IntegrationsConfig {
   });
 }
 
-export function resolveSecretRef(workspace: string, secretRef: string): string | null {
-  if (!secretRef.startsWith("vault:")) {
+export function resolveSecretRef(workspace: string, secretRef: string, connectorId?: string): string | null {
+  if ((connectorId ? !isConnectorSecretRef(connectorId, secretRef) : reservedConnectionKey(secretRef.slice(6))) || !secretRef.startsWith("vault:")) {
     return null;
   }
   ensureVaultUnlocked(workspace);
@@ -175,14 +177,15 @@ export function initIntegrationsConfig(workspace: string): {
   path: string;
   sigPath: string;
 } {
+  const path = integrationsConfigPath(workspace);
+  const config = defaultIntegrationsConfig();
+  const body = Buffer.from(YAML.stringify(config));
+  assertIntegrationsStart(workspace, path, body);
   ensureDir(join(workspace, ".amc"));
   ensureVaultUnlocked(workspace);
   if (!getVaultSecret(workspace, "integrations/ops-webhook")) {
     setVaultSecret(workspace, "integrations/ops-webhook", randomUUID().replace(/-/g, ""));
   }
-  const path = integrationsConfigPath(workspace);
-  const config = defaultIntegrationsConfig();
-  const body = Buffer.from(YAML.stringify(config));
   const generation = stageConnectorGeneration(workspace, body, config);
   if (generation !== undefined) {
     return captureRawConfigPair(workspace, path, generation.bytes, { beforePublish: generation.assertCurrent })
@@ -216,6 +219,7 @@ export async function initIntegrationsConfigAsync(workspace: string, beforePubli
   maySign();
   const path = integrationsConfigPath(workspace), previous = captureOrgPairs([path]);
   const config = defaultIntegrationsConfig(), body = Buffer.from(YAML.stringify(config)), secretKey = "integrations/ops-webhook";
+  assertIntegrationsStart(workspace, path, body);
   const generation = stageConnectorGeneration(workspace, body, config);
   let secretWriteAttempted = false, secretWriteReturned = false;
   try {
@@ -294,20 +298,33 @@ export function loadVerifiedIntegrationsConfig(workspace: string): IntegrationsC
 
 /** Sign the new configuration from the same verified pair the edit read. */
 export async function updateIntegrationsConfigAsync(workspace: string, update: (config: IntegrationsConfig) => IntegrationsConfig) {
-  const beforePublish = () => assertOwnerMode(workspace, "integrations sign");
-  beforePublish();
-  const { path, previous, digest, config } = readIntegrationsSnapshot(workspace);
-  const currentGeneration = config.integrations.connectorGeneration;
-  if (currentGeneration !== undefined || readHighWater(connectorGenerationKey(workspace)) !== null) {
-    // An add or remove should not silently reauthorize the other channels in a restored configuration.
-    assertConnectorConfigGeneration(workspace, currentGeneration, digest);
+  const prepared = prepareIntegrationEdit(workspace, config => {
+    if (!config) throw new Error("Signed integrations configuration is missing. Run `amc integrations init` first.");
+    return update(config);
+  });
+  return prepared.publish(() => {});
+}
+
+/** Preview and CLI publish exactly the same canonical YAML and generation under the existing pair lock. */
+export function prepareIntegrationEdit(workspace: string, update: (config: IntegrationsConfig | null) => IntegrationsConfig) {
+  assertOwnerMode(workspace, "integrations sign");
+  const path = integrationsConfigPath(workspace), sig = integrationsConfigSigPath(workspace);
+  const prior = pathExists(path) || pathExists(sig) ? readIntegrationsSnapshot(workspace) : null;
+  const previous = prior?.previous ?? captureOrgFiles([path, sig], workspace);
+  const high = readHighWater(connectorGenerationKey(workspace));
+  if (!prior && (high || previous.members.some(member => member.bytes !== null))) throw new Error("Missing signed configuration.");
+  if (prior && (prior.config.integrations.connectorGeneration !== undefined || high)) {
+    assertConnectorConfigGeneration(workspace, prior.config.integrations.connectorGeneration, prior.digest);
   }
-  const next = integrationsConfigSchema.parse(update(config));
+  const next = integrationsConfigSchema.parse(update(prior?.config ?? null));
   const body = Buffer.from(YAML.stringify(next)), generation = stageConnectorGeneration(workspace, body, next);
-  const pair = captureRawConfigPairForAsync(workspace, path, generation?.bytes ?? body, { previous, beforePublish: () => {
-    beforePublish(); generation?.assertCurrent();
-  } });
-  return publishIntegrationsConfigPair(pair, generation);
+  const bytes = generation?.bytes ?? body;
+  return { next, previous, digest: sha256Hex(bytes), publish(check: () => void) {
+    const pair = captureRawConfigPairForAsync(workspace, path, bytes, { previous, beforePublish: () => {
+      assertOwnerMode(workspace, "integrations sign"); check(); generation?.assertCurrent();
+    } });
+    return publishIntegrationsConfigPair(pair, generation);
+  } };
 }
 
 export function loadIntegrationsConfig(workspace: string): IntegrationsConfig {

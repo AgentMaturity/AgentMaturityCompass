@@ -109,10 +109,10 @@ describe("printTopGaps", () => {
 describe("scoreStep", () => {
   it("offers a first score before any run and scoring again after one", async () => {
     const ws = tempDir("amc-frg-step-");
-    expect(await scoreStep(ws)).toEqual({ cmd: "amc", desc: "Get your first full maturity score" });
+    expect(await scoreStep(ws)).toEqual({ cmd: "amc run --score-only", desc: "Score the records in this folder" });
     mkdirSync(join(ws, ".amc", "runs"), { recursive: true });
     writeFileSync(join(ws, ".amc", "runs", "run-1.json"), "{}\n");
-    expect(await scoreStep(ws)).toEqual({ cmd: "amc", desc: "Score again and see what changed" });
+    expect(await scoreStep(ws)).toEqual({ cmd: "amc run --score-only", desc: "Score again and see what changed" });
   });
 });
 
@@ -165,6 +165,6 @@ describe("markQuestionApplicability", () => {
     const io = capture();
     expect(() => markQuestionApplicability(bare, "default", { questionId: "AMC-1.2", title: "T" }, "Not used here.")).toThrow(exitSentinel);
     expect(io.exit).toHaveBeenCalledWith(1);
-    expect(io.err).toEqual(["This change is signed with the vault, and the vault is locked. Unlock it with amc vault unlock, then run this again."]);
+    expect(io.err).toEqual(["AMC signs this change with the keys of this folder, and they are locked. Type it at a terminal, where AMC asks for them, or set AMC_VAULT_PASSPHRASE_FILE."]);
   });
 });

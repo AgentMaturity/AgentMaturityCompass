@@ -39,6 +39,7 @@
  * before it records and does not retain `originalPayloadSha256`, so byte
  * fidelity is not available there at all. Derivation reads the session spine.
  */
+import { evidenceForSessionVerification } from "../../ledger/encryption/ledgerCipher.js";
 import type { EvidenceEvent } from "../../types.js";
 import { openSessionEventStore } from "../../persistence/openSessionEventStore.js";
 import { parseRequestHeaderMeta } from "../../session/requestHeaderMeta.js";
@@ -127,6 +128,8 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     workspace: input.workspace,
     events: input.events,
     model: meta.model,
+    providerId: meta.providerId,
+    encoderId: meta.encoderId,
     params: meta.params,
     systemPromptEventId: meta.systemPromptEventId,
     toolSchemaEventId: meta.toolSchemaEventId,
@@ -157,8 +160,9 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
     );
   }
 
-  let bytes: Buffer;
+  let bytes: Buffer, leftOut: number | undefined;
   try {
+    leftOut = encoder.leftOut?.(resolution.request) || undefined;
     bytes = encoder.encode(resolution.request);
   } catch (error: unknown) {
     const reason = error instanceof RequestEncodingError || error instanceof Error ? error.message : String(error);
@@ -168,6 +172,7 @@ export function deriveRecordedRequest(input: DeriveRequestInput): RequestDerivat
   const derivedDigest = sha256Hex(bytes);
   const inconsistencies = [...resolution.notes, ...commitmentMismatches(meta, resolution.sourceEventIds, resolution.projectionDigest)];
 
+  if (leftOut !== meta.leftOutMessages) inconsistencies.push("leftOutMessages disagrees with the messages omitted by the encoder");
   if (derivedDigest !== meta.requestDigest) {
     return {
       status: "digest-mismatch",
@@ -235,7 +240,7 @@ export function deriveSessionRequests(params: {
 }): readonly RequestDerivation[] {
   const store = openSessionEventStore(params.workspace, undefined, { readOnly: true });
   try {
-    return deriveRequestsFromEvents(params.workspace, store.readSessionEvents(params.sessionId), params.encoders);
+    return deriveRequestsFromEvents(params.workspace, store.readSessionEvents(params.sessionId).map(row => evidenceForSessionVerification(params.workspace, row)), params.encoders);
   } finally {
     store.close();
   }

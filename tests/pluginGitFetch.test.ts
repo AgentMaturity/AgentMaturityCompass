@@ -2,9 +2,9 @@
  * HP-30: `amc skills add-plugin --git <https url> --commit <sha>`. The real `git` runs against throwaway local
  * repositories (no network). The command line accepts only https, so a test reaches a local repository through the
  * fetch function's internal option (`localRemoteForTests`), which nothing on the command line or in the environment sets;
- * in the command tests a module wrapper maps one test https URL to the local repository. Every spawnSync call is recorded.
+ * in the command tests a module wrapper maps one test https URL to the local repository. Every Git execFile call is recorded.
  */
-import { execFileSync, type SpawnSyncOptions } from "node:child_process";
+import { execFileSync, type ExecFileOptionsWithStringEncoding } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,18 +12,21 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalize } from "../src/utils/json.js";
 import { AGENT_ENV_MARKERS } from "../src/vault/operatorContext.js";
+vi.mock("../src/skills/ready/texts.js", () => ({ READY_TASKS: [] })); // the tasks that come with AMC: tests/readyTasks.test.ts
 
-type Real = typeof import("node:child_process").spawnSync;
-interface Spawned { readonly cmd: string; readonly args: readonly string[]; readonly options: SpawnSyncOptions }
-const spawn = vi.hoisted(() => ({ calls: [] as Spawned[], override: null as null | ((call: Spawned, real: Real) => unknown), localRepo: "" }));
+interface Spawned { readonly cmd: string; readonly args: readonly string[]; readonly options: ExecFileOptionsWithStringEncoding }
+const spawn = vi.hoisted(() => ({ calls: [] as Spawned[], override: null as null | ((call: Spawned) => Spawned), localRepo: "" }));
 vi.mock("node:child_process", async importOriginal => {
   const real = await importOriginal<typeof import("node:child_process")>();
-  const spawnSync = (cmd: string, args: readonly string[], options: SpawnSyncOptions) => {
+  const execFile = (cmd: string, args: readonly string[], options: ExecFileOptionsWithStringEncoding,
+    callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+    if (cmd !== "git") return real.execFile(cmd, args, options, callback);
     const call = { cmd, args: [...args], options };
-    if (cmd === "git") spawn.calls.push(call);
-    return cmd === "git" && spawn.override !== null ? spawn.override(call, real.spawnSync) : real.spawnSync(cmd, args, options);
+    spawn.calls.push(call);
+    const run = spawn.override?.(call) ?? call;
+    return real.execFile(run.cmd, run.args, run.options, callback);
   };
-  return { ...real, spawnSync };
+  return { ...real, execFile };
 });
 // The command tests type one test URL; it is fetched from the local repository through the internal option.
 const TEST_URL = "https://plugins.example.test/team/tools.git";
@@ -33,6 +36,12 @@ vi.mock("../src/skills/pluginGitFetch.js", async importOriginal => {
     ? real.withFetchedPlugin({ ...source, url: spawn.localRepo }, home, workspace, use, { localRemoteForTests: true })
     : real.withFetchedPlugin(source, home, workspace, use, internal)) as typeof real.withFetchedPlugin };
 });
+
+const warning = vi.hoisted(() => vi.fn());
+vi.mock("../src/enforce/evidenceEmitter.js", async original => ({ ...await original<object>(), emitGuardEvent: warning }));
+const { readAddress, fetchFrom } = await import("../src/skills/gitAddress.js");
+const destination = vi.hoisted(() => vi.fn());
+vi.mock("../src/net/outgoing.js", async original => ({ ...await original<object>(), checkWayOut: destination }));
 
 const { checkGitPluginSource, withFetchedPlugin } = await import("../src/skills/pluginGitFetch.js");
 const { registerSkillsCommands } = await import("../src/cli-skills-commands.js");
@@ -125,14 +134,19 @@ describe("URL and commit check (before any git call)", () => {
     ["https://host/re po.git", "spaces, control characters"], ["https://host/repo.git\n", "spaces, control characters"],
     ["https://hóst/repo.git", "non-ASCII"], ["https://host/r\u0000", "control characters"], ["", "empty or longer"], [`https://h/${"a".repeat(2050)}`, "empty or longer"],
     ["https:///repo.git", "a host AMC cannot record as written"], ["https://host\\evil/repo.git", "a host AMC cannot record as written"],
-    ["https://[::1/repo.git", "not a valid URL"]
+    ["https://[::1/repo.git", "not a valid URL"],
+    ["https://localhost/repo.git", "public"], ["https://127.0.0.1/repo.git", "public"], ["https://[::1]/repo.git", "public"]
   ])("refuses %j", (url, words) => {
     expect(() => checkGitPluginSource(url, SHA)).toThrow(words);
     expect(spawn.calls).toEqual([]);
   });
 
-  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`, undefined])("refuses commit %j", commit => {
+  it.each(["main", "v1.0.0", "0123456", SHA.toUpperCase(), "a".repeat(64), `${SHA}\n`])("refuses commit %j", commit => {
     expect(() => checkGitPluginSource("https://host/repo.git", commit)).toThrow("--commit needs the full 40-character lowercase commit id");
+  });
+
+  it("asks for the newest version when no commit is supplied", () => {
+    expect(checkGitPluginSource("https://host.example.test/r.git")).toEqual({ url: "https://host.example.test/r.git", host: "host.example.test", commit: "" });
   });
 
   it("accepts an https URL and names its host", () => {
@@ -150,6 +164,18 @@ describe("URL and commit check (before any git call)", () => {
 });
 
 describe("fetch from a local repository", () => {
+  it.each([undefined, "main"])("resolves the newest version of %s and records its date", async ref => {
+    const repo = repository(pluginFiles());
+    spawn.localRepo = repo.bare;
+    const from = checkGitPluginSource(TEST_URL, undefined, ref);
+    expect(from.commit).toBe("");
+    await withFetchedPlugin(from, amcHome, ws, async copy => {
+      expect(copy.commit).toBe(repo.commit);
+      expect(copy.date).toBe(new Date(fixtureGit(base, "--git-dir", repo.bare, "log", "-1", "--format=%cI")).toISOString());
+    });
+    expect(spawn.calls.find(call => call.args.includes("fetch"))!.args.at(-1)).toBe(ref ?? "HEAD");
+  });
+
   it("runs each git command as built, with only the designed environment, and hands over a copy without .git", async () => {
     const repo = repository(pluginFiles());
     const tree = await fetchLocal(repo, async fetched => {
@@ -168,20 +194,35 @@ describe("fetch from a local repository", () => {
       [...config, "init", "--quiet", "--template=", "--", repoDir],
       [...config, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", repo.bare, repo.commit],
       [...config, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"],
+      [...config, "log", "-1", "--format=%cI", repo.commit, "--"],
       [...config, "ls-tree", "-r", "-l", "-z", "--full-tree", repo.commit],
       [...config, "checkout", "--quiet", "--detach", repo.commit, "--"]]);
     for (const call of spawn.calls) {
-      expect(call.options).toMatchObject({ shell: false, maxBuffer: 1024 * 1024, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
+      expect(call.options).toMatchObject({ shell: false, encoding: "utf8", killSignal: "SIGKILL",
+        maxBuffer: (call.args.includes("ls-tree") ? 16 : 1) * 1024 * 1024,
         timeout: call.args.includes("fetch") ? 120_000 : 30_000 });
       expect(call.options.env).toEqual({ PATH: process.env.PATH, HOME: temp, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "", GIT_LFS_SKIP_SMUDGE: "1", GIT_ALLOW_PROTOCOL: "file",
-        GIT_NO_REPLACE_OBJECTS: "1", GIT_PROTOCOL_FROM_USER: "0" });
+        GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", GIT_PROTOCOL_FROM_USER: "0" });
     }
     expect(temp.startsWith(join(amcHome, "state", "plugin-git-"))).toBe(true);
   });
 
+  it("checks the repository destination and passes the checked address to Git", async () => {
+    const source = { url: "https://host.example.test/r.git", commit: "a".repeat(40) };
+    spawn.override = call => call.args.includes("fetch") ? { ...call, cmd: process.execPath, args: ["-e", "process.exit(128)"] } : call;
+    destination.mockResolvedValueOnce({ addresses: ["127.0.0.1"], decision: { allowed: false } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/public/);
+    expect(spawn.calls.some(call => call.args.includes("fetch"))).toBe(false);
+    destination.mockResolvedValueOnce({ addresses: ["8.8.8.8"], decision: { allowed: true } });
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow(/git fetch failed/);
+    expect(spawn.calls.find(call => call.args.includes("fetch"))?.options.env).toMatchObject({
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.curloptResolve", GIT_CONFIG_VALUE_0: "host.example.test:443:8.8.8.8"
+    });
+  });
+
   it("the default (command line) path allows https and no other protocol", async () => {
-    spawn.override = () => ({ status: 128, stdout: "", stderr: "fatal: stopped by the test", pid: 0, output: [], signal: null });
+    spawn.override = call => ({ ...call, cmd: process.execPath, args: ["-e", "process.exit(128)"] });
     await expect(withFetchedPlugin({ url: "https://host.example.test/r.git", commit: "a".repeat(40) }, amcHome, ws, vi.fn())).rejects.toThrow("git init failed (128)");
     expect(spawn.calls[0]!.args.slice(0, 6)).toEqual(["-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"]);
     expect(spawn.calls[0]!.options.env).toMatchObject({ GIT_ALLOW_PROTOCOL: "https" });
@@ -227,7 +268,7 @@ describe("fetch from a local repository", () => {
     expect(copied).toEqual({ pointer: lfsPointer, manifest: JSON.stringify({ name: "tools" }) });
     expect(readdirSync(marker)).toEqual([]);
     expect(Object.keys(spawn.calls[0]!.options.env!).filter(name => name.startsWith("GIT_") && !["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT",
-      "GIT_ASKPASS", "GIT_LFS_SKIP_SMUDGE", "GIT_ALLOW_PROTOCOL", "GIT_NO_REPLACE_OBJECTS", "GIT_PROTOCOL_FROM_USER"].includes(name))).toEqual([]);
+      "GIT_ASKPASS", "GIT_LFS_SKIP_SMUDGE", "GIT_ALLOW_PROTOCOL", "GIT_NO_REPLACE_OBJECTS", "GIT_LITERAL_PATHSPECS", "GIT_PROTOCOL_FROM_USER"].includes(name))).toEqual([]);
     expect(temps()).toEqual([]);
   });
 
@@ -243,7 +284,7 @@ describe("fetch from a local repository", () => {
       const use = vi.fn();
       await expect(fetchLocal(repository(files), use)).rejects.toThrow(words);
       expect(use).not.toHaveBeenCalled();
-      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "ls-tree"]);
+      expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse", "log", "ls-tree"]);
       expect(temps()).toEqual([]);
     }
     const atLimit = repository(pluginFiles("tools", Object.fromEntries(Array.from({ length: 254 }, (_, i) => [`many/f${i}.txt`, `${i}`]))));
@@ -252,21 +293,24 @@ describe("fetch from a local repository", () => {
 
   it("refuses a FETCH_HEAD that is not the commit asked for", async () => {
     const repo = repository(pluginFiles());
-    spawn.override = (call, real) => call.args.includes("rev-parse") ? { status: 0, stdout: `${"f".repeat(40)}\n`, stderr: "", pid: 0, output: [], signal: null }
-      : real(call.cmd, call.args, call.options);
+    spawn.override = call => call.args.includes("rev-parse")
+      ? { ...call, cmd: process.execPath, args: ["-e", "process.stdout.write('f'.repeat(40))"] } : call;
     await expect(fetchLocal(repo, vi.fn())).rejects.toThrow(`the remote answered with commit ${"f".repeat(40)}, not ${repo.commit}; nothing was added`);
     expect(gitVerbs()).toEqual(["init", "fetch", "rev-parse"]);
     expect(temps()).toEqual([]);
   });
 
-  it("refuses output past 1 MiB and a git command that runs past its time limit", async () => {
+  it("bounds command output at 1 MiB, tree listings at 16 MiB and fetch time at two minutes", async () => {
     const repo = repository(pluginFiles());
-    spawn.override = (call, real) => call.args.includes("ls-tree")
-      ? real(process.execPath, ["-e", "process.stdout.write('x'.repeat(1100000))"], call.options) : real(call.cmd, call.args, call.options);
-    await expect(fetchLocal(repo, vi.fn())).rejects.toThrow(/^git ls-tree did not finish: .*ENOBUFS/);
-    expect(temps()).toEqual([]);
+    for (const [verb, mib] of [["init", 1], ["ls-tree", 16]] as const) {
+      spawn.override = call => call.args.includes(verb)
+        ? { ...call, cmd: process.execPath, args: ["-e", `process.stdout.write('x'.repeat(${mib} * 1024 * 1024 + 1))`] } : call;
+      await expect(fetchLocal(repo, vi.fn())).rejects.toThrow(`git ${verb} did not finish: ERR_CHILD_PROCESS_STDIO_MAXBUFFER`);
+      expect(temps()).toEqual([]);
+    }
     spawn.calls.length = 0;
-    spawn.override = (call, real) => call.args.includes("fetch") ? real("/bin/sleep", ["5"], { ...call.options, timeout: 200 }) : real(call.cmd, call.args, call.options);
+    spawn.override = call => call.args.includes("fetch")
+      ? { cmd: "/bin/sleep", args: ["5"], options: { ...call.options, timeout: 200 } } : call;
     await expect(fetchLocal(repo, vi.fn())).rejects.toThrow(/^git fetch did not finish: .*ETIMEDOUT/);
     expect(spawn.calls.find(call => call.args.includes("fetch"))!.options).toMatchObject({ timeout: 120_000, killSignal: "SIGKILL" });
     expect(temps()).toEqual([]);
@@ -328,7 +372,7 @@ describe("amc skills add-plugin --git", () => {
     expect(said).toContain(`Added plugin tools from ${TEST_URL} at ${repo.commit} at ${placed}`);
     expect(readSkillTrust()).toMatchObject({ plugins: [{ name: "tools", root: placed, source: { url: TEST_URL, commit: repo.commit } }] });
     expect(temps()).toEqual([]);
-    expect(await amc("skills", "list")).toContain(`tools:fmt: not loaded (unreviewed)`);
+    expect(await amc("skills", "list")).toContain(`tools:fmt waits for your yes.`);
     expect(out.join("\n")).toContain(`; fetched from ${TEST_URL} at ${repo.commit}`);
     const catalog = governedSkillCatalog(workspaceSkillRoots(ws, amcHome));
     expect((skillDiscoveryRow(catalog, "s") as { held: unknown[] }).held).toEqual([expect.objectContaining({ name: "tools:fmt", source: `${TEST_URL} at ${repo.commit}` })]);
@@ -436,5 +480,51 @@ describe("amc skills add-plugin --git", () => {
     await amc("skills", "add-plugin");
     expect(err.join("\n")).toContain("Give a local plugin folder, or --git");
     expect(spawn.calls).toEqual([]);
+  });
+});
+
+describe("the repository address on the page", () => {
+  const url = "https://host.example.test/r.git";
+  const privateAddress = "AMC needs a public repository address. It takes nothing from an address inside your network. Nothing was changed.";
+
+  it("asks the company proxy to resolve the name and records who checked it", async () => {
+    const proxy = "http://proxy.example.test:8080", repo = repository(pluginFiles());
+    vi.stubEnv("HTTPS_PROXY", proxy);
+    vi.stubEnv("https_proxy", proxy);
+    destination.mockResolvedValueOnce({ addresses: [], throughProxy: true, decision: { allowed: true } });
+    // Capture the HTTPS invocation, then give Git the local fixture for the transfer.
+    spawn.override = call => call.args.includes("fetch") ? {
+      ...call, args: call.args.map(arg => arg === url ? repo.bare : arg.replace("protocol.https.allow", "protocol.file.allow")),
+      options: { ...call.options, env: { ...call.options.env, GIT_ALLOW_PROTOCOL: "file" } }
+    } : call;
+    expect(await fetchFrom(readAddress(url, repo.commit), ws, async fetched => fetched.commit)).toBe(repo.commit);
+    const fetch = spawn.calls.find(call => call.args.includes("fetch"))!;
+    expect(fetch.args).toContain(url);
+    expect(fetch.options.env?.https_proxy).toBe(proxy);
+    expect(fetch.options.env).not.toHaveProperty("GIT_CONFIG_KEY_0");
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ workspace: ws, moduleCode: "NETWORK",
+      reason: "The proxy looked up this address. AMC did not check it.",
+      meta: { host: "host.example.test", port: 443, lookedUp: "looked up by the proxy" } }));
+  });
+
+  it("names the unresolved host to Git callers and suggests checking the connection on the page", async () => {
+    destination.mockResolvedValue({ addresses: [], unresolved: true, decision: { allowed: false } });
+    const source = readAddress(url, "");
+    await expect(withFetchedPlugin(source, amcHome, ws, vi.fn())).rejects.toThrow("git fetch failed: could not resolve host host.example.test");
+    await expect(fetchFrom(source, ws, vi.fn())).rejects.toThrow("AMC does not reach this address. Check it, and check the connection of this computer and its proxy.");
+    expect(gitVerbs()).not.toContain("fetch");
+  });
+
+  it.each(["10.0.0.5", "office.internal"])("explains why %s is private at entry and at fetch", async host => {
+    const address = "https://" + host + "/tools.git";
+    expect(() => readAddress(address, "")).toThrow(privateAddress);
+    await expect(fetchFrom({ url: address, commit: "" }, ws, vi.fn())).rejects.toThrow(privateAddress);
+    expect(spawn.calls).toEqual([]);
+  });
+
+  it("stops before fetching when a public name resolves inside the network", async () => {
+    destination.mockResolvedValueOnce({ addresses: ["10.0.0.5"], decision: { allowed: false } });
+    await expect(fetchFrom(readAddress(url, ""), ws, vi.fn())).rejects.toThrow(privateAddress);
+    expect(gitVerbs()).not.toContain("fetch");
   });
 });

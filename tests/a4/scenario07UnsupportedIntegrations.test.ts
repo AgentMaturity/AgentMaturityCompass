@@ -4,10 +4,15 @@
  * The path card states the claim; each unsupported item blocks progression until an owner records it out of scope; the
  * item stays WAITING and labelled, never READY; an acknowledgement binds one revision and supersedes an open gate.
  */
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import * as reports from "../../src/agent/runReport.js";
+import { SessionService } from "../../src/session/sessionService.js";
+import { AMCNativeClient } from "../../src/sdk/nativeAgentClient.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanupGovernanceFixtures } from "../governor/governanceFixture.js";
-import { refusal } from "./a4Harness.js";
-import { ASSEMBLE_ANSWERS, Journey } from "./a4Journey.js";
+import { refusal, serviceFor } from "./a4Harness.js";
+import { ASSEMBLE_ANSWERS, Journey, team } from "./a4Journey.js";
 
 vi.setConfig({ testTimeout: 180_000 });
 afterEach(() => cleanupGovernanceFixtures());
@@ -26,6 +31,113 @@ async function atAssembleProposed(path: string): Promise<Journey> {
   await j.p.ok(alice, "/stages/assemble/propose", { spec: {} });
   return j;
 }
+
+test("an existing Understand answer with check IDs keeps a file check and excludes command access", async () => {
+  const actors = team();
+  const { workspace, alice } = actors;
+  const { initToolsConfig } = await import("../../src/toolhub/toolhubValidators.js");
+  const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+  const path = join(workspace, "operator-checks.json");
+  writeFileSync(path, JSON.stringify({ schemaVersion: 1, checks: [
+    { id: "receipt", title: "Check receipt", command: "amc:sha256 " + "a".repeat(64) + " workspace/receipt.txt", timeoutMs: 5000 },
+    { id: "command", title: "Command check", command: "echo unused", timeoutMs: 5000 }
+  ] }));
+  vi.stubEnv("AMC_NATIVE_VALIDATION_CONFIG", path);
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
+  ] } });
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  const j = await Journey.start(actors);
+  try {
+    await j.throughAspire();
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, autonomy: "act_with_approval", path: "native",
+      tools: ["fs.read"], validation: ["receipt", "command"] }, {}, []);
+    const { revisionNo } = (await j.p.get(alice)).body.data!;
+    const spec = (await j.p.get(alice, "/revisions/" + revisionNo + "/resolved")).body.data!.spec;
+    expect(spec).toMatchObject({
+      understanding: { facts: { native: { validation: { checks: ["receipt", "command"] } } } },
+      validationPlan: { checkIds: ["receipt"] }, session: { toolNames: ["fs.read"] },
+      unsupported: [{ id: "check:command", key: "VALIDATION_SCOPE_REQUIRED" }]
+    });
+  } finally { await serviceFor(workspace).close(); }
+});
+
+test.each(["policy changed", "open chat", "open chat and faulty record"])("the approved native build keeps selected tools and checks its own record with %s", async situation => {
+  const { initToolsConfig, loadVerifiedToolsConfigSnapshot } = await import("../../src/toolhub/toolhubValidators.js");
+  const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+  const { readPresets } = await import("../../src/presets/agentPresets.js");
+  const j = await Journey.start();
+  const { alice, workspace } = j.t;
+  initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+    { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } },
+    { name: "fs.write", actionClass: "WRITE_LOW", allow: { paths: ["./workspace/**"] } }
+  ] } });
+  writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  vi.stubEnv("AMC_TRUST_WORKSPACE", "1");
+  const digest = loadVerifiedToolsConfigSnapshot(workspace).digestSha256;
+  expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  const current = async () => {
+    const { revisionNo } = (await j.p.get(alice)).body.data!;
+    return (await j.p.get(alice, "/revisions/" + revisionNo + "/resolved")).body.data!.spec;
+  };
+  // The route runs in src/. Use the real CLI in dist/ for the Studio worker.
+  const start = AMCNativeClient.start.bind(AMCNativeClient);
+  const client = vi.spyOn(AMCNativeClient, "start").mockImplementation(options =>
+    start(Object.assign(options, { command: [process.execPath, resolve("dist/cli.js")] as const })));
+  const service = serviceFor(workspace);
+  try {
+    await j.throughAspire();
+    await j.propose("assemble", { ...ASSEMBLE_ANSWERS, autonomy: "act_with_approval", path: "native", tools: ["fs.read"] }, {}, []);
+    const selection = { tools: "workspace", toolsDigest: digest, toolNames: ["fs.read"] };
+    expect(await current()).toMatchObject({
+      unsupported: [], session: selection, preset: { ...selection, approveTools: "WRITE_HIGH" },
+      graph: { nodes: expect.arrayContaining([expect.objectContaining({ nodeId: "agent", permissions: ["READ_ONLY"] })]) }
+    });
+    expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
+    if (situation === "policy changed") {
+      initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true, allowedTools: [
+        { name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }
+      ] } });
+      const response = await j.p.post(alice, "/stages/assemble/build");
+      expect(refusal(response)).toEqual([409, "RESOURCE_DRIFTED"]);
+      expect(response.body.detail).toMatchObject({ slots: expect.arrayContaining(["signedConfigs.tools"]) });
+      expect(client).not.toHaveBeenCalled();
+      expect(readPresets(workspace)).toMatchObject({ ok: true, presets: [] });
+      return;
+    }
+    await j.p.ok(alice, "/stages/assemble/build");
+    expect(await current()).toMatchObject({ build: { sessions: [{ start: selection }] } });
+    const native = (await current()) as { build: { sessions: [{ taskId: string; start: { agentId: string } }] } };
+    const [session] = native.build.sessions;
+    const actor = { agentId: session.start.agentId, principalId: "session:LOCAL_USER:" + alice.userId, demo: false };
+    const deadline = Date.now() + 40_000;
+    let task = service.poll(actor, session.taskId).task;
+    while (!["idle", "failed"].includes(task.state) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      task = service.poll(actor, session.taskId).task;
+    }
+    expect(task, task.error ?? "").toMatchObject({ state: "idle", ...selection });
+    const written = readPresets(workspace);
+    if (!written.ok) throw new Error("The reviewed preset must verify");
+    expect(written.presets).toContainEqual(expect.objectContaining({ ...selection, approveTools: "WRITE_HIGH" }));
+    expect((await service.verify(actor, task.taskId, task.revision)).state).toBe("closed");
+    const other = new SessionService(workspace);
+    other.open({ agentId: "default", harnessVersion: "fixture", compositionDigest: "a".repeat(64), policyDigest: "b".repeat(64) });
+    const verify = reports.verifyAgentRun;
+    const check = vi.spyOn(reports, "verifyAgentRun");
+    const faulty = situation === "open chat and faulty record";
+    if (faulty) check.mockImplementation(async (...args) => {
+      const run = await verify(...args);
+      return { ...run, integrityOk: false, sessionChainErrors: [...run.sessionChainErrors, "record does not match"] };
+    });
+    try {
+      await j.p.ok(alice, "/stages/assemble/review");
+      expect((await j.item("build_sessions_integrity"))?.status).toBe(faulty ? "BLOCKED" : "READY");
+      if (faulty) expect(refusal(await j.p.post(alice, "/stages/assemble/gates/completion/request"))).toEqual([409, "A4_NOT_READY"]);
+      else expect((await j.approve("assemble", "completion")).gateId).toBeTruthy();
+    } finally { check.mockRestore(); other.close({ reason: "completed" }); }
+  } finally { client.mockRestore(); await service.close(); }
+});
 
 describe("scenario: unsupported integrations", () => {
   test("a preview path blocks progression until each unsupported item is acknowledged; it stays WAITING and labelled", async () => {
@@ -69,4 +181,38 @@ describe("scenario: unsupported integrations", () => {
     const j = await atAssembleProposed("native");
     expect(await j.item("path_supported")).toMatchObject({ status: "READY" });
   });
+});
+
+import { planTools, finishedSetup } from "../../src/a4/planTools.js";
+
+test.each(["advice", "named", "earlier"])("the signed Setup limits a chat to the %s plan after a sign-off refusal", async kind => {
+  const j = await Journey.start();
+  const { workspace, alice, bob } = j.t;
+  await j.throughAspire();
+  const agent = String((await j.p.get(alice)).body.data!.agentId);
+  if (kind !== "advice") {
+    const { initToolsConfig } = await import("../../src/toolhub/toolhubValidators.js");
+    const { writeRuntimeFirewallPolicy } = await import("../../src/runtime/firewall.js");
+    initToolsConfig(workspace, { tools: { version: 1, denyByDefault: true,
+      allowedTools: [{ name: "fs.read", actionClass: "READ_ONLY", allow: { paths: ["./workspace/**"] } }] } });
+    writeRuntimeFirewallPolicy({ workspace, mode: "observe" });
+  }
+  const choices = kind === "advice" ? {} : { autonomy: "act_with_approval", ...(kind === "named" ? { tools: ["fs.read"] } : {}) };
+  await j.propose("assemble", { ...ASSEMBLE_ANSWERS, ...choices });
+  expect(planTools(workspace, agent)).toBeNull();
+  expect((await j.complete("assemble", await j.approve("assemble", "direction"))).status).toBe(200);
+  expect(planTools(workspace, agent)).toBeNull();
+  await j.build("assemble");
+  const allowed = kind === "named" ? ["fs.read"] : kind === "advice" ? [] : null;
+  expect(planTools(workspace, agent)).toEqual(allowed);
+  const gate = await j.p.openGate(alice, "assemble", "completion");
+  expect((await j.p.decide(bob, gate, "deny")).status).toBe(201);
+  expect(planTools(workspace, agent)).toEqual(allowed);
+  expect(planTools(workspace, "unrelated")).toBeNull();
+});
+
+test.each(["GATE_DECIDED", "CHANGES_REQUESTED", "GATE_CONSUMED"] as const)("a replacement Setup follows its %s sign-off", kind => {
+  const events = [{ kind: "STEP", setup: "read" }, { kind: "GATE_CONSUMED", setup: null }, { kind: "STEP", setup: "write" }] as const;
+  expect(finishedSetup(events)).toBe("write");
+  expect(finishedSetup([...events, { kind, setup: null }])).toBe(kind === "GATE_CONSUMED" ? "write" : "read");
 });

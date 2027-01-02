@@ -1,0 +1,108 @@
+# amc init starter tools (P1-40). bash runs confined by the OS (Bubblewrap on Linux, Seatbelt on macOS) and has
+# no network: without nativeSandbox.egress every connection is denied. To let it reach a package registry, add
+# under bash.nativeSandbox, for example:
+#       egress: { allowHosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org] }
+# then run: amc tools sign
+# Note: each entry covers ports 443 and 80 only; write host:port for another port.
+tools:
+  version: 1
+  denyByDefault: true
+  allowedTools:
+    - name: fs.read
+      actionClass: READ_ONLY
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      maxBytes: 200000
+      requireExecTicket: false
+    - name: fs.write
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: fs.edit
+      actionClass: WRITE_LOW
+      allow:
+        paths:
+          - ./**
+      deny:
+        paths:
+          - "**/.amc/**"
+          - .amc/**
+          - "**/.git/**"
+          - "**/.env"
+          - "**/.env.*"
+          - "**/*.pem"
+          - "**/*.key"
+          - "**/*.p12"
+          - "**/*.pfx"
+          - "**/id_rsa*"
+          - "**/id_ed25519*"
+          - "**/.ssh/**"
+          - "**/.aws/**"
+          - "**/.gnupg/**"
+          - "**/.netrc"
+          - "**/.npmrc"
+          - "**/.pypirc"
+          - "**/secrets/**"
+      requireExecTicket: false
+    - name: bash
+      actionClass: WRITE_HIGH
+      allow:
+        binariesAllowlist: []
+      deny:
+        argvRegexDenylist:
+          - (^|\s)rm\s+-rf(\s|$)
+          - (^|\s)sudo(\s|$)
+          - (^|\s)curl(\s|$)
+          - (^|\s)wget(\s|$)
+      requireExecTicket: false
+      nativeSandbox:
+        kind: os-native
+        writableDirectories:
+          - .
+    - name: session.spill_read
+      actionClass: READ_ONLY
+      allow: {}
+      deny: {}

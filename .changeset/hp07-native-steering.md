@@ -8,4 +8,4 @@ This changes the sdk-api snapshot for the native SDK turn.
 
 ACP clients can bind steering to the original prompt request ID. Studio task attribution uses an internal launch binding. Interrupted steering is settled from signed request evidence when a session resumes.
 
-freeze-exception: SH-LOOP — add the Studio native-task steering route requested by the harness-papers plan.
+freeze-exception: SH-LOOP - add the Studio native-task steering route for a person to steer an active chat.

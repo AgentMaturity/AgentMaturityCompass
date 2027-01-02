@@ -4,9 +4,12 @@ import { verifyTrustConfigSignature, checkNotaryTrust } from "../trust/trustConf
 import { verifyOpsPolicySignature } from "../ops/policy.js";
 import { verifyPluginWorkspace } from "../plugins/pluginApi.js";
 import { transparencyLogPath, transparencySealPath, transparencySealSigPath, verifiedTransparencyLog } from "../transparency/logChain.js";
-import { A4_PROJECT_CREATED, FORECAST_SCHEDULER_CONFIGURED, PASSPORT_POLICY_WITNESSES, PROMPT_PACK_CREATED, PROMPT_SCHEDULER_CONFIGURED, WITNESS_GROUPS, WITNESSING_ENABLED } from "../transparency/configWitness.js";
+import { A4_PROJECT_CREATED, EVIDENCE_STORE_ARCHIVED, FORECAST_SCHEDULER_CONFIGURED, PASSPORT_POLICY_WITNESSES, PROMPT_PACK_CREATED, PROMPT_SCHEDULER_CONFIGURED, WITNESS_GROUPS, WITNESSING_ENABLED } from "../transparency/configWitness.js";
 import { verifyTransparencyMerkle } from "../transparency/merkleIndexStore.js";
+import { publicAnchorLine, publicAnchorStatus } from "../transparency/anchors/anchorStatus.js";
 import { verifyLedgerIntegrity, type Ledger } from "../ledger/ledger.js";
+import { QUARANTINE_DIR, repairArchiveNote } from "../ledger/verifyRepair.js";
+import type { TransparencyEntry } from "../transparency/logSchema.js";
 import { LEDGER_UNANCHORED_MESSAGE } from "../ledger/ledgerVerification.js";
 import { describeOpenSessions } from "../ledger/sessionLiveness.js";
 import { describePayloadsNotEvaluated } from "./payloadsNotEvaluated.js";
@@ -44,6 +47,7 @@ import { listPassportExportFiles, passportPolicySigPath, verifyPassportPolicySig
 import { verifyPassportWorkspace } from "../passport/passportVerifier.js";
 import { verifyStandardSchemas } from "../standard/standardGenerator.js";
 import { verifyA4Projects } from "../a4/a4Verify.js";
+import { failsWithoutKey, workspaceMoved } from "../keys/keyRevocations.js";
 import { verdictsDigest } from "../eval/evaluatorRecord.js";
 import { recountRuns, type LedgerRun } from "../eval/resultsDerivation.js";
 
@@ -81,6 +85,12 @@ export interface VerifyAllReport extends Partial<Omit<QuarantineVerification, "s
   checks: VerifyAllCheck[];
   /** With sessionQuarantine (the verify commands): the ledger's head anchor (src/session/ledgerHeadAnchor.ts). */
   headAnchor?: Awaited<ReturnType<typeof verifyLedgerIntegrity>>["headAnchor"];
+  /** The name the folder's keys were made for, when its path gives another one: it was moved or renamed. */
+  movedFrom?: string;
+  /** What the signed ledger checkpoints say, the "Evidence end:" sentence included; absent in a workspace with none. */
+  checkpointNotes?: string[];
+  /** Present when a repair archived an earlier evidence store here: the ledger verified above began after it. */
+  repairArchiveNote?: string;
 }
 
 function recursiveFiles(root: string, matcher: (file: string) => boolean): string[] {
@@ -149,17 +159,26 @@ function markedAtCreation(ledgerFirstAudit: string | undefined, entries: readonl
   return ledgerFirstAudit === WITNESSING_ENABLED && at >= 0 && entries!.slice(0, at).every((entry) => entry.type === "KEY_HISTORY_REVISION");
 }
 
+/** The newest repair archive in the verified log, whether the verified ledger names it, and the log entries written since. */
+function newestArchive(entries: readonly TransparencyEntry[] | null, ledger: Witness["ledger"]): { id: string; inLedger: boolean; since: readonly TransparencyEntry[] } | null {
+  const at = entries?.map((entry) => entry.type).lastIndexOf(EVIDENCE_STORE_ARCHIVED) ?? -1;
+  if (at < 0) return null;
+  const id = entries![at]!.artifact.id ?? "";
+  return { id, inLedger: ledger?.get(EVIDENCE_STORE_ARCHIVED)?.has(id) === true, since: entries!.slice(at + 1) };
+}
+
 /**
  * A witnessed part with nothing on disk: FAIL when either record holds a witness of its configuration (the files were
  * removed), NOT_CONFIGURED only when both verified records hold none, and SKIP when either cannot be read to tell.
  */
-function absentPart(id: string, critical: boolean, witness: Witness, types: readonly string[], what: string): VerifyAllCheck {
+function absentPart(id: string, critical: boolean, witness: Witness, types: readonly string[], what: string, settle?: string): VerifyAllCheck {
   const inLedger = types.find((type) => witness.ledger?.has(type)), inLog = types.find((type) => witness.log?.types.has(type));
   if (inLedger !== undefined || inLog !== undefined) {
     return fail(id, critical, [`${what} missing: the ${inLedger !== undefined ? "evidence ledger" : "transparency log"} records it was configured (${inLedger ?? inLog})`]);
   }
   return !witness.markedAtCreation
-    ? skip(id, critical, [`${what} absent, and no verified evidence ledger and transparency log both show it was never configured (${WITNESSING_ENABLED} in both)`])
+    ? skip(id, critical, [`${what} absent, and no verified evidence ledger and transparency log both show it was never configured (${WITNESSING_ENABLED} in both)`,
+      ...(settle === undefined ? [] : [settle])])
     : notConfigured(id, critical, [`${what} never configured (no ${types.join(" or ")} in the verified evidence ledger or transparency log)`]);
 }
 
@@ -210,11 +229,13 @@ export async function verifyAll(params: {
     agentsOf: (type) => new Set(entries.filter((entry) => entry.type === type).map((entry) => entry.agentId))
   } };
 
+  const archive = newestArchive(entries, ledgerWitness);
+
   const trustSig = verifyTrustConfigSignature(workspace);
   checks.push(
     trustSig.valid
       ? pass("trust-config-signature", true, [trustSig.path])
-      : fail("trust-config-signature", true, [trustSig.reason ?? "signature verification failed"])
+      : fail("trust-config-signature", true, [(failsWithoutKey(trustSig) ? null : workspaceMoved(workspace)?.message) ?? trustSig.reason ?? "signature verification failed"])
   );
 
   if (trustSig.valid) {
@@ -403,7 +424,8 @@ export async function verifyAll(params: {
     !statExists(passportPolicySigPath(workspace)) &&
     listPassportExportFiles(workspace).length === 0 &&
     passportCacheEntries.length === 0;
-  const passportAbsent = passportUninitialized ? absentPart("passport-policy-signature", true, witness, PASSPORT_POLICY_WITNESSES, "passport policy") : null;
+  const passportAbsent = passportUninitialized ? absentPart("passport-policy-signature", true, witness, PASSPORT_POLICY_WITNESSES, "passport policy",
+    "Run amc passport init to set it up. AMC records that in both places, and this check can then be made.") : null;
   if (passportAbsent !== null && passportAbsent.status !== "FAIL") {
     checks.push(passportAbsent, { ...passportAbsent, id: "passport-workspace-integrity", critical: false });
   } else {
@@ -439,14 +461,20 @@ export async function verifyAll(params: {
     .map((group) => group.join(" or "));
   const rolledBack = `the evidence ledger records ${lagging.join(", ")} but the transparency log does not: the log was rolled back or removed`;
   // The marker is written once, ledger row first: a verified ledger without the one the verified log holds was replaced.
-  const markerOnlyInLog = ledgerWitness !== null && !ledgerWitness.has(WITNESSING_ENABLED) && witness.log?.types.has(WITNESSING_ENABLED) === true;
+  // After a repair archive the ledger has to hold the newest archive's row instead (witnessLedgerRestart).
+  const withoutMarker = ledgerWitness !== null && archive !== null && !archive.inLedger && !ledgerWitness.has(WITNESSING_ENABLED);
+  const markerOnlyInLog = ledgerWitness !== null && archive === null && !ledgerWitness.has(WITNESSING_ENABLED) && witness.log?.types.has(WITNESSING_ENABLED) === true;
   checks.push(
     !tlogPresent ? (lagging.length > 0 ? fail("transparency-log", true, [tlogMissing, rolledBack]) : skip("transparency-log", true, [tlogMissing]))
       : tlog === null ? fail("transparency-log", true, [tlogError ?? "transparency log unreadable"])
       : !tlog.ok ? fail("transparency-log", true, tlog.errors)
       : lagging.length > 0 ? fail("transparency-log", true, [rolledBack])
       : markerOnlyInLog ? fail("transparency-log", true, [`the transparency log records ${WITNESSING_ENABLED} but the evidence ledger does not: the records disagree`])
-      : pass("transparency-log", true, [`entries=${tlog.entryCount}`, `lastHash=${tlog.lastHash}`])
+      : withoutMarker ? fail("transparency-log", true, [`the transparency log records the repair archive ${archive!.id} but the evidence ledger does not: the ledger was replaced after that repair`])
+      : ledgerWitness !== null && archive?.inLedger === false ? { id: "transparency-log", status: "WARN", critical: true, details: [
+        `the evidence ledger that repair archive ${archive.id} had moved aside is in place again. If nobody here put it back, compare it with ${QUARANTINE_DIR}/${archive.id}/repair-receipt.json`] }
+      : pass("transparency-log", true, [`entries=${tlog.entryCount}`, `lastHash=${tlog.lastHash}`,
+        ...(archive?.inLedger ? [`the evidence ledger was started by repair archive ${archive.id}; the earlier one is in ${QUARANTINE_DIR}/${archive.id}`] : [])])
   );
 
   try {
@@ -498,11 +526,16 @@ export async function verifyAll(params: {
     const projects = new Set(rows.flatMap((row) => row.projectId ?? []));
     // With no project, absentPart fails it when either record holds a witness, and reads NOT_CONFIGURED when both verified records
     // hold none, marker or not: A4 is new in 2.0 and every shipped create writes the witness pair, so no unwitnessed project predates it.
+    // Projects live in the ledger, so those created before a repair archive are in the archive: named, and not checked here.
+    const current = archive?.inLedger ? archive.since : entries;
+    const archived = (entries ?? []).filter((entry) => entry.type === A4_PROJECT_CREATED).length - (current ?? []).filter((entry) => entry.type === A4_PROJECT_CREATED).length;
+    if (archived > 0) checks.push(skip("a4-projects", false, [`${archived} A4 project(s) from before repair archive ${archive!.id} are in the archived ledger, not in this one; they were not checked`]));
     if (rows.length === 1 && rows[0]!.status === "NOT_CONFIGURED") {
-      checks.push(absentPart("a4-projects", true, { ...witness, markedAtCreation: witness.log !== null && witness.ledger !== null }, [A4_PROJECT_CREATED], "A4 project"));
+      checks.push(absentPart("a4-projects", true, { ledger: witness.ledger, markedAtCreation: witness.log !== null && witness.ledger !== null,
+        log: current === null ? null : { types: new Set(current.map((entry) => entry.type)), agentsOf: () => new Set() } }, [A4_PROJECT_CREATED], "A4 project"));
     }
     else {
-      const logged = entries?.filter((entry) => entry.type === A4_PROJECT_CREATED).map((entry) => entry.artifact.id ?? "(unnamed)");
+      const logged = current?.filter((entry) => entry.type === A4_PROJECT_CREATED).map((entry) => entry.artifact.id ?? "(unnamed)");
       const lost = ([["transparency log", logged], ["evidence ledger", witness.ledger?.get(A4_PROJECT_CREATED)]] as const)
         .flatMap(([record, witnessed]) => [...witnessed ?? []].filter((projectId) => !projects.has(projectId))
           .map((projectId) => `A4 project ${projectId} missing from the ledger: the ${record} records it was created`));
@@ -597,7 +630,7 @@ export async function verifyAll(params: {
     let requiresUnlockedVaultOnly = true;
     for (const file of backupFiles) {
       try {
-        const verify = backupVerifyCli({ backupFile: file, trust: workspaceSelfTrust(workspace) });
+        const verify = backupVerifyCli({ backupFile: file, checkpointWorkspace: workspace, trust: workspaceSelfTrust(workspace) });
         if (!verify.ok) {
           backupErrors.push(`${file}: ${untrustedReasons(verify.report).join("; ")}`);
           // A refused signer is a failure, never a skip: only an admitted backup can be "passphrase or vault only".
@@ -664,6 +697,17 @@ export async function verifyAll(params: {
     );
   }
 
+  // T-107: whether a public log anchor exists. Non-critical: a workspace that never opted in keeps its headline; an
+  // anchor that does not verify fails, as other stored evidence that does not verify does.
+  const anchor = publicAnchorStatus(workspace, params.trust);
+  const evidenceEnd = (ledger?.checkpointNotes ?? []).filter(note => note.startsWith("Evidence end:"));
+  const anchorDetails = [publicAnchorLine(anchor), ...(anchor.status === "anchored" ? [anchor.detail, ...evidenceEnd] : [])];
+  const archiveNote = repairArchiveNote(workspace);
+  checks.push(anchor.status === "anchored" ? pass("public-anchor", false, anchorDetails)
+    : anchor.status === "invalid" ? fail("public-anchor", false, anchorDetails)
+    : anchor.reason === "not-configured" ? notConfigured("public-anchor", false, anchorDetails)
+    : { id: "public-anchor", status: "WARN", critical: false, details: anchorDetails });
+
   const esign = esignVerifyCheck(workspace); // HP-40: no row unless the workspace uses electronic signatures
   if (esign !== null) checks.push(esign);
 
@@ -682,6 +726,9 @@ export async function verifyAll(params: {
     ...(ledger?.legacySealsWithoutPosition ? { legacySealsWithoutPosition: ledger.legacySealsWithoutPosition } : {}),
     ...(ledger?.quarantinedSessions ? { quarantinedSessions: ledger.quarantinedSessions, rollbackChecked: ledger.rollbackChecked } : {}),
     ...(ledger?.headAnchor ? { headAnchor: ledger.headAnchor } : {}),
+    ...(ledger?.checkpointNotes ? { checkpointNotes: ledger.checkpointNotes } : {}),
+    ...(ledger?.movedFrom === undefined ? {} : { movedFrom: ledger.movedFrom }),
+    ...(archiveNote ? { repairArchiveNote: archiveNote } : {}),
     criticalFail,
     skippedCritical,
     notConfigured: checks.filter((check) => check.status === "NOT_CONFIGURED").map((check) => check.id),

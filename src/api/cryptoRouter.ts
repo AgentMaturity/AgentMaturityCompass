@@ -7,9 +7,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { bodyJson, apiSuccess, apiError, queryParam } from './apiHelpers.js';
+import { requestFile } from './requestFile.js';
 import { containedPath } from '../utils/pathSafety.js';
 import { KeyProviderError } from '../keys/provider.js';
 import { KeyRevokedError } from '../keys/keyRevocations.js';
+
+/** Over HTTP the notary routes use the server process's own notary folder; a request may not name one. */
+export const NOTARY_DIR_REFUSED = 'notaryDir is not accepted over HTTP; the server uses its own notary folder';
+/** The crypto notary attestation route attests the workspace the request was made to; a request may not name one. */
+export const NOTARY_WORKSPACE_REFUSED = 'workspace is not accepted over HTTP; the route attests the workspace the request was made to';
+
+/** Answers 400 when the request named a notary folder; the caller returns as soon as this is true. */
+export function refuseNotaryDir(res: ServerResponse, named: boolean): boolean {
+  if (!named) return false;
+  apiError(res, 400, NOTARY_DIR_REFUSED);
+  return true;
+}
 
 export async function handleCryptoRoute(
   pathname: string,
@@ -25,9 +38,9 @@ export async function handleCryptoRoute(
   // GET /api/v1/crypto/notary/status — notary backend and log status
   if (pathname === '/api/v1/crypto/notary/status' && method === 'GET') {
     try {
-      const notaryDir = queryParam(req.url ?? '', 'notaryDir');
+      if (refuseNotaryDir(res, queryParam(req.url ?? '', 'notaryDir') !== undefined)) return true;
       const { notaryStatusCliAsync } = await import('../notary/notaryCli.js');
-      const status = await notaryStatusCliAsync({ notaryDir });
+      const { notaryDir: _dir, configPath: _config, logPath: _log, ...status } = await notaryStatusCliAsync({});
       apiSuccess(res, status);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary status failed');
@@ -38,12 +51,14 @@ export async function handleCryptoRoute(
   // GET /api/v1/crypto/notary/pubkey — notary public key and fingerprint
   if (pathname === '/api/v1/crypto/notary/pubkey' && method === 'GET') {
     try {
-      const notaryDir = queryParam(req.url ?? '', 'notaryDir');
+      if (refuseNotaryDir(res, queryParam(req.url ?? '', 'notaryDir') !== undefined)) return true;
       const { notaryPubkeyCliAsync } = await import('../notary/notaryCli.js');
-      const out = await notaryPubkeyCliAsync({ notaryDir });
+      const { notaryDir: _dir, ...out } = await notaryPubkeyCliAsync({});
       apiSuccess(res, out);
     } catch (err) {
-      apiError(res, 500, err instanceof Error ? err.message : 'Notary pubkey failed');
+      const message = err instanceof Error ? err.message : 'Notary pubkey failed';
+      if (message.startsWith('Notary key files missing.')) apiError(res, 404, 'There is no notary key here yet. Make one with: amc notary init', 'NOT_FOUND');
+      else apiError(res, 500, message);
     }
     return true;
   }
@@ -52,12 +67,13 @@ export async function handleCryptoRoute(
   if (pathname === '/api/v1/crypto/notary/attest' && method === 'POST') {
     try {
       const body = await bodyJson<{ outFile: string; notaryDir?: string; workspace?: string }>(req);
+      if (refuseNotaryDir(res, body.notaryDir !== undefined)) return true;
+      if (body.workspace !== undefined) { apiError(res, 400, NOTARY_WORKSPACE_REFUSED); return true; }
       if (!body.outFile) { apiError(res, 400, 'outFile required'); return true; }
       const { notaryAttestCliAsync } = await import('../notary/notaryCli.js');
       const out = await notaryAttestCliAsync({
-        notaryDir: body.notaryDir,
-        workspace: body.workspace ?? workspace,
-        outFile: body.outFile
+        workspace,
+        outFile: requestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, out, 201);
     } catch (err) {
@@ -76,7 +92,7 @@ export async function handleCryptoRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { notaryVerifyAttestCli } = await import('../notary/notaryCli.js');
-      const result = notaryVerifyAttestCli(body.file, loadTrustContext());
+      const result = notaryVerifyAttestCli(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary verify-attest failed');
@@ -88,12 +104,13 @@ export async function handleCryptoRoute(
   if (pathname === '/api/v1/crypto/notary/sign' && method === 'POST') {
     try {
       const body = await bodyJson<{ kind: string; inFile: string; outFile: string; notaryDir?: string }>(req);
+      if (refuseNotaryDir(res, body.notaryDir !== undefined)) return true;
       if (!body.kind || !body.inFile || !body.outFile) {
         apiError(res, 400, 'Required: kind, inFile, outFile');
         return true;
       }
       const { notarySignCliAsync } = await import('../notary/notaryCli.js');
-      const out = await notarySignCliAsync(body);
+      const out = await notarySignCliAsync({ ...body, inFile: requestFile(workspace, body.inFile, 'check'), outFile: requestFile(workspace, body.outFile, 'write') });
       apiSuccess(res, out, 201);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary sign failed');
@@ -104,9 +121,9 @@ export async function handleCryptoRoute(
   // GET /api/v1/crypto/notary/log-verify — verify notary append-only log
   if (pathname === '/api/v1/crypto/notary/log-verify' && method === 'GET') {
     try {
-      const notaryDir = queryParam(req.url ?? '', 'notaryDir');
+      if (refuseNotaryDir(res, queryParam(req.url ?? '', 'notaryDir') !== undefined)) return true;
       const { notaryLogVerifyCli } = await import('../notary/notaryCli.js');
-      const result = notaryLogVerifyCli({ notaryDir });
+      const result = notaryLogVerifyCli({});
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Notary log-verify failed');
@@ -128,7 +145,7 @@ export async function handleCryptoRoute(
       const out = await generateTrustCertificateAsync({
         workspace,
         agentId: body.agentId,
-        outputPath: body.outputPath,
+        outputPath: requestFile(workspace, body.outputPath, 'write'),
         validityDays: body.validityDays,
         preview: body.preview === true || body.noSign === true
       });
@@ -159,8 +176,8 @@ export async function handleCryptoRoute(
       const out = await issueCertificate({
         workspace,
         runId: body.runId,
-        policyPath: body.policyPath,
-        outFile: body.outFile,
+        policyPath: requestFile(workspace, body.policyPath, 'check'),
+        outFile: requestFile(workspace, body.outFile, 'write'),
         agentId: body.agentId
       });
       apiSuccess(res, out, 201);
@@ -181,8 +198,8 @@ export async function handleCryptoRoute(
       if (refused) { apiError(res, 400, refused); return true; }
       const { verifyCertificate } = await import('../assurance/certificate.js');
       const result = await verifyCertificate({
-        certFile: resolve(workspace, body.certFile),
-        revocationFile: body.revocationFile ? resolve(workspace, body.revocationFile) : undefined,
+        certFile: requestFile(workspace, body.certFile, 'check'),
+        revocationFile: body.revocationFile ? requestFile(workspace, body.revocationFile, 'check') : undefined,
         trust: loadTrustContext()
       });
       apiSuccess(res, result);
@@ -198,7 +215,7 @@ export async function handleCryptoRoute(
       const body = await bodyJson<{ certFile: string }>(req);
       if (!body.certFile) { apiError(res, 400, 'certFile required'); return true; }
       const { inspectCertificate } = await import('../assurance/certificate.js');
-      const out = inspectCertificate(resolve(workspace, body.certFile));
+      const out = inspectCertificate(requestFile(workspace, body.certFile, 'check'));
       apiSuccess(res, {
         certId: out.cert.certId,
         agentId: out.cert.agentId,
@@ -224,9 +241,9 @@ export async function handleCryptoRoute(
       const { revokeCertificateAsync } = await import('../assurance/certificate.js');
       const out = await revokeCertificateAsync({
         workspace,
-        certFile: resolve(workspace, body.certFile),
+        certFile: requestFile(workspace, body.certFile, 'check'),
         reason: body.reason,
-        outFile: body.outFile
+        outFile: requestFile(workspace, body.outFile, 'write')
       });
       apiSuccess(res, out, 201);
     } catch (err) {
@@ -247,7 +264,7 @@ export async function handleCryptoRoute(
       const refused = requestTrustOverride(body);
       if (refused) { apiError(res, 400, refused); return true; }
       const { verifyRevocation } = await import('../assurance/certificate.js');
-      const result = verifyRevocation(resolve(workspace, body.file), loadTrustContext());
+      const result = verifyRevocation(requestFile(workspace, body.file, 'check'), loadTrustContext());
       apiSuccess(res, result);
     } catch (err) {
       apiError(res, 500, err instanceof Error ? err.message : 'Cert verify-revocation failed');

@@ -208,6 +208,9 @@ export function isContextSnapshot(text: string): boolean {
   return text.startsWith(`${CONTEXT_SNAPSHOT_PREAMBLE}\n\n`);
 }
 
+/** The words of a snapshot behind its first sentence. */
+export const contextSnapshotBody = (text: string): string => isContextSnapshot(text) ? text.slice(CONTEXT_SNAPSHOT_PREAMBLE.length + 2) : text;
+
 /**
  * Render the complete runtime-context snapshot.
  *

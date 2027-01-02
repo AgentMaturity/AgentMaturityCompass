@@ -181,6 +181,7 @@ test("one signed OWNER/AUDITOR grant permits exactly one effect across two real 
   const workspace = join(root, "workspace");
   const runs: Run[] = [];
   let success = false;
+  let closeFailure: { error: unknown } | undefined;
   for (const dir of ["workspace", "home", "tmp", "logs", "public", "effects"]) mkdirSync(join(root, dir), { mode: 0o700 });
   const script = join(root, "child.mjs");
   writeFileSync(script, CHILD, { flag: "wx", mode: 0o600 });
@@ -308,9 +309,10 @@ test("one signed OWNER/AUDITOR grant permits exactly one effect across two real 
       await bounded(Promise.all(runs.map((run) => run.close)));
     } catch (error) {
       console.error(`approval consume race child closure uncertain; retained ${root}`, error);
-      if (success) throw error;
+      closeFailure = { error };
     }
-    if (success && runs.every((run) => run.closed)) rmSync(root, { recursive: true, force: true });
+    if (success && !closeFailure && runs.every((run) => run.closed)) rmSync(root, { recursive: true, force: true });
     else console.error(`approval consume race evidence retained at ${root}`);
   }
+  if (closeFailure) throw closeFailure.error;
 });

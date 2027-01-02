@@ -37,24 +37,25 @@ import {
   stubProviderTransport
 } from "./agent/stubProvider.js";
 import type { LoopNotification } from "./agent/loopTypes.js";
-import { liveBudgetRefusalCause, liveNativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
+import { liveBudgetRefusalCause, liveNativeFailureGuidance, nativeFailureGuidance } from "./agent/nativeFailureGuidance.js";
 import { nativeUnknownUsageNotice } from "./budgets/nativeBudgetAdmission.js";
 import { missingCredentialGuidance } from "./setup/nativeFirstUseGuide.js";
 import { fallbackRoutesFor } from "./cli/agentFallbackRoutes.js";
 import { echoToolSeam } from "./agent/echoTool.js";
 import { MAX_ACTIVE_CHILDREN_HELP, NO_DELEGATE_STOP_HELP, VALIDATION_REPAIR_HELP, VERIFY_ON_STOP_OFF_HELP, WEB_SEARCH_SEARXNG_HELP, resolveBreadthRun, withBreadthRunOptions } from "./cli/agentLoopBreadthOptions.js";
 import { leaseFileToken, withLeaseFileOption } from "./cli/agentLoopLeaseFile.js";
-import { continuedSession, reportContinueRefusal, reportEvidenceIntegrityRefusal, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
+import { answerDespiteCleanup, reportContinueRefusal, reportEvidenceIntegrityRefusal, reportRecordsBusy, resolveContinuityRun, withContinuityChatOptions, withContinuityRunOptions, type ContinuityOptions } from "./cli/agentLoopContinuityOptions.js";
 import { agentToolset, toolsetConfinementNotice, type AgentToolset } from "./agent/agentToolset.js";
 import { runLease } from "./leases/runLease.js";
 import { NATIVE_DELEGATION_CAPABILITIES, selectSupportedNativeTools } from "./agent/nativeToolCapabilities.js";
-import type { MountedNativeMcpServer } from "./mcp/nativeMcpClient.js";
+import { mcpNeedsFrom, mcpWordsOfRun } from "./mcp/mcpNeeds.js";
 import { resolveNativeValidationSelection } from "./setup/nativeValidationConfig.js";
-import { recordMountedMcpReview } from "./mcp/nativeMcpReviewPin.js";
+import type { RunServers } from "./mcp/mountRunServers.js";
 import { NativeMcpConfigError, reviewedNativeMcpApprovalOptions, type ReviewedNativeMcpServer } from "./setup/nativeMcpConfig.js";
 import { DEFAULT_MAX_DELEGATION_DEPTH } from "./agent/delegationIdentity.js";
 import { parseDelegationScope } from "./agent/delegationScope.js";
 import { parseSubagentStopConditions } from "./agent/subagentStopConditions.js";
+import { recordSkillStart } from "./skills/skillEvidence.js";
 import { admitLoadedSkill, applySkillToolRestriction, prepareSkillTurn, workspaceSkillRoots } from "./skills/skillTurn.js";
 import { governedSkillCatalog, type GovernedSkill } from "./skills/skillTiers.js";
 import { loadNativeExtensions, type NativeExtensionManager, type NativeExtensionTurn } from "./extensions/nativeExtensionRuntime.js";
@@ -62,7 +63,7 @@ import { denyPromptByCommandHooks } from "./extensions/nativeCommandHooks.js";
 import { mergeScopedMcpSelection } from "./mcp/mcpScopes.js";
 import { bindNativeMcpResourceStatus, projectNativeResourceStatus, type NativeMcpResourceSource } from "./prompt/context/nativeResourceStatus.js";
 import { explicitPresetCompositionOptions, nativePresetCompositionSources } from "./cli/agentCompositionSources.js";
-import { presetCompositionDigest, resolvePreset, type AgentPreset } from "./presets/agentPresets.js";
+import { presetChoices, presetCompositionDigest, resolvePreset, type AgentPreset } from "./presets/agentPresets.js";
 import { delegationTurnOptions } from "./agent/providers/delegationProviders.js";
 import { foreignDelegateRunner } from "./cli/agentLoopForeignDelegate.js";
 import type { SubagentRunner } from "./agent/subagentSpawn.js";
@@ -79,20 +80,19 @@ import { registerNativeScheduleCommands } from "./cli-native-schedule-commands.j
 import { registerAgentGuideCommands, selectedAgentOption } from "./cli-agent-guide-commands.js";
 import { nativeApprovalInstructions } from "./setup/nativeApprovalInstructions.js";
 import { nativeMcpSamplingRun } from "./cli/nativeMcpSamplingRun.js";
-import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js";
+import { nativeApprovalRaised } from "./cli/nativeApprovalRaised.js"; import { placeInCopy } from "./session/chatCopyRow.js"; import { copyContext } from "./tools/chatCopy.js";
 import { applyNativeDelegationPreset } from "./setup/nativePresetDelegation.js";
-import type { ActionClass } from "./types.js";
+import type { ActionClass } from "./types.js"; import { USUAL_STEPS } from "./agent/answerSteps.js"; import { signedRuleFor } from "./rules/commandQuestions.js"; import { recordedLoopSteps } from "./agent/recordedSteps.js";
 import { loadNativeImageFiles } from "./attachments/nativeImageFiles.js";
 import { loadNativeAudioManifest } from "./attachments/nativeAudioFiles.js";
 import type { NativeAudioPart } from "./attachments/nativeAudioInput.js";
-
 import {
-  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectOption, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withReasoningAndRouteOptions,
+  activeChildLimitOption, admitWorkspaceTrust, approvalGateFor, armTurnSignals, collectDelegateStop, collectOption, commandLimitsOf, compactionOption, defaultAgentLoopIo, importRunner, integerOption, liveTextPreviewPrinter, paramsFor, parsedApprovalMode, piAiRouteSelection, renderNotification, resetDelegateStops, routeFor, withReasoningAndRouteOptions,
   type AgentLoopCliIo, type RunOptions
 } from "./cli-agent-options.js";
-import { readHeadlessPrompt, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
-import { prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions } from "./cli/nativeMcpPromptOptions.js";
-import type { ContextPlugin } from "./prompt/context/contextTypes.js";
+import { readHeadlessPrompt, RUN_EXIT_CODES, runWithOutput, type RunOutput } from "./cli/agentLoopOutputOptions.js";
+import { collectMcp, prepareMcpPromptForRun, reportMcpPromptRefused, withMcpPromptRunOptions, withoutMcp } from "./cli/nativeMcpPromptOptions.js";
+import type { ContextPlugin } from "./prompt/context/contextTypes.js"; import { USUAL_IDENTITY } from "./prompt/promptTemplates.js";
 import type { ShadowRun } from "./cli/agentShadowRun.js";
 export type { AgentLoopCliIo, RunOptions } from "./cli-agent-options.js";
 
@@ -110,10 +110,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
 
   registerAgentGuideCommands(group, io);
 
-  withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(group
-    .command("chat")
-    .option("--agent <id>", "agent identity; defaults to AMC_AGENT_ID, the current agent, then default")
-    .description("Interactive native tasks over the existing governed run/resume path for the selected agent")
+  for (const parent of [group, program]) withLeaseFileOption(withContinuityChatOptions(withReasoningAndRouteOptions(parent
+    .command("chat [question...]")
+    .option("--agent <id>", "Choose which agent to use.")
+    .description("Ask an AI a question and continue the chat here.")
     .option("--validation-config <path>", "operator JSON containing named public checks")
     .option("--validation-config-sha256 <digest>", "pin exact reviewed validation config bytes").option("--validation-repair <json>", VALIDATION_REPAIR_HELP)
     .option("--validate <id>", "run this public check after each completed turn; repeat to select more", collectOption)
@@ -126,39 +126,40 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--max-delegation-depth <n>", "maximum native child depth").option("--max-active-children <n>", MAX_ACTIVE_CHILDREN_HELP)
     .option("--delegate-scope <classes>", "explicit comma-separated child action classes")
     .option("--delegate-stop <condition>", "repeatable child stop: max-turns:N (initial executor turn plus continuations) or timeout-ms:N (whole child lifetime including idle)", collectDelegateStop).option("--no-delegate-stop", NO_DELEGATE_STOP_HELP, resetDelegateStops)
-    .option("--provider <id>", "explicit provider; asks in a terminal when omitted")
-    .option("--model <model>", "your model ID; asks for a real provider when omitted")
+    .option("--provider <id>", "Choose an AI company or type stub for made-up answers.")
+    .option("--model <model>", "Name the AI to use. AMC can ask you here.")
     .option("--base-url <origin>", "explicit HTTP(S) provider origin; retained for every turn and resume command")
     .option("--credential <ref>", "credential reference name, never a key value")
     .option("--credentials-home <dir>", "same credential home as agent-loop run").option("--credentials-file <path>", "same explicit credential file as agent-loop run")
     .option("--mcp-config <path>", "reviewed MCP JSON; repeat to mount more servers, each grant keeping its reviewed action class; requires --tools workspace and --approve-tools", collectOption)
     .option("--mcp-config-sha256 <digest>", "require these exact reviewed MCP config bytes; one per --mcp-config, in the same order", collectOption)
-    .option("--mcp <id>", "mount a scoped server by id (project:<id> or user:<id> when both exist); repeatable; reviewed exactly like --mcp-config", collectOption)
+    .option("--mcp <id>", "mount a scoped server by id (project:<id> or user:<id> when both exist); repeatable; reviewed exactly like --mcp-config", collectMcp)
+    .option("--no-mcp", "start without the MCP servers that are switched on in this folder", withoutMcp)
     .option("--approve-tools <actionClass>", "require the signed approval gate before each tool call")
     .option("--approve-risk <tier>", "approval risk tier (default high)")
-    .option("--approval-mode <mode>", "plan, default, accept-edits or untrusted: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); not with --approve-tools")
-    .option("--tools <mode>", "none, echo or workspace; by default workspace (asking before each call, --approval-mode default) when a signed Action Policy and tool policy are set up, else echo for stub and none for a real model")
+    .option("--approval-mode <mode>", "plan, default, accept-edits, untrusted or refuse: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); refuse asks nobody and goes on without what needs a yes; not with --approve-tools")
+    .option("--tools <mode>", "what the AI may use: workspace (this folder; it asks you first), echo (it only repeats words) or none; by default workspace where the signed rules of the folder allow it")
     .option("--unsafe-unconfined-shell", "macOS without Seatbelt only: offer the native shell UNCONFINED, with your full user rights; ignored where Seatbelt or Bubblewrap confines it, refused on Windows")
     .option("--trust-workspace", "trust this workspace's signed configuration (key set, tools policy and presets) on this machine, recording the consent in the AMC home; otherwise a workspace this machine never trusted is refused (AMC_TRUST_WORKSPACE=1 for headless hosts)")
     .option("--web-search-searxng <origin>", WEB_SEARCH_SEARXNG_HELP)
     .option("--max-tokens <n>", "output-token limit per request (default 512)"),
-    "enabled or disabled: DeepSeek (tools-free chat requires disabled), Anthropic, Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "model steps per turn (default 8, or 2 for stub)")
+    "enabled or disabled: DeepSeek, Anthropic, Gemini (includeThoughts) and Ollama (think)")
+    .option("--max-steps <n>", `model steps per turn (your chat.steps setting or ${USUAL_STEPS}, 2 for stub)`)
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--session <id>", "resume this unsealed session; each turn verifies before acquiring its writer")
     .option("--fork-from <id>", "create a child of this verified parent on the first task")
-    .action(async (opts: import("./setup/nativeInteractiveSession.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
+    .action(async (question: string[], opts: import("./setup/nativeChatOptions.js").NativeChatOptions & { continue?: boolean }, command: Command) => {
       const { runNativeInteractiveSession } = await import("./setup/nativeInteractiveSession.js");
       const agentId = selectedAgentOption(command);
       if (opts.continue) {
         if (opts.session !== undefined || opts.forkFrom !== undefined) { io.error(chalk.red("--continue chooses the session itself; it cannot be combined with --session or --fork-from.")); io.fail(); return; }
-        const session = continuedSession(io, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) });
-        if (session === null) return; else opts = { ...opts, session };
-      }
-      await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd() }, io);
+        try { const goes = await (await import("./setup/nativeChatContinue.js")).chatToContinue(io, opts, { workspace: process.cwd(), agentId: resolveAgentId(process.cwd(), agentId) }); if (goes === null) return; opts = goes; }
+        catch (error) { if ((await import("./setup/nativeChatCopies.js")).recordBroken(io, error)) return; throw error; }
+      } else if (opts.session ?? opts.forkFrom) { const { recordNamed } = await import("./cli-session-list-commands.js"), whole = (typed?: string) => typed && recordNamed(process.cwd(), typed, agentId); opts = { ...opts, session: whole(opts.session), forkFrom: whole(opts.forkFrom) }; }
+      await runNativeInteractiveSession({ ...opts, agentId, workspace: process.cwd(), question: question.join(" ") }, io);
     })));
 
   withMcpPromptRunOptions(withLeaseFileOption(withContinuityRunOptions(withBreadthRunOptions(withReasoningAndRouteOptions(group
@@ -172,9 +173,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--extension-pin <sha256>", "exact reviewed digest for each extension in the same order", collectOption)
     .option("--stream", "show provisional live text on stderr; final structured result remains on stdout")
     .argument("[prompt...]", "the prompt that opens the turn")
-    .option("--image <path>", "attach original local image bytes through the signed inbox; repeat for more; requires native image-input support", collectOption)
+    .option("--image <path>", "attach original local image or PDF bytes through the signed inbox; repeat for more; requires native image-input support, and a PDF needs Claude, Gemini or OpenAI Responses", collectOption)
     .option("--audio-input <manifest>", "original ordered text/image/WAV input from a canonical local amc-audio-files@1 manifest; requires --provider gemini-audio; exclusive with positional text and --image")
-    .option("--provider <id>", `provider route to send on (default "${STUB_PROVIDER_ID}": local recording demonstration)`)
+    .option("--provider <id>", `provider route to send on (at a terminal you name one; elsewhere the default is "${STUB_PROVIDER_ID}", a local recording demonstration)`)
     .option("--model <model>", "model to address")
     .option("--base-url <url>", "provider origin, when it differs from the default")
     .option("--credential <ref>", "credential REFERENCE (never a value) the route authenticates with")
@@ -185,9 +186,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
     .option("--mcp <id>", "mount a scoped server from .amc/mcp or <AMC home>/mcp by id (project:<id> or user:<id> when both exist); repeatable", collectOption)
     .option("--max-tokens <n>", "provider max_tokens for each request"),
     "enabled or disabled: DeepSeek, Anthropic (adaptive, or manual with --thinking-budget), Gemini (includeThoughts) and Ollama (think)")
-    .option("--max-steps <n>", "how many model steps one turn may take")
+    .option("--max-steps <n>", `how many model steps one turn may take (default ${USUAL_STEPS})`)
     .option("--context-window <tokens>", "override the reviewed model context window for automatic compaction")
-    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95; requires --context-window)")
+    .option("--compact-threshold <fraction>", "use ratio trigger instead of the catalog token reserve (0.5-0.95)").option("--keep-recent-steps <n>", "newest steps that automatic compaction leaves word for word (1-1024, default 2)")
     .option("--no-auto-summary", "prune old tool output only; never run a model-written summary step")
     .option("--no-auto-compact", "turn automatic compaction off (on by default for a reviewed model context window)")
     .option("--tools <mode>", 'tool seam: "workspace" (the governed built-ins), "echo", or "none"')
@@ -236,7 +237,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       "require a signed approval before every tool call, decided under this action class's signed rule (a human is asked unless that rule needs 0 approvals, as READ_ONLY's default does)"
     )
     .option("--approve-risk <tier>", "risk tier the approval is raised at (default high)")
-    .option("--approval-mode <mode>", "plan, default, accept-edits or untrusted: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); not with --approve-tools")
+    .option("--approval-mode <mode>", "plan, default, accept-edits, untrusted or refuse: which calls a human is asked about, on top of every signed policy; plan runs nothing (SIMULATE); refuse asks nobody and goes on without what needs a yes; not with --approve-tools")
     .option("--interactive-approvals", "send actual queued approval IDs to the native chat parent over dedicated Node IPC")))))
     .option(
       "--approval-exception <file>",
@@ -266,8 +267,10 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       // SH-SANDBOX-07: before anything the workspace signed is read (presets, extensions, skills, the tools policy).
       const trust = admitWorkspaceTrust(io, opts, process.cwd());
       if (trust === undefined) return;
+      if (await (await import("./cli-session-list-commands.js")).openVaultForChats(process.cwd(), !opts.json && process.stdout.isTTY === true, true) === "cancelled") return io.exit?.(RUN_EXIT_CODES.cancelled);
       // Verify the signed preset before applying invocation flags.
       const explicitCompositionOptions = explicitPresetCompositionOptions(command);
+      const explicitGate = opts.approveTools !== undefined;
       let preset: AgentPreset | undefined;
       if (opts.presetCompositionSha256 !== undefined && opts.preset === undefined) {
         io.error("A preset composition pin requires --preset."); io.fail(); return;
@@ -284,11 +287,17 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           io.error("The selected signed preset changed before this turn. Start a new chat after reviewing its current composition."); io.fail(); return;
         }
         (opts.json ? io.error : io.log)(chalk.dim(`composed from preset "${preset.id}": ${preset.description}`));
+        if (preset.toolNames && ((opts.approvalMode !== undefined && opts.approvalMode !== preset.approvalMode) || opts.approvalException !== undefined ||
+            (opts.approveTools !== undefined && opts.approveTools.trim().toUpperCase() !== preset.approveTools) ||
+            (opts.approveRisk !== undefined && opts.approveRisk.trim().toLowerCase() !== "high"))) {
+          io.error("This A4 preset requires its reviewed approval policy. Remove the approval options or review a new plan in A4.");
+          io.fail(); return;
+        }
         // Apply preset approval before constructing policy controls.
         // An explicit --approval-mode replaces the preset's approveTools gate (the mode composes its own); the two flags together are refused below.
-        if (opts.approvalMode !== undefined && opts.approveTools === undefined && preset.approveTools !== undefined) {
+        if (opts.approvalMode !== undefined && opts.approvalMode !== preset.approvalMode && opts.approveTools === undefined && preset.approveTools !== undefined) {
           io.error(chalk.dim(`--approval-mode ${opts.approvalMode} replaces the preset's approveTools ${preset.approveTools}`));
-        } else opts = { ...opts, approveTools: opts.approveTools ?? preset.approveTools };
+        } else opts = { ...opts, approveTools: opts.approveTools ?? preset.approveTools, ...presetChoices(opts, preset) };
       }
       try { opts = applyNativeDelegationPreset(opts, preset?.delegate); }
       catch {
@@ -319,11 +328,11 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         io.error(error instanceof Error ? error.message : "Native extension admission refused."); io.fail(); return;
       }
       // Resolve `/name` before composition so its skill enters the signed system prompt.
-      const skillTurn = prepareSkillTurn({
+      const skillTurn = await (await import("./skills/ready/change.js")).withItsChange(prepareSkillTurn({
         workspace: process.cwd(),
         prompt: rawPrompt, acceptedBy: "cli",
         ...(opts.credentialsHome === undefined ? {} : { amcHome: opts.credentialsHome })
-      });
+      }), { workspace: process.cwd(), chat: opts.session ?? opts.forkFrom, folder: (opts.tools ?? preset?.tools) === "workspace", folderCopy: opts.copy ?? (await import("./cli/copyOption.js")).copyOfChat(process.cwd(), opts.session ?? opts.forkFrom ?? "") });
       if (!skillTurn.ok) {
         io.error(chalk.red(skillTurn.reason));
         io.fail();
@@ -340,9 +349,13 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
         return;
       }
       // Prefer the explicit flag, then the signed preset, then the default.
+      // A person reads this answer. A script without a terminal keeps the documented recording demonstration.
+      if (opts.provider === undefined && preset?.providerId === undefined && opts.json !== true && process.stdout.isTTY === true) {
+        io.error("Nobody said which AI answers, so nothing was sent. Name one with --provider and --model; amc models list shows them. --provider stub gives a made-up answer that only shows the recording."); io.fail(); return;
+      }
       const providerId = opts.provider ?? preset?.providerId ?? STUB_PROVIDER_ID;
       const maxTokens = integerOption(io, "--max-tokens", opts.maxTokens, preset?.maxTokens ?? 1024);
-      const maxSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? 8);
+      const askedSteps = integerOption(io, "--max-steps", opts.maxSteps, preset?.maxSteps ?? USUAL_STEPS);
       const failFirst = integerOption(io, "--fail-first", opts.failFirst, 0);
       const thinkMs = integerOption(io, "--think-ms", opts.thinkMs, 0);
       const cancelAfter = integerOption(io, "--cancel-after", opts.cancelAfter, 0);
@@ -376,7 +389,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const maxDelegationDepth = integerOption(
         io, "--max-delegation-depth", opts.maxDelegationDepth, DEFAULT_MAX_DELEGATION_DEPTH
       );
-      if (maxTokens === null || maxSteps === null || failFirst === null || thinkMs === null || cancelAfter === null || steerAfter === null
+      if (maxTokens === null || askedSteps === null || failFirst === null || thinkMs === null || cancelAfter === null || steerAfter === null
         || maxDelegationDepth === null || delegateTimeout === null) return;
       const piRoute = await piAiRouteSelection(io, providerId, opts, opts.model ?? preset?.model);
       if (piRoute === null) return;
@@ -393,16 +406,16 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           audioParts = loadNativeAudioManifest(opts.audioInput);
         }
         if ((opts.image?.length ?? 0) > 0 && route.adapter.capabilities?.features["image-input"] !== "supported") {
-          throw new Error("--image requires an explicitly supported native image-input adapter; this route is unsupported. No image file was read and no provider call was made.");
+          throw new Error("This AI cannot look at pictures through AMC, so AMC read no picture and sent nothing. Choose another AI.");
         }
-        images = loadNativeImageFiles(opts.image);
+        images = loadNativeImageFiles(opts.image, providerId);
       } catch (error) { io.error(error instanceof Error ? error.message : "Native image input refused."); io.fail(); return; }
       let requestParams: Record<string, unknown>;
-      try { requestParams = paramsFor(providerId, maxTokens, opts); }
+      try { requestParams = paramsFor(providerId, maxTokens, { ...opts, model: route.models?.[0], workspace: process.cwd(), agentId }); }
       catch (error) { io.error(error instanceof Error ? error.message : "Invalid provider parameters."); io.fail(); return; }
       // SH-EXT-02: scoped ids become explicit paths plus exact-bytes pins before the unchanged review below.
       try { opts = mergeScopedMcpSelection(opts, process.cwd()); }
-      catch (error) { io.error(chalk.red(error instanceof Error ? error.message : "MCP scope resolution refused.")); io.fail(); return; }
+      catch (error) { io.error(chalk.red(error instanceof Error ? mcpWordsOfRun(error.message) : "MCP scope resolution refused.")); io.fail(); return; }
       if (opts.mcpConfigSha256 !== undefined && opts.mcpConfig === undefined) {
         io.error("--mcp-config-sha256 requires --mcp-config."); io.fail(); return;
       }
@@ -430,7 +443,12 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       }
       const toolMode = opts.tools ?? preset?.tools ?? (providerId === STUB_PROVIDER_ID ? "echo" : "none");
       const wantsDelegation = opts.delegate === true;
-      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode });
+      if (preset?.toolNames && toolMode === "workspace" &&
+          (wantsDelegation || mcpServers.length || opts.toolMode === "code" || (trust.toolsDigest !== null && trust.toolsDigest !== preset.toolsDigest))) {
+        io.error("This preset needs its reviewed native tool selection and matching signed policy. Review the current grants in A4.");
+        io.fail(); return;
+      }
+      const continuity = resolveContinuityRun(io, opts, { workspace: process.cwd(), agentId, wantsDelegation, toolMode, namedByPreset: preset?.toolNames !== undefined || preset?.toolMode === "code", checks: validation?.checks });
       if (continuity === null) return;
       opts = { ...opts, session: continuity.session };
       const skillUse = admitLoadedSkill(process.cwd(), opts.session, skillTurn); if (skillUse !== undefined) { io.error(chalk.red(skillUse)); io.fail(); return; } // HP-29 M1
@@ -454,12 +472,12 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
 
       const model = route.models?.[0] ?? STUB_PROVIDER_MODEL;
       const compaction = compactionOption(io, opts, preset?.compaction, { providerId: route.providerId, model });
-      if (compaction === null) return;
+      if (compaction === null) return; const maxSteps = opts.maxSteps === undefined && preset?.maxSteps === undefined && opts.session !== undefined ? recordedLoopSteps(process.cwd(), opts.session, compaction) ?? askedSteps : askedSteps;
       // Loaded and announced only where the in-process workspace grant carries them: a foreign runner cannot enforce one,
       // goal-round children get none, and a run without workspace tools has no delegate at all.
       const offersDefinitions = wantsDelegation && toolMode === "workspace" && opts.delegateProvider === undefined && opts.goalRounds === undefined;
       const definitions = offersDefinitions ? loadAgentDefinitionsForRun(opts, line => (opts.json ? io.error : io.log)(chalk.dim(line))) : undefined;
-      const breadth = resolveBreadthRun(io, opts, { toolMode, wantsDelegation, ...(definitions === undefined ? {} : { definitions }), cancelAfterMs: cancelAfter, output, hasValidation: validation !== undefined });
+      const breadth = resolveBreadthRun(io, opts, { toolMode, wantsDelegation, agentId, ...(definitions === undefined ? {} : { definitions }), cancelAfterMs: cancelAfter, output, hasValidation: validation !== undefined });
       if (breadth === null) return;
       const maxActiveChildren = activeChildLimitOption(io, opts.maxActiveChildren, wantsDelegation && toolMode === "workspace"); if (maxActiveChildren === null) return;
       if (!wantsDelegation && opts.delegateStop !== undefined) {
@@ -480,11 +498,13 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       const dispatchMode = (opts.toolMode ?? preset?.toolMode) === "code" ? "code" as const : "native" as const;
       const compositionSources = nativePresetCompositionSources(preset, explicitCompositionOptions, opts, { providerId, model, maxTokens, maxSteps, tools: toolMode, toolMode: dispatchMode,
         approveTools: approvalMode === undefined ? gate?.actionClass : undefined, approvalMode, delegateEnabled: wantsDelegation, delegateScope, maxDelegationDepth, delegateTimeout, delegateStops: delegateStops.conditions });
-      const shellOptIn = opts.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" as const } : {};
+      const shellOptIn = { ...(opts.unsafeUnconfinedShell === true ? { unconfinedShell: "cli-flag" as const } : {}), ...commandLimitsOf(opts) };
       // Resume names its existing session; a fresh run supplies a new ID. Fork
       // selects its own ID inside composition, which binds the actual writer
       // to the prebuilt toolset before dispatch.
       const turnSessionId = opts.session ?? shadow?.sessionId ?? randomUUID();
+      const aboutYou = (await import("./you/aboutYouChat.js")).terminalAboutYou({ workspace: process.cwd(), agentId, sessionId: turnSessionId, goesOn: opts.session !== undefined, amcHome: opts.credentialsHome, ais: [route, ...fallback.routes] });
+      const { agentRulesContext, AGENT_RULES_UNREADABLE } = await import("./prompt/context/agentRulesContext.js"), rules = agentRulesContext(process.cwd(), agentId); if (aboutYou === null || rules === null) { const { summary, nextAction } = nativeFailureGuidance("AMC_ABOUT_YOU_REFUSED"); io.error(chalk.red(rules === null ? AGENT_RULES_UNREADABLE : `${summary} ${nextAction}`)); io.fail(); return; }
       const claimant = {
         pid: process.pid,
         hostId: hostname(),
@@ -493,8 +513,15 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       };
       let toolSeam: AgentToolSeam | null = null;
       let workspaceToolset: AgentToolset | null = null;
-      const mcpMounts: MountedNativeMcpServer[] = [];
+      let chosenMcp: RunServers | null = null;
       const progress = opts.json ? io.error : io.log;
+      if (approvalMode === undefined) {
+        io.error(gate === undefined
+          ? chalk.yellow("Approval mode none (unset). This run adds no human approval gate. Signed policies still apply.")
+          : !explicitGate && preset?.approveTools !== undefined
+            ? chalk.dim(`Approval gate set by signed preset "${preset.id}": ${gate.actionClass} (risk ${gate.riskTier}).`)
+            : chalk.dim(`Approval gate set by --approve-tools ${gate.actionClass} (risk ${gate.riskTier}).`));
+      }
       let bindToolSession: ((session: ComposedToolSession) => void) | undefined;
       let grantDelegation: ((capability: SubagentCapability) => void) | null = null;
       let foreignRunner: SubagentRunner | null = null;
@@ -518,15 +545,16 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(dispatchMode === "code" ? { mode: dispatchMode } : {}),
           ...(continuity.planMode ? { planMode: true } : {}),
           ...(approvalMode === undefined ? {} : { approvalMode }),
-          ...(trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
-          ...breadth.toolset,
+          ...(preset?.toolNames ? { toolNames: preset.toolNames, expectedToolsDigest: preset.toolsDigest! }
+            : continuity.onlyTools ? { toolNames: continuity.onlyTools.names, expectedToolsDigest: trust.toolsDigest ?? continuity.onlyTools.digest } : trust.toolsDigest === null ? {} : { expectedToolsDigest: trust.toolsDigest }),
+          ...breadth.toolset, folderCopy: continuity.folderCopy,
           ...shellOptIn
         });
         // SH-EXT-05: a loaded skill's disallowed-tools narrows this run; an unregistered name is refused, never ignored.
         const restricted = applySkillToolRestriction(toolset.registry, skillTurn, agentId);
         if (restricted !== undefined) { toolset.close(); io.error(chalk.red(restricted)); io.fail(); return; }
-        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill); // HP-29 M5: a person's /name load
-        bindToolSession = (session) => { boundSession = session; mcpMounts.forEach((mount, index) => recordMountedMcpReview(process.cwd(), mcpServers[index]!.config, mount.receipt.catalogDigest, meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta }))); };
+        if (skillTurn.loaded !== undefined) toolset.recordSkillLoad?.(skillTurn.loaded as GovernedSkill, undefined, skillTurn.nameAlone); // HP-29 M5: a person's /name load
+        bindToolSession = (session) => { boundSession = session; placeInCopy(session, continuity.folderCopy); chosenMcp?.record(meta => session.recordProjectedEvidence({ eventType: "audit", payload: "", meta })); };
         if (wantsDelegation) {
           // Said up front, not discovered mid-run. The capability and the signed
           // allowlist are granted by different parties, so an operator who
@@ -553,7 +581,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           return;
         }
         // Refused means no `bash` this run; the opt-in warning is printed by the toolset itself.
-        if (!toolset.readiness.shell.offered) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
+        if (!toolset.readiness.shell.offered && continuity.folderCopy === undefined) io.error(chalk.yellow(toolset.readiness.shell.reason ?? "the native shell is refused"));
         progress(chalk.dim(
           `tool writes are scoped to: ${
             toolset.readiness.writeScope.length > 0 ? toolset.readiness.writeScope.join(", ") : "(nothing)"
@@ -612,8 +640,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       } else if (toolMode === "echo") {
         toolSeam = echoToolSeam();
       }
+      if (workspaceToolset === null && skillTurn.loaded !== undefined) bindToolSession = session => recordSkillStart(skillTurn.loaded as GovernedSkill, session, skillTurn.nameAlone);
       const timers: NodeJS.Timeout[] = [];
-      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined;
+      let disarmSignals = (): void => undefined, disarmSteer = (): void => undefined, ownSession: string | null = null; const liveText = opts.stream ? liveTextPreviewPrinter() : null;
       const mcpSampling = mcpServers.length ? nativeMcpSamplingRun(opts.interactiveApprovals === true, message => io.error(escapeTerminalControls(message))) : undefined;
       const mcpStatus: NativeMcpResourceSource[] = [];
       const mcpAbort = new AbortController();
@@ -624,23 +653,16 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
       try {
         if (shadow !== undefined) toolSeam = shadow.guardTools(toolMode, workspaceToolset, toolSeam, gate); // HP-42: before any dispatch
         if (mcpServers.length && workspaceToolset !== null) {
-          const { resolveNativeMcpServer } = await import("./setup/nativeMcpConfig.js");
-          const { mountNativeMcpServerForSession } = await import("./mcp/nativeMcpClient.js");
-          for (const { config, review } of mcpServers) {
-            const server = await resolveNativeMcpServer(config.config, { ...opts, workspace: process.cwd() });
-            const mount = await mountNativeMcpServerForSession({ server, workspace: process.cwd(), agentId,
-              toolset: workspaceToolset, ...review, signal: mcpAbort.signal }, mcpSampling?.forServer(config, process.cwd()));
-            mcpMounts.push(mount);
-            mcpStatus.push(bindNativeMcpResourceStatus(mount, workspaceToolset.registry, agentId));
-            (await import("./setup/nativeInteractiveMcp.js")).reportNativeInteractiveMcpMount(mount, progress);
-          }
+          const { mountRunServers } = await import("./mcp/mountRunServers.js");
+          chosenMcp = await mountRunServers({ servers: mcpServers, toolset: workspaceToolset, agentId, chat: turnSessionId, options: opts, signal: mcpAbort.signal, sampling: mcpSampling, progress, error: io.error });
+          if (chosenMcp === null) { io.fail(); return; }
+          mcpStatus.push(...chosenMcp.mounted.map(({ mount }) => bindNativeMcpResourceStatus(mount, workspaceToolset!.registry, agentId)));
         }
-        let priorTurnEndings = 0;
-        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>;
+        let outcome: Awaited<ReturnType<typeof runner.runComposedTurn>>, priorTurnEndings = 0, cleanupUnconfirmed = false;
         try { outcome = await runner.runComposedTurn({
           sessionId: turnSessionId,
           ...(opts.session === undefined ? {} : { resume: { claimant, ...(opts.takeoverExpiredWriter === undefined ? {} : { takeover: { reason: opts.takeoverExpiredWriter } }) } }),
-          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
+          ...(opts.forkFrom !== undefined ? { forkFrom: { parentSessionId: opts.forkFrom, claimant, ...(opts.forkWords ? { words: opts.leaveSteps ? { stepsStay: true as const } : {} } : {}), ...(opts.forkFinished ? { forkTurn: "finished" as const } : {}) } } : continuity.handoff === null ? {} : { forkFrom: { parentSessionId: continuity.handoff.parentSessionId, claimant, inheritConversation: false as const, handoffNote: continuity.handoff.note } }), // HL-22
           ...(opts.keepOpen ? { keepOpen: true } : {}),
           ...(continuity.planMode ? { planMode: { withheldTools: workspaceToolset?.planModeWithheld ?? [] } } : {}),
           ...(continuity.runLimits === undefined ? {} : { runLimits: continuity.runLimits }),
@@ -653,12 +675,13 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(approvalMode === undefined ? {} : { approvalMode }),
           resourceStatus: () => projectNativeResourceStatus({ extensions, mcp: mcpStatus,
             skillRoots: workspaceSkillRoots(extensions.workspace, opts.credentialsHome) }),
-          ...(output.sink ? { onLiveText: event => output.sink!.liveText(event) } : opts.stream ? { onLiveText: liveTextPreviewPrinter() } : {}),
+          // The words of a helper are not the answer of this run: they stand in its own record. Rounds and workflows have no other words.
+          ...(output.sink || liveText ? { onLiveText: event => { if (event.sessionId === ownSession || opts.goalRounds !== undefined || opts.workflowPlan !== undefined) { if (output.sink) output.sink.liveText(event); else liveText!(event); } } } : {}),
           // No pinned `systemPrompt`: the prompt is ASSEMBLED, which is what
           // gives the run its identity and pulls the workspace's own AGENTS.md /
           // CLAUDE.md in as runtime context. A hardcoded string here — what this
           // command sent before P3.3 — was an agent with no idea where it was.
-          promptProfile: {
+          promptProfile: { harnessIdentity: USUAL_IDENTITY,
             ...(opts.missionContext === true ? { missionContext: true } : {}),
             ...((opts.persona ?? preset?.persona) === undefined
               ? {}
@@ -672,7 +695,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // `literal` exactly as it does for AGENTS.md: one place decides that
             // workspace text is data, not two that could drift.
             ...((plugins: ContextPlugin[]) => plugins.length === 0 ? {} : { extraContextPlugins: plugins })(
-              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(mcpMounts)])
+              [...skillTurn.contextPlugins, ...extensionTurn.contextPlugins, ...(await import("./setup/nativeInteractiveMcp.js")).mcpScanPlugins(chosenMcp?.mounted.map(({ mount }) => mount) ?? [], mcpNeedsFrom() !== null), ...copyContext(continuity.folderCopy), ...aboutYou, ...rules])
           },
           ...(gate === undefined
             ? {}
@@ -681,9 +704,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                   actionClass: gate.actionClass,
                   riskTier: gate.riskTier,
                   ...(gate.gatesClasses === undefined ? {} : { gatesClasses: gate.gatesClasses }),
-                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }),
+                  ...(gate.exemptToolNames === undefined ? {} : { exemptToolNames: gate.exemptToolNames }), ...(gate.mode === undefined ? {} : { mode: gate.mode }), ...(gate.refuses === undefined ? {} : { refuses: gate.refuses }),
                   forcedQuestions: opts.interactiveApprovals === true || process.stdin.isTTY === true, // HP-28 review M4: someone can answer
-                  answerers: gate.answerers,
+                  answerers: gate.answerers, ...(opts.interactiveApprovals === true ? { signedRule: (call: Parameters<typeof signedRuleFor>[1]) => signedRuleFor(process.cwd(), call) } : {}),
                   onRaised: nativeApprovalRaised(opts, io, agentId)
                 }
               }),
@@ -693,9 +716,9 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           route: { providerId, model, params: requestParams },
           routes: [route, ...fallback.routes], ...fallback.turn,
           ...(piRoute === undefined ? {} : { encoders: piRoute.encoders }),
-          ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...lease,
+          ...(workspaceToolset === null ? {} : { parentShell: workspaceToolset.readiness.shell }), ...commandLimitsOf(opts), ...lease,
           ...(providerId === STUB_PROVIDER_ID
-            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1 }) }
+            ? { transport: stubProviderTransport({ failFirst, thinkMs, retryAfterSeconds: 1, reader: opts.interactiveSteer === true ? "terminal" : undefined }) }
             : {}),
           ...(toolSeam === null && !extensionTurn.hooks ? {} : { tools: { ...(toolSeam ?? EMPTY_TOOL_SEAM), ...(toolSeam?.extensionHooks ? {} : { extensionHooks: extensionTurn.hooks }) } }),
           ...(bindToolSession === undefined ? {} : { bindToolSession }), ...(mcpSampling === undefined ? {} : { mcpSampling }),
@@ -712,7 +735,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
                 })
               }),
           config: { maxStepsPerTurn: maxSteps, ...(compaction === undefined ? {} : { compaction }) },
-          ...(validation === undefined ? {} : { validation }), ...(opts.verifyOnStop === false ? { verifyOnStop: false as const } : {}),
+          ...(validation === undefined ? {} : { validation }), ...(opts.verifyOnStop === false || continuity.folderCopy !== undefined ? { verifyOnStop: false as const } : {}),
           ...breadth.turn, ...shadow?.turn(continuity.runLimits),
           credentials: {
             // Watching is for a long-lived process picking up a rotation; a
@@ -737,7 +760,7 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
             // invocation reports only its newly recorded ending as its exit
             // outcome; the driver's idle state means it can accept more work.
             priorTurnEndings = readAgentRunSummary(process.cwd(), handle.sessionId, "idle").endings.length;
-            disarmSignals = armTurnSignals(handle, io);
+            ownSession = handle.sessionId; disarmSignals = armTurnSignals(handle, io);
             disarmSteer = continuity.listen(handle);
             if (cancelAfter > 0) {
               timers.push(setTimeout(() => handle.cancel({ kind: "user" }), cancelAfter));
@@ -746,17 +769,17 @@ export function registerAgentCommands(program: Command, io: AgentLoopCliIo = def
           ...(continuity.chatOwner === undefined ? {} : { steeringOwner: continuity.chatOwner }),
           ...(opts.steer === undefined ? {} : { onSteer: { afterMs: steerAfter, text: opts.steer } })
         }); } catch (error) {
+          const beforeQuestion = ownSession === null && opts.workflowPlan === undefined && opts.goalRounds === undefined && mcpServers.length === 0;
           if (reportMcpPromptRefused(io, error) || reportContinueRefusal(io, error, continuity.continued ? opts.session : undefined)
-            || reportEvidenceIntegrityRefusal(io, error, opts.json)) return;
-          throw error;
+            || reportEvidenceIntegrityRefusal(io, error, opts.json) || reportRecordsBusy(io, error, beforeQuestion, output.format === "json" && !opts.stream)) return;
+          const answered = answerDespiteCleanup<typeof outcome>(io, error); if (answered === null) throw error; outcome = answered; cleanupUnconfirmed = true;
         }
-
-        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined);
+        breadth.reportRun(outcome, priorTurnEndings, validation !== undefined, cleanupUnconfirmed);
       } finally {
         for (const timer of timers) clearTimeout(timer);
         disarmSignals();
         disarmSteer();
-        const closed = await Promise.allSettled(mcpMounts.map(mount => mount.close()));
+        const closed = await Promise.allSettled((chosenMcp?.mounted ?? []).map(({ mount }) => mount.close()));
         try { if (closed.some(result => result.status === "rejected")) { io.error("MCP cleanup failed; this mount must not be reused."); io.fail(); } }
         finally {
           process.removeListener("SIGINT", cancelMcp);

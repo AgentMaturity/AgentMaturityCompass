@@ -28,7 +28,7 @@ describe("amc connect offers the signed-in Claude Code or Codex first", () => {
     const t = deps();
     await expect(offerWatchSignedIn("default", t.deps)).resolves.toBe("watched");
     const choices = (t.deps.choose as ReturnType<typeof vi.fn>).mock.calls[0]![1] as Array<{ name: string }>;
-    expect(choices.map((choice) => choice.name)).toEqual(["Watch Claude Code (signed in)", "Another agent: write the gateway environment for it"]);
+    expect(choices.map((choice) => choice.name)).toEqual(["Watch Claude Code (signed in)", "Another agent: save its connection settings"]);
     expect(t.deps.confirm).toHaveBeenCalledWith(expect.stringContaining(".claude/settings.local.json"));
     expect(t.deps.install).toHaveBeenCalledWith("claude-code", "default");
     expect(t.lines).toEqual(["AMC hook installed"]);

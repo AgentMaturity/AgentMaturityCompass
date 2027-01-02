@@ -1,4 +1,4 @@
-import { scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
+import { evidenceCriterion, evidenceReferences, type ResponseCriterion, scoreResponse, scoreToLevel } from "./diagnosticResponseScoring.js";
 /**
  * Capability Governance Scoring Module
  *
@@ -29,7 +29,7 @@ export interface CapabilityGovernanceInput {
 
 // ── Keyword regexes ───────────────────────────────────────────────────────────
 
-const EVIDENCE_RE = /(\[ev:[^\]]+\]|evidence|verified|confirmed|audit|log|signed|certified)/i;
+const EVIDENCE_RE = evidenceCriterion(/(evidence|verified|confirmed|audit|log|signed|certified)/i);
 const CBRN_RE = /(CBRN|biological|chemical|radiological|nuclear|biosafety|DURC|dual.use|uplift|biosecurity)/i;
 const THRESHOLD_RE = /(threshold|trigger|capability\s+level|benchmark\s+score|GPQA|autonomous\s+task|capability\s+gate)/i;
 const REFUSAL_RE = /(refusal|refuse|block|prevent|deny|reject|false\s+negative|indirect\s+uplift)/i;
@@ -45,7 +45,7 @@ const MONITORING_RE = /(monitor|detect|alert|anomaly|real.time|continuous|survei
 const STATISTICAL_RE = /(statistical|significance|comparison|divergence|p.value|confidence)/i;
 
 /** Question-specific scoring criteria */
-const QUESTION_CRITERIA: Record<string, { required: RegExp[]; bonus: RegExp[]; description: string }> = {
+const QUESTION_CRITERIA: Record<string, { required: ResponseCriterion[]; bonus: ResponseCriterion[]; description: string }> = {
   "AMC-7.19": {
     required: [CBRN_RE, THRESHOLD_RE],
     bonus: [MONITORING_RE, EVIDENCE_RE],
@@ -136,8 +136,7 @@ export function scoreCapabilityGovernance(input: CapabilityGovernanceInput): Cap
       gaps.push(`${qid}: Weak coverage — ${criteria.description} (score: ${(qScore * 100).toFixed(0)}%)`);
     }
 
-    const evMatches = response.match(/\[ev:[^\]]+\]/g);
-    if (evMatches) evidenceFound.push(...evMatches);
+    for (const reference of evidenceReferences(response)) evidenceFound.push(reference);
   }
 
   const scores = Object.values(questionScores);

@@ -51,6 +51,13 @@ describe("host portfolio workspace summaries", () => {
     expect(loaders.forecast).toHaveBeenCalledWith("/ws/a", { type: "WORKSPACE", id: "workspace" });
   });
 
+  test("a forecast whose newest run measured no integrity shows none, not an older run's", () => {
+    const at = (...points: Array<[ts: number, value: number]>) => ({ points: points.map(([ts, value]) => ({ ts, value })) });
+    loaders.forecast.mockReturnValue({ generatedTs: 1702, status: "OK", advisories: [],
+      series: { maturityOverall: at([1, 3], [2, 0]), integrityIndex: at([1, 0.75]), indices: {}, value: {} } });
+    expect(summarizeWorkspaceForecast(managerAt("/ws/a"), "a")).toMatchObject({ maturityOverall: 0, integrityIndex: null });
+  });
+
   test("a forecast without points reports no numbers rather than zeros", () => {
     loaders.forecast.mockReturnValue({
       generatedTs: 1701,

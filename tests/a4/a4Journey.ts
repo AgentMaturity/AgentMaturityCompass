@@ -7,6 +7,7 @@
  * restart. Effect gates are opened by alice and approved through the engine by bob and a4-owner.
  */
 import { vi } from "vitest";
+import { recordDeploymentChecks } from "../helpers/deploymentAssurance.js";
 import { resolveA4Principal } from "../../src/a4/a4Identity.js";
 import type { A4Call } from "../../src/a4/a4Gates.js";
 import { probeDestination, verifyDeployment } from "../../src/a4/a4DeployVerify.js";
@@ -35,7 +36,7 @@ const ACKS: Record<string, string[]> = { aspire: [], assemble: ["path_supported"
 const EFFECTS: Record<string, string> = { "assemble.completion": "a4.assemble.apply", "adapt.completion": "a4.adapt.activate_plan",
   "activate.direction": "a4.activate.release", "activate.completion": "a4.activate.production_lease" };
 
-function team(): Team {
+export function team(): Team {
   const ws = a4Workspace();
   const audrey = addUser({ workspace: ws.workspace, username: "audrey", roles: ["AUDITOR"], password: "p235-audrey-password" });
   vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");
@@ -63,7 +64,7 @@ export class Journey {
   }
 
   /** Ask to propose: answers, Understand (which carries earlier answers), the answers again on top, Understand, confirm, explain, propose. */
-  async propose(stage: string, answers: Answers, spec: Record<string, unknown> = {}): Promise<void> {
+  async propose(stage: string, answers: Answers, spec: Record<string, unknown> = {}, acknowledge = ACKS[stage] ?? []): Promise<void> {
     const { alice } = this.t;
     if (stage === "aspire") return this.p.proposeAspire(answersOf(answers) as ReturnType<typeof aspireAnswers>);
     await this.p.ok(alice, `/stages/${stage}/answers`, { answers: answersOf(answers) });
@@ -73,7 +74,7 @@ export class Journey {
     await this.p.ok(alice, `/stages/${stage}/confirm-understanding`, { confirmed: true });
     await this.p.ok(alice, `/stages/${stage}/explain`, { level: "practitioner" });
     await this.p.ok(alice, `/stages/${stage}/propose`, { spec });
-    for (const itemId of ACKS[stage] ?? []) await this.acknowledge(stage, itemId);
+    for (const itemId of acknowledge) await this.acknowledge(stage, itemId);
   }
 
   /** Opens a documentary gate and records approvals until its quorum is met (bob, then audrey where her role may vote, then a4-owner). */
@@ -112,11 +113,11 @@ export class Journey {
   }
   private releaseGate: Gate | null = null;
 
-  async build(stage: string): Promise<void> {
+  async build(stage: string, acknowledge = ACKS[stage] ?? []): Promise<void> {
     await this.p.ok(this.t.alice, `/stages/${stage}/build`);
     if (stage === "adapt") await this.p.ok(this.t.alice, "/stages/adapt/probe");
     await this.p.ok(this.t.alice, `/stages/${stage}/review`);
-    for (const itemId of ACKS[stage] ?? []) await this.acknowledge(stage, itemId);
+    for (const itemId of acknowledge) await this.acknowledge(stage, itemId);
   }
 
   /** One documentary stage end to end; an effect gate on the completion gate is opened and approved before complete. */
@@ -143,9 +144,17 @@ export class Journey {
     await this.stage("adapt", ADAPT_ANSWERS);
   }
 
+  /** DEPLOY needs both a current signed run and observed tool-safety evidence, separately from votes. */
+  async recordDeployChecks(pass = true): Promise<void> {
+    const { workspace } = this.t;
+    const agentId = String((await this.p.get(this.t.alice)).body.data!.agentId);
+    recordDeploymentChecks(workspace, agentId, pass);
+  }
+
   /** Activate's release: the proposal, the release approval, its effect gate and POST …/releases. Returns the release reply. */
   async release(answers: Answers = ACTIVATE_ANSWERS): Promise<{ gate: Gate; reply: Reply; releaseId: string; packageDigest: string;
     staging: { leaseId: string; token: string } }> {
+    await this.recordDeployChecks();
     await this.propose("activate", answers);
     const gate = await this.approve("activate", "direction");
     await this.openEffect("activate", "direction", gate);

@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { runHookForward } from "../src/adapters/hookForwarder.js";
+import { runHookForward } from "../src/adapters/hookForward.js";
 import { clearPiDigestCache } from "../src/adapters/pi/piInstall.js";
 import { startBridgeServer } from "../src/bridge/bridgeServer.js";
 import { hookAuditLatchState, recoverHookAuditLatch } from "../src/bridge/hookAuditLatch.js";

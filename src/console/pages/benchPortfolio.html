@@ -3,26 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Benchmark portfolio · Compass Console</title>
+    <title>Benchmark portfolio · AMC</title>
     <link rel="manifest" href="./assets/manifest.json" />
     <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png" />
-    <link rel="stylesheet" href="./assets/styles.css?v=20261126a" />
+    <link rel="stylesheet" href="./assets/look/tokens.css" />
+    <link rel="stylesheet" href="./assets/look/base.css" />
+    <link rel="stylesheet" href="./assets/look/frame.css" />
+    <link rel="stylesheet" href="./assets/look/boxes.css" />
+    <link rel="stylesheet" href="./assets/look/parts/table.css" />
+    <link rel="stylesheet" href="./assets/look/parts/facts.css" />
+    <link rel="stylesheet" href="./assets/look/tool.css" />
     <script src="./assets/pageTransition.js"></script>
   </head>
-  <body data-page="benchPortfolio">
-    <div class="shell">
-      <nav>
-        <h1>amc</h1>
-        <a href="./host">Portfolio</a>
-        <a href="./benchPortfolio">Bench Portfolio</a>
-      </nav>
-      <main>
-        <div id="ucBanner" class="card banner muted">Starting AMC…</div>
-        <p id="status" class="muted"></p>
+  <body data-look="new" data-page="benchPortfolio">
+    <main id="main">
+      <noscript><p>AMC needs JavaScript. Turn it on for this page, then reload.</p></noscript>
+      <p class="boot-note">Still blank? Press ⌘R (Ctrl+R). If it stays blank, run <code>amc doctor</code> in a terminal.</p>
+      <div class="page">
+        <header class="tool-intro"><h1 class="sr">Benchmark portfolio</h1><p>Compare saved results across workspaces and check which ones are missing.</p></header>
+        <div id="ucBanner" class="banner" hidden>Starting AMC…</div>
+        <p id="status" class="muted" role="status"></p>
         <div id="app"></div>
-      </main>
-    </div>
+      </div>
+    </main>
     <script type="module" src="./assets/benchPortfolio.js"></script>
   </body>
 </html>

@@ -4,7 +4,11 @@ AMC signs with one key per purpose, rotates and revokes keys with signed, chaine
 
 Workspace keys are not only an audit trail: live authorization checks verify against them, among them lease verification, execution tickets, approvals and policy guards. On a machine that committed a key set, every public key AMC reads must be the key that key set names, and the key set must be the exact generation this machine committed (its mark in AMC home). A writer that can change only the workspace therefore cannot swap a public key, restore older keys or roll the key set back.
 
-That binding lives in AMC home. Under `trustBoundaryMode: shared`, an agent that can also write AMC home can rewrite the marks and defeats it. The remedy is the `isolated` mode, which keeps agents out of AMC home, or keys a verifier pinned: a trust list, `--pubkey` or `--expect-monitor` ([TRUST_LIST.md](TRUST_LIST.md)). A portable verdict, on any machine, always needs pinned keys.
+That binding lives in AMC home. An agent that can also write AMC home can rewrite the marks and defeats it. `security.trustBoundaryMode: isolated` is the operator's signed declaration that agents cannot reach AMC home: AMC records the declaration and checks its signature, and it does not enforce it, so the operator must actually keep agents out of AMC home. Keys live in the same place in both modes, and the AMC process signs with them in-process; the setting moves no key. Process isolation of the signing key is the notary mode (`trust.mode: NOTARY`, [NOTARY.md](NOTARY.md)). The other remedy is keys a verifier pinned: a trust list, `--pubkey` or `--expect-monitor` ([TRUST_LIST.md](TRUST_LIST.md)). A portable verdict, on any machine, always needs pinned keys.
+
+## On the console
+
+The page **Keys for signing** (`/console/trust`) says who signs now. An owner or an auditor also sees each key with its use, its place and the day it came into use, can save its public half, and reads what the signed file says about agents and the keys. The page opens no key store. `GET /api/v1/signing-keys` answers the same.
 
 ## Purposes
 
@@ -139,7 +143,7 @@ Deployments must keep `<AMC home>/state` on persistent storage. The compose file
 
 Each revocation list, rotation statement and key-history revision is also appended to the workspace transparency log, including the history revisions vault creation, the v1 migration and an explicit key admission write. The one exception is the notary key that enabling notary trust admits: the seal of that log entry would need the notary itself mid-enable, so that revision is only marked on this machine (an admission adds a key, so an older history narrows trust). An older file than the latest logged sequence is refused even after the high-water file is lost; a key history is checked against the log whenever this machine has no mark at its revision. A missing list is never read as empty once either anchor recorded it.
 
-Limits: the high-water file is per machine, so a fresh verifier starts at zero; the transparency log lives in the workspace, so someone who can rewrite both the workspace and AMC home can still roll back. P1-26 anchors the log publicly. Restoring an older backup over a newer workspace at the same path on the same machine is refused as a rollback; restore to a new path, or have the machine owner remove the affected marks deliberately.
+Limits: the high-water file is per machine, so a fresh verifier starts at zero; the transparency log lives in the workspace, so someone who can rewrite both the workspace and AMC home can still roll back. P1-26 anchors the log publicly. These marks cover trust lists, revocation lists, key histories and attestations; they do not cover the evidence ledger, whose own limits are in [What verify can show, and what it cannot](security/verify-limits.md). Restoring an older backup over a newer workspace at the same path on the same machine is refused as a rollback; restore to a new path, or have the machine owner remove the affected marks deliberately.
 
 ## Trust roots
 

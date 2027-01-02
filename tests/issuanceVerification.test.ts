@@ -102,3 +102,101 @@ describe("the issuance setting (M2-2)", () => {
     expect(verifyLedgerForIssuance(workspace, { ...strict, checks: {} }).ok).toBe(true);
   });
 });
+
+import Database from "better-sqlite3";
+import { existsSync, renameSync } from "node:fs";
+import { orgScoreCliAsync } from "../src/org/orgCli.js";
+import { latestOrgScorecardPath } from "../src/org/orgScorecard.js";
+import { lockVault } from "../src/vault/vault.js";
+import * as keys from "../src/ledger/encryption/dataKeys.js";
+import { KeyProviderError } from "../src/keys/provider.js";
+import { compactReleasedSession, inspectSessionCompaction } from "../src/session/sessionCompactionWorkflow.js";
+import { readNativeSessionEvents } from "../src/session/readNativeSessionEvents.js";
+import { protectChatRecords, seedChat } from "./helpers/recordedChat.js";
+
+function closeKeys(): void {
+  keys.closeLedgerDataKeys(workspace);
+  lockVault(workspace);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE", undefined);
+  vi.stubEnv("AMC_VAULT_PASSPHRASE_FILE", undefined);
+}
+
+function shortened(): void {
+  seedChat(workspace, "notes", "Read the letter", "The letter says yes.".repeat(1000));
+  const plan = inspectSessionCompaction(workspace, "notes");
+  compactReleasedSession({ workspace, sessionId: "notes", expectedHeadHash: plan.headEventHash, mode: "replace",
+    originEventIds: [plan.entries.at(-1)!.originEventId], replacement: "Yes", reason: "Keep the answer" });
+}
+
+async function refusedScore(): Promise<Error> {
+  const failure: unknown = await orgScoreCliAsync({ workspace, window: "14d" }).catch((error: unknown) => error);
+  expect(failure).toBeInstanceOf(Error);
+  const latest = latestOrgScorecardPath(workspace);
+  expect(existsSync(latest)).toBe(false);
+  expect(existsSync(latest + ".sig")).toBe(false);
+  return failure as Error;
+}
+
+describe("org score checks the live ledger before signing", () => {
+  it.each(["released", "sealed", "shortened"] as const)("explains a locked record in a %s chat", async end => {
+    if (end !== "shortened") {
+      // This record is protected from its first row. A migrated row needs the key even to recompute its original hash.
+      workspace = join(workspace, "..", "protected");
+      initWorkspace({ workspacePath: workspace, trustBoundaryMode: "isolated", witnessing: false });
+    }
+    pinWorkspaceMonitor(workspace);
+    if (end === "shortened") shortened();
+    else {
+      await protectChatRecords(workspace);
+      seedChat(workspace, "notes", "Read the letter", "Yes", { end });
+    }
+    expect(verifyLedgerForIssuance(workspace).errors).toEqual([]);
+    closeKeys();
+    const verdict = verifyLedgerForIssuance(workspace, undefined, true);
+    expect(verdict.errors.length).toBeGreaterThan(0);
+    const failure = await refusedScore();
+    expect(failure.message, verdict.errors.join("\n")).toContain("Vault locked. An organisation scorecard is refused");
+    expect(failure.message).toContain("AMC_VAULT_PASSPHRASE_FILE");
+  });
+
+  it("keeps a changed row as the reason and the locked key as the cause", async () => {
+    pinWorkspaceMonitor(workspace);
+    shortened();
+    const db = new Database(join(workspace, ".amc", "evidence.sqlite"));
+    try {
+      db.exec("DROP TRIGGER IF EXISTS no_update_evidence; DROP TRIGGER IF EXISTS protect_evidence_immutable");
+      expect(db.prepare("UPDATE evidence_events SET writer_sig = 'changed' WHERE event_type = 'user/message'").run().changes).toBe(1);
+    } finally { db.close(); }
+    closeKeys();
+    const failure = await refusedScore();
+    expect(failure.message).toContain("the evidence ledger is not clean enough");
+    expect(failure.cause).toMatchObject({ message: expect.stringContaining("Vault locked.") });
+  });
+
+  it("names the ledger when the text of a shortened answer is gone", async () => {
+    pinWorkspaceMonitor(workspace);
+    shortened();
+    const answer = readNativeSessionEvents(workspace, "notes").find(row => row.event_type === "assistant/block")!;
+    const file = join(workspace, (answer.canonical_payload_path ?? answer.payload_path)!);
+    renameSync(file, file + ".saved");
+    const failure = await refusedScore();
+    expect(failure.message).toContain("the evidence ledger is not clean enough");
+    expect(failure.message).toMatch(/missing|not found/i);
+  });
+
+  it("names the ledger when an outside service cannot open a protected record", async () => {
+    pinWorkspaceMonitor(workspace);
+    await protectChatRecords(workspace);
+    seedChat(workspace, "notes", "Read the letter", "Yes");
+    closeKeys();
+    const unavailable = vi.spyOn(keys, "dataKeySync").mockImplementation(() => {
+      throw new KeyProviderError("KEY_PROVIDER_UNAVAILABLE", "aws-kms", "offline");
+    });
+    try {
+      const failure = await refusedScore();
+      expect(unavailable).toHaveBeenCalled();
+      expect(failure.message).toContain("the evidence ledger is not clean enough");
+      expect(failure.message).not.toContain("Vault locked.");
+    } finally { unavailable.mockRestore(); }
+  });
+});

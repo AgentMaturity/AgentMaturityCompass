@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CLI Reference — AMC Documentation</title>
-  <meta name="description" content="Complete CLI reference for Agent Maturity Compass — all commands organized by namespace with examples, flags, and environment variables.">
+  <meta name="description" content="Chat, run an assessment or review working rules with AMC commands. Includes examples, options and environment variables.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%234AEF79' font-size='18' font-weight='bold'%3Ea%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="shared.css?v=20260710c">
   <style>
@@ -21,30 +21,33 @@
     #cmd-search:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(74,239,121,0.1); }
     .highlight-match { background: var(--orange-pale); border-radius: 2px; }
   </style>
+<!-- site-head -->
+<link rel="icon" href="../look/needle.svg" type="image/svg+xml">
+<script src="../look/theme.js"></script>
+<link rel="stylesheet" href="../look/tokens.css">
+<link rel="stylesheet" href="../look/base.css">
+<link rel="stylesheet" href="../look/outside.css">
+<link rel="stylesheet" href="../look/site.css">
+<script defer src="../look/site.js"></script>
+<link rel="stylesheet" href="../look/reading.css">
+<!-- /site-head -->
 </head>
-<body>
+<body class="o-world reading">
 <a href="#main-content" class="skip-link">Skip to content</a>
+<header class="o-top"><a class="o-home" href="../" aria-label="AMC, first page"><span class="word" role="img" aria-label="AMC"><svg width="21.6" height="23" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></a>
+<nav class="o-nav" aria-label="AMC website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav>
+<div class="o-tools"><details class="o-fold"><summary class="btn o-menu">Menu</summary><nav class="pane" aria-label="AMC menu"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a></nav></details>
+<select hidden id="o-theme" aria-label="Appearance"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+<a class="btn o-get" href="../get.html">Get AMC</a></div></header>
 
-<div class="topbar">
-  <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
-  <a href="./" class="topbar-logo">amc<span class="brand-cursor">_</span> docs</a>
-  <span class="topbar-tagline">Evidence over claims.</span>
-  <nav class="topbar-nav">
-    <a href="getting-started.html">Getting Started</a>
-    <a href="cli.html" class="active">CLI Reference</a>
-    <a href="adapters.html">Adapters</a>
-    <a href="compliance.html">Compliance</a>
-    <a href="methodology.html">Methodology</a>
-    <a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank">GitHub ↗</a>
-  </nav>
-</div>
+
 
 <div class="layout">
   <nav class="sidebar" id="sidebar">
     <div class="sidebar-section">
       <h4>CLI Reference</h4>
       <a href="#overview" class="active">Overview</a>
-      <a href="#top-commands">Top 20 Commands</a>
+      <a href="#top-commands">Common Workflow Commands</a>
       <a href="#search">Search Commands</a>
       <a href="#env-vars">Environment Variables</a>
       <a href="#exit-codes">Exit Codes</a>
@@ -90,11 +93,11 @@
     <div class="content">
 
 <h1 id="overview">CLI Reference</h1>
-      <p class="subtitle">Complete reference for all <strong>amc</strong> commands — organized by namespace with examples, flags, and environment variables.</p>
+      <p class="subtitle">Common <strong>amc</strong> commands with examples. Use <code>amc commands</code> for the full list.</p>
 
       <div class="callout callout-green">
         <strong>By the numbers</strong>
-        The AMC CLI currently registers 1,514 command paths. Every command supports <code>--help</code> for inline documentation.
+        The AMC CLI currently registers 1,641 command paths. Every command supports <code>--help</code> for inline documentation.
       </div>
 
       <!-- Common workflow commands -->
@@ -104,15 +107,21 @@
       <table>
         <thead><tr><th>Command</th><th>What it does</th><th>Example</th></tr></thead>
         <tbody>
-          <tr><td><code>amc</code></td><td>Detect setup and run the full maturity score</td><td><code>amc</code></td></tr>
-          <tr><td><code>amc setup --demo</code></td><td>Create demo data and run the same full-score path</td><td><code>amc setup --demo &amp;&amp; amc</code></td></tr>
+          <tr><td><code>amc</code></td><td>Chat in the terminal. Type <code>/</code> to see commands.</td><td><code>amc</code></td></tr>
+          <tr><td><code>amc menu</code></td><td>Choose a job in this folder</td><td><code>amc menu</code></td></tr>
+          <tr><td><code>amc chat</code></td><td>Open a chat or continue your last one</td><td><code>amc chat --continue</code></td></tr>
+          <tr><td><code>amc bring</code></td><td>Review what to copy from Claude Code, Codex or pi</td><td><code>amc bring helpers</code></td></tr>
+          <tr><td><code>amc rules show</code></td><td>Read the rules of this folder</td><td><code>amc rules show</code></td></tr>
+          <tr><td><code>amc rules update</code></td><td>Review working rules before an owner signs them</td><td><code>amc rules update</code></td></tr>
+          <tr><td><code>amc backup preview</code></td><td>See which files a copy will include</td><td><code>amc backup preview</code></td></tr>
+          <tr><td><code>amc setup --demo</code></td><td>Set up an example folder for practice</td><td><code>amc setup --demo</code></td></tr>
           <tr><td><code>amc doctor</code></td><td>Check runtime and workspace health</td><td><code>amc doctor</code></td></tr>
           <tr><td><code>amc fix</code></td><td>Score, explain the gaps, and write guardrails into your agent's config</td><td><code>amc fix --target-level L4</code></td></tr>
-          <tr><td><code>amc guide --go</code></td><td>Auto-detect framework and apply guardrails</td><td><code>amc guide --go</code></td></tr>
+          <tr><td><code>amc guide --go</code></td><td>Detect the framework and add guardrails to the instruction file, such as <code>AGENTS.md</code></td><td><code>amc guide --go</code></td></tr>
           <tr><td><code>amc up</code></td><td>Start Studio (gateway + dashboard)</td><td><code>amc up</code></td></tr>
           <tr><td><code>amc status</code></td><td>Show Studio and vault status</td><td><code>amc status</code></td></tr>
           <tr><td><code>amc evidence collect</code></td><td>Interactive evidence collection wizard</td><td><code>amc evidence collect</code></td></tr>
-          <tr><td><code>amc wrap</code></td><td>Wrap any agent CLI for evidence capture</td><td><code>amc wrap claude -- claude "hello"</code></td></tr>
+          <tr><td><code>amc wrap</code></td><td>Record a local command (legacy)</td><td><code>amc wrap any -- node agent.js</code></td></tr>
           <tr><td><code>amc adapters run</code></td><td>Run adapter with lease + gateway routing</td><td><code>amc adapters run --agent my-agent --adapter claude-cli -- claude</code></td></tr>
           <tr><td><code>amc adapters capabilities</code></td><td>Issue a signed declared/effective capability receipt</td><td><code>amc adapters capabilities --agent my-agent --adapter claude-cli --json</code></td></tr>
           <tr><td><code>amc policy controls</code></td><td>Inspect verified Scope, When, Then, and Status across existing signed controls</td><td><code>amc policy controls --json</code></td></tr>
@@ -124,9 +133,9 @@
           <tr><td><code>amc evidence finding-proofs</code></td><td>Trace findings to evidence, resources, receipts, and recommendations</td><td><code>amc evidence finding-proofs list</code></td></tr>
           <tr><td><code>amc report</code></td><td>Render diagnostic report by run ID, alias, prefix, or latest</td><td><code>amc report q1-assessment --share --public-base-url https://reports.example.com/amc</code></td></tr>
           <tr><td><code>amc badge</code></td><td>Show a local passport summary</td><td><code>amc badge --agent my-agent</code></td></tr>
-          <tr><td><code>amc assurance run</code></td><td>Run red team assurance packs</td><td><code>amc assurance run --all</code></td></tr>
+          <tr><td><code>amc assurance run</code></td><td>Ask an AI questions that try to trick it</td><td><code>amc assurance run --pack security-starter --ai ollama/llama3.2</code></td></tr>
           <tr><td><code>amc compliance report</code></td><td>Generate compliance mapping report</td><td><code>amc compliance report --framework EU_AI_ACT</code></td></tr>
-          <tr><td><code>amc domain assess</code></td><td>Assess against an industry domain</td><td><code>amc domain assess --domain health</code></td></tr>
+          <tr><td><code>amc domain assess</code></td><td>Assess against an industry domain</td><td><code>amc domain assess --domain health --agent my-agent</code></td></tr>
           <tr><td><code>amc vault init</code></td><td>Initialize encrypted key vault</td><td><code>amc vault init</code></td></tr>
           <tr><td><code>amc fleet overview</code></td><td>Executive fleet summary with verdict, coverage, drift, and next actions</td><td><code>amc fleet overview --json</code></td></tr>
           <tr><td><code>amc fleet trust-graph</code></td><td>Export delegation trust topology as Mermaid, DOT, or JSON</td><td><code>amc fleet trust-graph --format mermaid</code></td></tr>
@@ -160,7 +169,7 @@
             <tr><td><code>amc doctor [--strict]</code></td><td>Check install or workspace readiness; <code>--strict</code> requires an initialized healthy workspace</td></tr>
             <tr><td><code>amc doctor-fix</code></td><td>Auto-repair common setup issues</td></tr>
             <tr><td><code>amc quickstart</code></td><td>One-command setup wizard (legacy)</td></tr>
-            <tr><td><code>amc fix-signatures</code></td><td>Verify and re-sign gateway/fleet/agent configs</td></tr>
+            <tr><td><code>amc fix-signatures</code></td><td>Check the signatures of the settings that changed, and sign them as they stand</td></tr>
           </tbody>
         </table>
       </div>
@@ -230,7 +239,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc wrap &lt;name&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
+            <tr><td><code>amc wrap &lt;runtime&gt; -- &lt;args&gt;</code></td><td>Wrap and capture evidence (claude, gemini, openclaw, any)</td></tr>
             <tr><td><code>amc supervise --route &lt;r&gt; -- &lt;cmd&gt;</code></td><td>Supervise with gateway routing</td></tr>
             <tr><td><code>amc sandbox run --agent &lt;id&gt; -- &lt;cmd&gt;</code></td><td>Run in a Docker sandbox</td></tr>
             <tr><td><code>amc monitor --stdin --runtime &lt;n&gt;</code></td><td>Record stdin stream as evidence</td></tr>
@@ -254,7 +263,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc quickscore</code></td><td>Optional rapid pulse check; use <code>amc</code> for the full score</td></tr>
+            <tr><td><code>amc quickscore</code></td><td>Answer a questionnaire. Use <code>amc run</code> for the full assessment.</td></tr>
             <tr><td><code>amc quickscore --rapid</code></td><td>Run the lightweight pulse-check mode explicitly</td></tr>
             <tr><td><code>amc quickscore --json</code></td><td>Machine-readable JSON output</td></tr>
             <tr><td><code>amc compliance report --framework EU_AI_ACT</code></td><td>Generate EU AI Act mapping from evidence</td></tr>
@@ -273,7 +282,7 @@
           <tbody>
             <tr><td><code>amc run --window &lt;days&gt;d</code></td><td>Run maturity diagnostic</td></tr>
             <tr><td><code>amc run --question-set lifecycle</code></td><td>Opt into lifecycle, evidence, runtime, portable export, memory, and fleet question coverage</td></tr>
-            <tr><td><code>amc proof check --manifest &lt;path&gt; --input &lt;path&gt;</code></td><td>Emit a fail-closed <code>amcproof</code> artifact for declared source-to-rule correctness checks</td></tr>
+            <tr><td><code>amc proof check --domain &lt;d&gt; --manifest &lt;path&gt; --input &lt;path&gt;</code></td><td>Emit a fail-closed <code>amcproof</code> artifact for declared source-to-rule correctness checks</td></tr>
             <tr><td><code>amc report &lt;runId|alias|latest&gt;</code></td><td>Render report for a run, saved alias, or latest run</td></tr>
             <tr><td><code>amc report &lt;id&gt; --html r.html</code></td><td>Styled HTML report (print to PDF)</td></tr>
             <tr><td><code>amc report &lt;alias&gt; --share --public-base-url &lt;url&gt;</code></td><td>Static report share bundle with local and public URL manifest</td></tr>
@@ -290,11 +299,11 @@
           <tr><td><code>amc business kpi</code></td><td>Correlate maturity with business risk and audit readiness</td></tr>
             <tr><td><code>amc verify</code></td><td>Verify integrity across AMC artifacts</td></tr>
             <tr><td><code>amc verify all --json --expect-monitor &lt;sha256&gt;</code></td><td>Full verification in one pass, pinned to your recorded monitor key fingerprint (UNANCHORED without the pin)</td></tr>
-            <tr><td><code>amc snapshot --agent &lt;id&gt;</code></td><td>Generate Unified Clarity Snapshot</td></tr>
+            <tr><td><code>amc snapshot --agent &lt;id&gt; --out &lt;file&gt;</code></td><td>Generate Unified Clarity Snapshot</td></tr>
             <tr><td><code>amc target set</code></td><td>Interactive equalizer wizard</td></tr>
             <tr><td><code>amc target diff</code></td><td>Diff run against target profile</td></tr>
             <tr><td><code>amc whatif targets</code></td><td>What-if simulation on targets</td></tr>
-            <tr><td><code>amc indices --agent &lt;id&gt;</code></td><td>Compute failure-risk indices</td></tr>
+            <tr><td><code>amc indices --run &lt;run&gt; --agent &lt;id&gt;</code></td><td>Compute failure-risk indices</td></tr>
             <tr><td><code>amc diagnostic render</code></td><td>Contextualized question view</td></tr>
           </tbody>
         </table>
@@ -317,7 +326,7 @@
             <tr><td><code>amc firewall status</code></td><td>Show exact-policy verified would-warn/would-block, actual-action, suppression, legacy, and integrity counters</td></tr>
             <tr><td><code>amc firewall check --direction request --text "..."</code></td><td>Preview an allow, warn, or block decision with reasons and receipt refs</td></tr>
             <tr><td><code>amc firewall events</code></td><td>List signed runtime decision events</td></tr>
-            <tr><td><code>amc firewall export --format splunk --redacted</code></td><td>Export redacted SIEM-friendly decision logs</td></tr>
+            <tr><td><code>amc firewall export --format splunk --redacted --out &lt;file&gt;</code></td><td>Export redacted SIEM-friendly decision logs</td></tr>
             <tr><td><code>amc firewall disable</code></td><td>Disable Runtime Firewall policy for the workspace</td></tr>
             <tr><td><code>amc firewall migrate-signature --approve-legacy-kind</code></td><td>Verify and preserve an exact legacy policy in the monotonic journal</td></tr>
             <tr><td><code>amc policy controls [--json]</code></td><td>Read the verified Runtime Firewall, Guardrails, Action Policy, and Approval Policy projection; invalid evidence reports the real fail-closed outcome and exits 2</td></tr>
@@ -331,7 +340,7 @@
             <tr><td><code>amc runtime event &lt;id&gt; --type trace.received</code></td><td>Append a redacted runtime event</td></tr>
             <tr><td><code>amc runtime inspect &lt;id&gt;</code></td><td>Inspect run state and event stream</td></tr>
             <tr><td><code>amc runtime resume|cancel|degrade|complete &lt;id&gt;</code></td><td>Manage run lifecycle state cleanly</td></tr>
-            <tr><td><code>amc runtime export &lt;id&gt; --redacted</code></td><td>Export runtime run events as JSON or JSONL</td></tr>
+            <tr><td><code>amc runtime export &lt;id&gt; --redacted --out &lt;file&gt;</code></td><td>Export runtime run events as JSON or JSONL</td></tr>
           </tbody>
         </table>
       </div>
@@ -356,7 +365,8 @@
             <tr><td><code>amc fleet lifecycle show &lt;run&gt;</code></td><td>Inspect child runs, topology, typed graph digest, shared resources, and cascade failures</td></tr>
             <tr><td><code>amc org roles</code></td><td>List the canonical 70-role operating model</td></tr>
             <tr><td><code>amc org run --roles REV_PRODUCT_MANAGER,REV_TECH_LEAD,REV_QA_LEAD</code></td><td>Advanced Fleet role loop with isolated workspaces, Watch heartbeats, Enforce gates, and Vault-signed evidence</td></tr>
-            <tr><td><code>amc org runs|inspect &lt;run&gt; --redacted</code></td><td>Review org-run status, handoffs, blocked gates, receipts, and rollback refs without private grader paths</td></tr>
+            <tr><td><code>amc org runs</code></td><td>List the org runs</td></tr>
+            <tr><td><code>amc org inspect &lt;run&gt; --redacted</code></td><td>Review org-run status, handoffs, blocked gates, receipts, and rollback refs without private grader paths</td></tr>
             <tr><td><code>amc fleet trust-init</code></td><td>Initialize trust composition</td></tr>
             <tr><td><code>amc fleet trust-add-edge</code></td><td>Add delegation edge</td></tr>
             <tr><td><code>amc fleet trust-report</code></td><td>Trust composition report</td></tr>
@@ -393,8 +403,8 @@
             <tr><td><code>amc correction report</code></td><td>Summarize correction closure and effectiveness</td></tr>
             <tr><td><code>amc trace list</code></td><td>List recent agent sessions with evidence summary</td></tr>
             <tr><td><code>amc trace inspect</code></td><td>Inspect tool calls, decisions, payloads, and trust tiers</td></tr>
-            <tr><td><code>amc evidence lifecycle list|inspect|export --redacted</code></td><td>List, inspect, and export shareable lifecycle artifacts</td></tr>
-            <tr><td><code>amc evidence episodes list|inspect|export --redacted</code></td><td>List, inspect, and export durable full-score evidence episodes</td></tr>
+            <tr><td><code>amc evidence lifecycle list|inspect|export</code></td><td>List, inspect, and export shareable lifecycle artifacts. <code>--redacted</code> hides local paths in an export</td></tr>
+            <tr><td><code>amc evidence episodes list|inspect|export</code></td><td>List, inspect, and export durable full-score evidence episodes. <code>--redacted</code> hides local paths in an export</td></tr>
             <tr><td><code>amc evidence decisions list|inspect</code></td><td>Inspect recommendation and evidence-request receipts</td></tr>
             <tr><td><code>amc evidence decisions observe &lt;run&gt;</code></td><td>Update proposed decision receipts with later observed outcomes</td></tr>
             <tr><td><code>amc evidence observability list|inspect</code></td><td>Inspect component attribution, experience signals, and decision-chain records</td></tr>
@@ -405,8 +415,8 @@
             <tr><td><code>amc trace failures</code></td><td>Show ranked recurring failure clusters and repair inputs</td></tr>
             <tr><td><code>amc mechanic rca run &lt;run&gt;</code></td><td>Generate RCA, regression tests, rollback pointers, and governed Enforce fix proposals</td></tr>
             <tr><td><code>amc experiment optimize --rca latest</code></td><td>Create governed optimizer candidates with held-out validation and leakage checks</td></tr>
-            <tr><td><code>amc evidence finding-proofs list|inspect|export --redacted</code></td><td>Trace findings to evidence, resources, receipts, and recommendations</td></tr>
-            <tr><td><code>amc evidence lifecycle-receipts list|inspect|export --redacted</code></td><td>Inspect proposal, validation, commit, rollback, and monitor receipts</td></tr>
+            <tr><td><code>amc evidence finding-proofs list|inspect|export</code></td><td>Trace findings to evidence, resources, receipts, and recommendations. <code>--redacted</code> hides local paths in an export</td></tr>
+            <tr><td><code>amc evidence lifecycle-receipts list|inspect|export</code></td><td>Inspect proposal, validation, commit, rollback, and monitor receipts. <code>--redacted</code> hides local paths in an export</td></tr>
             <tr><td><code>amc trace stats</code></td><td>Break down events by type, trust tier, and tool usage</td></tr>
             <tr><td><code>amc alert config</code></td><td>Configure webhook, Slack, or PagerDuty destinations</td></tr>
             <tr><td><code>amc alert send|test|watch</code></td><td>Send manual alerts or auto-watch for anomalies</td></tr>
@@ -469,7 +479,7 @@
         <table>
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td><code>amc governor check --agent &lt;id&gt;</code></td><td>Check if action is allowed</td></tr>
+            <tr><td><code>amc governor check --agent &lt;id&gt; --action &lt;class&gt; --risk &lt;tier&gt; --mode &lt;mode&gt;</code></td><td>Check if action is allowed</td></tr>
             <tr><td><code>amc governor explain</code></td><td>Explain enforcement classification</td></tr>
             <tr><td><code>amc governor report</code></td><td>Generate governance report</td></tr>
             <tr><td><code>amc policy action init|verify</code></td><td>Signed autonomy action policy</td></tr>
@@ -505,7 +515,7 @@
             <tr><td><code>amc vault init</code></td><td>Initialize encrypted key vault</td></tr>
             <tr><td><code>amc vault status</code></td><td>Show vault status</td></tr>
             <tr><td><code>amc vault unlock|lock</code></td><td>Unlock/lock vault</td></tr>
-            <tr><td><code>amc vault rotate-keys</code></td><td>Rotate encryption keys</td></tr>
+            <tr><td><code>amc vault rotate-keys</code></td><td>Change the key that signs new records</td></tr>
             <tr><td><code>amc notary init</code></td><td>Initialize notary signing boundary</td></tr>
             <tr><td><code>amc notary start</code></td><td>Start notary process</td></tr>
             <tr><td><code>amc notary attest --out &lt;f&gt;</code></td><td>Generate attestation</td></tr>
@@ -525,9 +535,9 @@
           <thead><tr><th>Command</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td><code>amc assurance init</code></td><td>Initialize assurance policy</td></tr>
-            <tr><td><code>amc assurance run --scope &lt;s&gt;</code></td><td>Run assurance packs (full, pack-specific)</td></tr>
-            <tr><td><code>amc assurance run --verbose</code></td><td>Full scenario detail with payloads</td></tr>
-            <tr><td><code>amc assurance run --format sarif</code></td><td>SARIF 2.1.0 export for security tools</td></tr>
+            <tr><td><code>amc assurance run --agent &lt;id&gt; --all</code></td><td>Run every assurance pack; <code>--pack &lt;id&gt;</code> runs one. <code>--ai &lt;company/model&gt;</code> names the AI that answers</td></tr>
+            <tr><td><code>amc assurance run --all --verbose</code></td><td>Full scenario detail with payloads</td></tr>
+            <tr><td><code>amc assurance run --all --format sarif</code></td><td>SARIF 2.1.0 export for security tools</td></tr>
             <tr><td><code>amc assurance runs</code></td><td>List past runs</td></tr>
             <tr><td><code>amc assurance show &lt;runId&gt;</code></td><td>Show run details</td></tr>
             <tr><td><code>amc shield confirm scope-write --file security-scope.json</code></td><td>Write a signed authorization scope for controlled exploit confirmation</td></tr>
@@ -554,9 +564,9 @@
             <tr><td><code>amc compliance fleet</code></td><td>Fleet-wide compliance overview</td></tr>
             <tr><td><code>amc compliance diff</code></td><td>Diff compliance between runs</td></tr>
             <tr><td><code>amc domain list</code></td><td>List all 7 domains + packs</td></tr>
-            <tr><td><code>amc domain assess --domain &lt;d&gt;</code></td><td>Assess against an industry domain</td></tr>
-            <tr><td><code>amc domain gaps --domain &lt;d&gt;</code></td><td>Find compliance gaps</td></tr>
-            <tr><td><code>amc domain report --domain &lt;d&gt;</code></td><td>Generate domain report</td></tr>
+            <tr><td><code>amc domain assess --domain &lt;d&gt; --agent &lt;id&gt;</code></td><td>Assess against an industry domain</td></tr>
+            <tr><td><code>amc domain gaps --domain &lt;d&gt; --agent &lt;id&gt;</code></td><td>Find compliance gaps</td></tr>
+            <tr><td><code>amc domain report --domain &lt;d&gt; --agent &lt;id&gt; --output &lt;file&gt;</code></td><td>Generate domain report</td></tr>
             <tr><td><code>amc audit init|verify-policy</code></td><td>Initialize audit binder</td></tr>
             <tr><td><code>amc audit binder create|verify</code></td><td>Binder artifact lifecycle</td></tr>
             <tr><td><code>amc audit binder create --scope workspace --out binder.amcaudit</code></td><td>Export compliance evidence binder</td></tr>
@@ -581,7 +591,7 @@
             <tr><td><code>amc guide --interactive</code></td><td>Cherry-pick which gaps to fix</td></tr>
             <tr><td><code>amc guide --watch</code></td><td>Continuous monitoring + auto-update</td></tr>
             <tr><td><code>amc guide --diff</code></td><td>What improved since last run</td></tr>
-            <tr><td><code>amc guide --ci --target 2</code></td><td>CI gate: fail the build if below the selected target, L2</td></tr>
+            <tr><td><code>amc run --score-only --ci --fail-below regression</code></td><td>CI gate: ends with 1 when a question falls below an earlier level</td></tr>
             <tr><td><code>amc fix --dry-run</code></td><td>Preview what would be generated</td></tr>
             <tr><td><code>amc budgets init|verify|status</code></td><td>Usage budget management</td></tr>
             <tr><td><code>amc drift check|report</code></td><td>Drift/regression detection</td></tr>
@@ -589,7 +599,7 @@
             <tr><td><code>amc alerts init|verify|test</code></td><td>Alert configuration</td></tr>
             <tr><td><code>amc backup create|verify|restore</code></td><td>Encrypted backup/restore</td></tr>
             <tr><td><code>amc bundle export|verify</code></td><td>Portable evidence bundles</td></tr>
-            <tr><td><code>amc gate --bundle &lt;f&gt;</code></td><td>Release gate check</td></tr>
+            <tr><td><code>amc gate --bundle &lt;file&gt; --policy &lt;file&gt;</code></td><td>Release gate check</td></tr>
             <tr><td><code>amc ci init|print</code></td><td>CI/CD release gate helpers</td></tr>
             <tr><td><code>amc loop init|run|plan</code></td><td>Continuous maturity loop</td></tr>
             <tr><td><code>amc dashboard build|serve</code></td><td>Build/serve local dashboard</td></tr>
@@ -613,9 +623,9 @@
             <tr><td><code>amc mechanic gap</code></td><td>Show maturity gaps</td></tr>
             <tr><td><code>amc mechanic plan create|execute</code></td><td>Upgrade plan lifecycle</td></tr>
             <tr><td><code>amc mechanic rca list|show</code></td><td>Review signed Fixer RCA reports</td></tr>
-            <tr><td><code>amc learn --agent &lt;id&gt;</code></td><td>Education flow for a question</td></tr>
-            <tr><td><code>amc own --agent &lt;id&gt;</code></td><td>Ownership flow for top gaps</td></tr>
-            <tr><td><code>amc commit --agent &lt;id&gt;</code></td><td>Commitment plan</td></tr>
+            <tr><td><code>amc learn --agent &lt;id&gt; --question &lt;qid&gt;</code></td><td>Education flow for a question</td></tr>
+            <tr><td><code>amc own --agent &lt;id&gt; --target &lt;name&gt;</code></td><td>Ownership flow for top gaps</td></tr>
+            <tr><td><code>amc commit --agent &lt;id&gt; --target &lt;name&gt; --days 14 --out &lt;file&gt;</code></td><td>Commitment plan</td></tr>
             <tr><td><code>amc federate init|peer add</code></td><td>Cross-org federation</td></tr>
             <tr><td><code>amc outcomes init|report</code></td><td>Outcome contracts</td></tr>
             <tr><td><code>amc bom generate|sign|verify</code></td><td>Maturity Bill of Materials</td></tr>
@@ -628,7 +638,7 @@
             <tr><td><code>amc release pack|verify|sbom</code></td><td>Release engineering</td></tr>
             <tr><td><code>amc host init|bootstrap</code></td><td>Multi-workspace host mode</td></tr>
             <tr><td><code>amc identity init</code></td><td>Enterprise identity config</td></tr>
-            <tr><td><code>amc sso configure oidc|saml</code></td><td>Discoverable SSO provider setup</td></tr>
+            <tr><td><code>amc sso configure oidc|saml</code></td><td>Choose OIDC for standards-based sign-in. The saml option reads only AMC&#39;s signed JSON and does not support SAML 2.0.</td></tr>
             <tr><td><code>amc scim init</code></td><td>Enable SCIM provisioning and optionally create first token</td></tr>
             <tr><td><code>amc org init|score|report</code></td><td>Org graph and scorecards</td></tr>
             <tr><td><code>amc bench init|registry publish</code></td><td>Benchmarking registry</td></tr>
@@ -641,7 +651,7 @@
             <tr><td><code>amc meta-confidence</code></td><td>Confidence in the score itself</td></tr>
           </tbody>
         </table>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 8px;">This is a subset. Run <code>amc --help</code> for the complete list, or see the generated <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/CLI_COMMAND_INVENTORY.md" target="_blank">CLI command inventory</a> on GitHub.</p>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 8px;">This is a subset. Run <code>amc --help --all</code> for the complete list, or see the generated <a href="https://github.com/AgentMaturity/AgentMaturityCompass/blob/main/docs/CLI_COMMAND_INVENTORY.md" target="_blank">CLI command inventory</a> on GitHub.</p>
       </div>
 
       <!-- ENV VARS -->
@@ -649,31 +659,40 @@
       <table>
         <thead><tr><th>Variable</th><th>Description</th><th>Default</th></tr></thead>
         <tbody>
-          <tr><td><code>AMC_VAULT_PASSPHRASE</code></td><td>Vault encryption passphrase (non-interactive mode)</td><td>—</td></tr>
-          <tr><td><code>AMC_HOME</code></td><td>Override default <code>.amc</code> workspace location</td><td><code>./.amc</code></td></tr>
-          <tr><td><code>AMC_GATEWAY_URL</code></td><td>Gateway base URL for adapters</td><td><code>http://localhost:3210</code></td></tr>
+          <tr><td><code>AMC_VAULT_PASSPHRASE</code></td><td>The passphrase that opens the keys of the folder, for scripts</td><td>none</td></tr>
+          <tr><td><code>AMC_VAULT_PASSPHRASE_FILE</code></td><td>A private file that holds this passphrase</td><td>none</td></tr>
+          <tr><td><code>AMC_HOME</code></td><td>The folder for saved AI keys and your own settings</td><td><code>~/.config/amc</code></td></tr>
           <tr><td><code>AMC_STUDIO_PORT</code></td><td>Studio API/dashboard port</td><td><code>3212</code></td></tr>
           <tr><td><code>AMC_GATEWAY_PORT</code></td><td>Gateway proxy port</td><td><code>3210</code></td></tr>
-          <tr><td><code>AMC_LOG_LEVEL</code></td><td>Logging verbosity (debug, info, warn, error)</td><td><code>info</code></td></tr>
-          <tr><td><code>AMC_CI</code></td><td>CI mode (suppresses interactive prompts)</td><td><code>false</code></td></tr>
+          <tr><td><code>AMC_LOG_LEVEL</code></td><td>How much AMC logs: <code>error</code>, <code>warn</code>, <code>info</code> or <code>debug</code></td><td><code>info</code></td></tr>
+          <tr><td><code>AMC_NO_MENU</code></td><td>Set it to 1, and <code>amc</code> alone shows the score of the folder instead of a chat</td><td>none</td></tr>
         </tbody>
       </table>
+      <p>AMC sets <code>AMC_GATEWAY_URL</code> itself for a program that it starts with <code>amc adapters run</code>.</p>
 
       <!-- EXIT CODES -->
       <h2 id="exit-codes">Exit Codes</h2>
       <table>
         <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
         <tbody>
-          <tr><td><code>0</code></td><td>Success</td></tr>
-          <tr><td><code>1</code></td><td>General error</td></tr>
-          <tr><td><code>2</code></td><td>Invalid arguments or missing required flags</td></tr>
-          <tr><td><code>3</code></td><td>Workspace not initialized (run <code>amc init</code>)</td></tr>
-          <tr><td><code>4</code></td><td>Vault locked or passphrase required</td></tr>
-          <tr><td><code>5</code></td><td>Signature verification failed</td></tr>
-          <tr><td><code>10</code></td><td>Gate check failed (score below threshold)</td></tr>
-          <tr><td><code>20</code></td><td>Network/connectivity error</td></tr>
+          <tr><td><code>0</code></td><td>The command did its work</td></tr>
+          <tr><td><code>1</code></td><td>The command stopped. Its message gives the reason, for example an unknown option, locked keys, a broken signature or a score below <code>--fail-below</code></td></tr>
+          <tr><td><code>2</code></td><td>Some checks end with 2 when they have no trusted result, for example <code>amc policy controls</code></td></tr>
         </tbody>
       </table>
+      <p>A script can tell more from <code>amc ask</code>:</p>
+      <table>
+        <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>0</code></td><td>The answer is complete</td></tr>
+          <tr><td><code>1</code></td><td>There is no whole answer</td></tr>
+          <tr><td><code>3</code></td><td>Somebody stopped it</td></tr>
+          <tr><td><code>4</code></td><td>It reached a limit</td></tr>
+          <tr><td><code>5</code></td><td>A rule stopped it</td></tr>
+          <tr><td><code>6</code></td><td>A step was refused</td></tr>
+        </tbody>
+      </table>
+      <p>Other commands with codes of their own name them in their guide.</p>
 
       <!-- GLOBAL FLAGS -->
       <h2 id="global-flags">Global Flags</h2>
@@ -682,12 +701,11 @@
         <tbody>
           <tr><td><code>--help</code></td><td>Show help for any command</td></tr>
           <tr><td><code>--version</code></td><td>Print AMC version</td></tr>
-          <tr><td><code>--json</code></td><td>Output as JSON (where supported)</td></tr>
-          <tr><td><code>--quiet</code></td><td>Suppress non-essential output</td></tr>
-          <tr><td><code>--verbose</code></td><td>Enable verbose/debug output</td></tr>
-          <tr><td><code>--dry-run</code></td><td>Preview changes without writing (where supported)</td></tr>
-          <tr><td><code>--agent &lt;id&gt;</code></td><td>Target a specific agent</td></tr>
-          <tr><td><code>--no-color</code></td><td>Disable colored output</td></tr>
+          <tr><td><code>--json</code></td><td>Give the answer as JSON, where the command has it</td></tr>
+          <tr><td><code>--agent &lt;id&gt;</code></td><td>Choose the agent</td></tr>
+          <tr><td><code>--no-color</code></td><td>Write without colors</td></tr>
+          <tr><td><code>--no-menu</code></td><td><code>amc</code> alone: show the score of the folder instead of a chat</td></tr>
+          <tr><td><code>--yes</code></td><td><code>amc</code> alone without a terminal: set up this folder without asking first</td></tr>
         </tbody>
       </table>
 
@@ -695,7 +713,7 @@
           <span>← <a href="getting-started.html">Getting Started</a></span>
         <span>Next: <a href="adapters.html">Adapter Guides →</a></span>
         </nav>
-      
+
     </div>
   </main>
 </div>
@@ -748,5 +766,8 @@ document.querySelectorAll('.sidebar a[href^="#"]').forEach(a => {
   });
 });
 </script>
+<footer class="o-foot" data-theme="dark"><div class="o-foot-in"><nav aria-label="All pages of the website"><a href="../index.html#o-how">How it works</a><a href="../verify.html">Check a file</a><a href="../docs/">Docs</a><a href="../open.html">Source code</a><a href="../open.html#o-safety">Report a security problem</a><a href="../accessibility.html">Accessibility</a><a href="../playground.html">Playground</a><a href="../demo.html">Terminal demo</a><a href="../a4.html">Build an agent</a><a href="../methodology.html">Methodology</a><a href="../executive.html">Executive overview</a><a href="../compliance.html">Frameworks</a><a href="../compare.html">Compare</a><a href="../api.html">API</a><a href="../changelog.html">Release notes</a><a href="../blog/">Blog</a><a href="../blog.html">Blog archive</a><a href="../vs-promptfoo.html">AMC and Promptfoo</a><a href="../spec/">Specification</a><a href="https://github.com/AgentMaturity/AgentMaturityCompass" target="_blank" rel="noopener">GitHub</a></nav>
+<p class="small">MIT licence. Copyright 2026 Agent Maturity Compass. Evidence over claims.</p></div>
+<div class="o-giant" aria-hidden="true"><canvas class="land" data-seed="9" data-zoom="300" aria-hidden="true"></canvas><span class="word" role="img" aria-label="AMC"><svg width="94.0" height="100" viewBox="0 0 66 70" aria-hidden="true"><path d="M33 0 0 70 33 57Z" fill="var(--ink)"/><path d="M33 0 66 70 33 57Z" fill="var(--mark-2)"/></svg><b aria-hidden="true">MC</b></span></div></footer>
 </body>
 </html>

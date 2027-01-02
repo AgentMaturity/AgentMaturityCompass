@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,14 +8,14 @@ import { openSessionEventStore } from "../src/persistence/openSessionEventStore.
 import { loadSessionEventHistory } from "../src/session/sessionEventHistory.js";
 import { sha256Hex } from "../src/utils/hash.js";
 import { lockVault } from "../src/vault/vault.js";
-import { listNativeInteractiveSessions, assertNativeInteractiveSelection, renderNativeInteractiveSession, renderNativeSessionList } from "../src/setup/nativeInteractiveNavigation.js";
+import { lastWords, listNativeInteractiveSessions, assertNativeInteractiveSelection, renderNativeInteractiveSession } from "../src/setup/nativeInteractiveNavigation.js";
 
 let workspace: string;
 const identity = { agentId: "default", harnessVersion: "navigation-test", compositionDigest: sha256Hex("composition"), policyDigest: sha256Hex("policy") };
 beforeEach(() => {
   vi.stubEnv("AMC_SESSION_STORE", undefined); vi.stubEnv("AMC_EXPECTED_MONITOR_FINGERPRINT", undefined);
   vi.stubEnv("AMC_VAULT_PASSPHRASE", "synthetic-chat-navigation");
-  workspace = mkdtempSync(join(tmpdir(), "amc-chat-navigation-"));
+  workspace = realpathSync(mkdtempSync(join(tmpdir(), "amc-chat-navigation-")));
   initWorkspace({ workspacePath: workspace, agentId: "default", trustBoundaryMode: "isolated" });
 });
 afterEach(() => { lockVault(workspace); vi.unstubAllEnvs(); rmSync(workspace, { recursive: true, force: true }); });
@@ -41,20 +41,20 @@ it("never treats an active writer as released, even after its turn was sealed", 
   try {
     const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
     expect(selected).toMatchObject({ state: "active", canResume: false });
-    expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/released/);
+    expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/open in another window/);
   } finally { service.releaseWithoutClosing(); }
 });
 it("shows sealed sessions as inspect/fork only", () => {
   const service = session("sealed"); service.close({ reason: "completed" }); service.disposeWithoutClosing();
   const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
   expect(selected).toMatchObject({ state: "sealed", canResume: false });
-  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/released/);
+  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow("This chat is finished. A copy can go on: use /fork.");
 });
 it("keeps imported or foreign runtime history browse-only", () => {
   const service = session("foreign", "jsonl", "claude"); service.releaseWithoutClosing();
   const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
   expect(selected).toMatchObject({ source: "imported", canResume: false });
-  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/Only native history/);
+  expect(() => assertNativeInteractiveSelection(workspace, "default", selected)).toThrow(/made by another program/);
 });
 it("refuses stale selection when new signed rows have changed the selected session", () => {
   const service = session("changed"); service.releaseWithoutClosing();
@@ -75,15 +75,29 @@ it("keeps an active writer explicit while its next turn is still open", () => {
   } finally { service.endTurn({ reason: "complete" }); service.sealTurn(); service.releaseWithoutClosing(); }
 });
 
-it("smoke M-6: amc sessions list shows this agent's native sessions newest first with how to resume or inspect each", () => {
-  expect(renderNativeSessionList(workspace, "default", 20)).toEqual([]);
-  const sealed = session("old-sealed"); sealed.close({ reason: "completed" }); sealed.disposeWithoutClosing();
-  session("imported", "jsonl", "claude").releaseWithoutClosing();
-  session("new-released").releaseWithoutClosing();
-  const lines = renderNativeSessionList(workspace, "default", 20);
-  expect(lines).toHaveLength(2);
-  expect(lines[0]).toMatch(/^new-released · updated \d{4}-\d\d-\d\dT[^ ]+ · released · 1 turns · resume: amc agent-loop chat --session new-released /);
-  expect(lines[1]).toMatch(/^old-sealed · .* · sealed · 1 turns · inspect: amc session show old-sealed · continue in a fork: amc agent-loop chat --fork-from old-sealed$/);
-  expect(renderNativeSessionList(workspace, "default", 1)).toHaveLength(1);
-  expect(renderNativeSessionList(workspace, "other", 20)).toEqual([]);
+it.each(["ESRCH", "EPERM"])("an unfinished question can go on here only when its program is gone (%s)", code => {
+  const service = session("garden");
+  service.startTurn({ trigger: "user" });
+  service.recordUserMessage("What can grow in shade?");
+  service.disposeWithoutClosing();
+  const probe = vi.spyOn(process, "kill").mockImplementation(() => {
+    throw Object.assign(new Error("Checking the writer"), { code });
+  });
+  try {
+    const selected = listNativeInteractiveSessions(workspace, "default")[0]!;
+    expect(probe).toHaveBeenCalledWith(process.pid, 0);
+    const choose = () => assertNativeInteractiveSelection(workspace, "default", selected);
+    const words = lastWords(workspace, "garden", null, false);
+    if (code === "ESRCH") {
+      expect(choose()).toMatchObject({ state: "interrupted", turns: 2 });
+      expect(words.at(-1)).toBe("The last answer of this chat broke off. AMC puts its record in order with your next question.");
+    } else {
+      expect(selected.state).toBe("active");
+      expect(choose).toThrow("This chat is open in another window.");
+      expect(words.at(-1)).toBe("The answer to this question is still being written in another window.");
+    }
+    const copy = lastWords(workspace, "garden", null, true);
+    expect(copy.at(-1)).toBe("This copy ends here. The question after it has no whole answer, so it is not in the copy.");
+    expect(copy.join(" ")).not.toContain("What can grow in shade?");
+  } finally { probe.mockRestore(); }
 });

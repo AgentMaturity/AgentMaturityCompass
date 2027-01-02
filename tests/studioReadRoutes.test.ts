@@ -1,5 +1,11 @@
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { generateFullOpenApiSpec } from "../src/studio/openapi.js";
+import type { OpenApiOperation } from "../src/studio/openapiTypes.js";
+import { STATIONS, STATION_TITLES } from "../src/domains/stations.js";
+import { complianceFrameworkFamilies } from "../src/compliance/frameworks.js";
+import { FRAMEWORK_STATIONS } from "../src/compliance/stationTags.js";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,6 +33,16 @@ async function get(path: string, token: string | null = TOKEN): Promise<{ status
 }
 
 describe("studio read routes", () => {
+  it("the shared admin token cannot create approval rules", async () => {
+    const path = join(root, ".amc", "approval-policy.yaml");
+    expect(existsSync(path)).toBe(false);
+    const response = await fetch(runtime.url + "/api/v1/policy/approval/init", {
+      method: "POST", body: "{}", headers: { "x-amc-admin-token": TOKEN, "x-amc-native-intent": "task-workspace-v1", "content-type": "application/json" }
+    });
+    expect(response.status).toBe(403);
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("refuses a request without the admin token", async () => {
     expect((await get("/ops/backup/status", null)).status).toBe(401);
     expect((await get("/ops/backup/status", "wrong-token")).status).toBe(401);
@@ -43,13 +59,62 @@ describe("studio read routes", () => {
     expect(await get("/outcomes/history?agentId=default&limit=5")).toEqual({ status: 200, body: { agentId: "default", rows: [] } });
   });
 
-  it("reads a compliance framework case-insensitively and falls back to SOC2 for an unknown one", async () => {
+  it("selects a known framework, defaults only when omitted and refuses ambiguous scope", async () => {
     const named = await get("/compliance/report?framework=gdpr");
-    const unknown = await get("/compliance/report?framework=not-a-framework");
     expect(named.status).toBe(200);
-    expect(unknown.status).toBe(200);
     expect(named.body.framework).toBe("GDPR");
-    expect(unknown.body.framework).toBe("SOC2");
+    expect((await get("/compliance/report")).body.framework).toBe("SOC2");
+    for (const route of ["report", "fleet"]) {
+      for (const query of ["framework=not-a-framework", "framework=", "framework=GDPR&framework=HIPAA",
+        "station=unknown", "station=education&station=health", "window=0d", "window=7d&window=14d"]) {
+        const response = await get("/compliance/" + route + "?" + query);
+        expect(response, route + " " + query).toMatchObject({ status: 400, body: { error: expect.any(String) } });
+        expect(response.body).not.toHaveProperty("coverage");
+        expect(response.body).not.toHaveProperty("agents");
+      }
+    }
+  });
+
+  it("matches actual control replies to their own JSON schemas", async () => {
+    const { paths, components } = generateFullOpenApiSpec();
+    const ajv = new Ajv2020({ strict: false, validateFormats: false });
+    for (const path of ["/compliance/verify", "/compliance/report", "/compliance/fleet"]) {
+      const operation = paths[path]?.get as OpenApiOperation;
+      const data = operation?.responses?.["200"] as { content: Record<string, { schema: object }> };
+      expect(data, path).toBeDefined();
+      const schema = ajv.compile({ components, ...data.content["application/json"]!.schema });
+      const response = await get(path + (path.endsWith("verify") ? "" : "?framework=GDPR&station=governance"));
+      expect(response.status, path).toBe(200);
+      const valid = schema(response.body);
+      expect(valid, path + " " + JSON.stringify(schema.errors)).toBe(true);
+      expect(schema({}), path).toBe(false);
+    }
+  });
+
+  it("offers all registered families and applies the same station filter to the agent and fleet", async () => {
+    const catalog = await get("/compliance/verify");
+    expect(catalog.status).toBe(200);
+    expect(catalog.body.frameworks).toEqual(complianceFrameworkFamilies.map(({ framework, displayName }) =>
+      ({ id: framework, name: displayName, stations: FRAMEWORK_STATIONS[framework] })));
+    expect(catalog.body.stations).toEqual(STATIONS.map(id => ({ id, name: STATION_TITLES[id] })));
+    const hipaa = "/compliance/report?framework=HIPAA&station=";
+    const health = await get(hipaa + "health");
+    expect(health.status).toBe(200);
+    expect(health.body).toMatchObject({ framework: "HIPAA", station: "health" });
+    expect((health.body.categories as unknown[]).length).toBeGreaterThan(0);
+    const education = await get(hipaa + "education");
+    expect(education.body).toMatchObject({ framework: "HIPAA", station: "education", categories: [], coverage: { score: null } });
+    const report = education.body as { windowStartTs: number; windowEndTs: number };
+    const path = "/compliance/fleet?framework=HIPAA&station=education&window=14d&windowEndTs=";
+    for (const invalid of ["", "12.5", "-1", "invalid", String(Date.now() + 86400000), "1&windowEndTs=2"]) {
+      expect((await get(path + invalid)).status, invalid).toBe(400);
+    }
+    const fleet = await get(path + report.windowEndTs);
+    expect(fleet.body).toMatchObject({ windowStartTs: report.windowStartTs, windowEndTs: report.windowEndTs });
+    expect(fleet.body).toMatchObject({ agents: [expect.objectContaining({ claim: expect.objectContaining({ claimLabel: expect.stringMatching(/Result:/) }) })] });
+    expect(fleet.body).toMatchObject({ station: "education", framework: "HIPAA", agents: [
+      { agentId: "default", score: null, satisfied: 0, missing: 0, notEvaluated: 0 }
+    ] });
   });
 
   it("lists human users without credential material", async () => {

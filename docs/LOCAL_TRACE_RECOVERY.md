@@ -4,7 +4,7 @@ The local recovery test sends synthetic spans to a loopback HTTP receiver. Two a
 
 ## Repeat locally
 
-Use the project’s Node 22 runtime and installed dependencies. The test creates fresh private temporary directories and ephemeral loopback ports, verifies the bundle under the source workspace’s explicitly pinned keys and removes its temporary keys and payloads afterward. Both project scopes use the same external trace and span IDs. The intake timer covers 12 successful requests with 120 submitted spans. It stops before the separate 121-span request that must receive HTTP 413. The query timer covers six reads of 50 rows. Recovery timing ends after verification and scoped readback. [Local recovery fixture](../tests/qualification/otlpLocalRecovery.test.ts)
+Use the project’s Node 22 runtime and installed dependencies. The test creates fresh private temporary directories and ephemeral loopback ports, verifies the bundle under the source workspace’s explicitly pinned keys and removes its temporary keys and payloads afterward. Both project scopes use the same external trace and span IDs. The intake timer covers 12 successful requests with 120 submitted spans. It stops before the separate 513-span request, one more than a request may hold, that must receive HTTP 413. The query timer covers six reads of 50 rows. Recovery timing ends after verification and scoped readback. [Local recovery fixture](../tests/qualification/otlpLocalRecovery.test.ts)
 
 ```sh
 AMC_REPORT_LOCAL_QUALIFICATION=1 AMC_NO_AUTO_REBUILD=1 \

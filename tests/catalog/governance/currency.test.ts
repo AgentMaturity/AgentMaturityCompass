@@ -4,6 +4,7 @@
  * unschedulable review never lets support stand; it only ever lowers it. In memory only: the YAML, the control digest
  * and stored results are untouched, and int's catalog behaviour is unchanged.
  */
+import { CATALOG_AS_OF } from "../assessmentDate.js";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,7 +117,7 @@ describe("overdue content compiles as experimental, in memory only (P1-34 step 7
     return promotion ? { [control.id]: promotion } : {};
   };
   const compile = (asOf: string, promotions?: ReturnType<typeof promotionsOf>) => compilePlan({ profile, catalog: cat, asOf, ...(promotions ? { promotions } : {}) });
-  const row = (records?: unknown[]) => compile("2026-10-18T12:00:00Z", records ? promotionsOf(records) : undefined).requirements.find((r) => r.controlId === control.id)!;
+  const row = (records?: unknown[]) => compile(CATALOG_AS_OF, records ? promotionsOf(records) : undefined).requirements.find((r) => r.controlId === control.id)!;
 
   it("downgrades the plan requirement, leaves the record, its YAML bytes, its digest and a stored result unchanged", () => {
     const yamlPath = join(defaultCatalogRoot(), catalog.controlFiles.get(control.id)!);
@@ -133,7 +134,7 @@ describe("overdue content compiles as experimental, in memory only (P1-34 step 7
       expect(overdue.reasons.some((r) => r.startsWith("GOV_REVIEW_UNVERIFIED"))).toBe(true);
       expect(cat.controls.get(control.id)?.support).toBe("reviewed");
       expect(digestOf(cat.controls.get(control.id))).toBe(before);
-      expect(compilePlan({ profile, catalog: cat, asOf: "2026-10-18T12:00:00Z" }).lock.controls.find((c) => c.id === control.id)?.digest).toBe(before);
+      expect(compilePlan({ profile, catalog: cat, asOf: CATALOG_AS_OF }).lock.controls.find((c) => c.id === control.id)?.digest).toBe(before);
       expect(readFileSync(yamlPath).equals(yaml)).toBe(true);
       expect(readFileSync(join(dir, "result.json"), "utf8")).toBe(JSON.stringify(stored));
       const again = evaluateControl(cat.controls.get(control.id)!, [], ectx);
@@ -145,20 +146,20 @@ describe("overdue content compiles as experimental, in memory only (P1-34 step 7
 
   it("is pure: promotions decided outside it are an input bound into the digest, judged at asOf, never at the clock or trust state", () => {
     const promotions = promotionsOf(pair("2026-10-15"));
-    const first = compile("2026-10-18T12:00:00Z", promotions);
+    const first = compile(CATALOG_AS_OF, promotions);
     vi.setSystemTime(new Date("2027-06-01T00:00:00Z"));
     try {
-      expect(compile("2026-10-18T12:00:00Z", promotions).digest).toBe(first.digest);
+      expect(compile(CATALOG_AS_OF, promotions).digest).toBe(first.digest);
     } finally {
       vi.setSystemTime(NOW);
     }
     expect(first.promotions).toEqual(promotions);
-    expect(compile("2026-10-18T12:00:00Z").digest).not.toBe(first.digest);
+    expect(compile(CATALOG_AS_OF).digest).not.toBe(first.digest);
     const at = (plan: ReturnType<typeof compile>) => plan.requirements.find((r) => r.controlId === control.id)!;
     expect(at(compile("2027-02-01T00:00:00Z", promotions))).toMatchObject({ support: "experimental" });
     expect(at(compile("2027-02-01T00:00:00Z", promotions)).reasons.join()).toMatch(/GOV_REVIEW_OVERDUE/);
     const edited = { ...control, statement: `${control.statement} (edited after the review)` };
-    const changed = compilePlan({ profile, catalog: { ...catalog, controls: new Map([...catalog.controls, [control.id, edited]]) }, asOf: "2026-10-18T12:00:00Z", promotions });
+    const changed = compilePlan({ profile, catalog: { ...catalog, controls: new Map([...catalog.controls, [control.id, edited]]) }, asOf: CATALOG_AS_OF, promotions });
     expect(changed.requirements.find((r) => r.controlId === control.id)!.reasons.join()).toMatch(/GOV_REVIEW_SUBJECT_CHANGED/);
   });
 
@@ -167,28 +168,39 @@ describe("overdue content compiles as experimental, in memory only (P1-34 step 7
     const promotions = promotionsOf(records);
     const minted = promotions[control.id]!;
     expect(minted.recordDigests).toEqual(records.map((r) => digestOf(r)));
-    const plan = compile("2026-10-18T12:00:00Z", promotions);
+    const plan = compile(CATALOG_AS_OF, promotions);
     expect(plan.promotions?.[control.id]?.recordDigests).toEqual(minted.recordDigests);
     const at = (asOf: string, p: Record<string, typeof minted>) => compile(asOf, p).requirements.find((r) => r.controlId === control.id)!;
-    expect(at("2026-10-18T12:00:00Z", promotions).support).toBe("reviewed");
-    const handBuilt = at("2026-10-18T12:00:00Z", { [control.id]: { ...minted } });
+    expect(at(CATALOG_AS_OF, promotions).support).toBe("reviewed");
+    const handBuilt = at(CATALOG_AS_OF, { [control.id]: { ...minted } });
     expect([handBuilt.support, handBuilt.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_PROMOTION_UNVERIFIED/)]);
-    const empty = at("2026-10-18T12:00:00Z", { [control.id]: { ...minted, reviewers: [], recordIds: [], recordDigests: [] } });
+    const empty = at(CATALOG_AS_OF, { [control.id]: { ...minted, reviewers: [], recordIds: [], recordDigests: [] } });
     expect([empty.support, empty.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_PROMOTION_EMPTY/)]);
-    const early = at("2026-10-14T00:00:00Z", promotions); // the records say 2026-10-15
-    expect([early.support, early.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_IN_FUTURE/)]);
+    // Keep the review one day ahead even when the shipping catalog date moves.
+    const reviewDay = new Date(CATALOG_AS_OF);
+    reviewDay.setUTCDate(reviewDay.getUTCDate() + 1);
+    vi.setSystemTime(reviewDay);
+    try {
+      const later = promotionsOf(pair(reviewDay.toISOString().slice(0, 10)));
+      expect(later[control.id]).toBeDefined();
+      expect(at(reviewDay.toISOString(), later).support).toBe("reviewed");
+      const early = at(CATALOG_AS_OF, later);
+      expect([early.support, early.reasons.join()]).toEqual(["experimental", expect.stringMatching(/GOV_REVIEW_IN_FUTURE/)]);
+    } finally {
+      vi.setSystemTime(NOW);
+    }
     expect(Object.isFrozen(minted) && Object.isFrozen(minted.recordDigests)).toBe(true);
     // Only promotions supportStanding accepted are bound into the plan: not refused ones, not ones for unknown controls.
-    const mixed = compile("2026-10-18T12:00:00Z", { [control.id]: minted, "L9-FAKE-01": minted, "L0-ADV-02": { ...minted } });
+    const mixed = compile(CATALOG_AS_OF, { [control.id]: minted, "L9-FAKE-01": minted, "L0-ADV-02": { ...minted } });
     expect(Object.keys(mixed.promotions ?? {})).toEqual([control.id]);
-    expect(compile("2026-10-18T12:00:00Z", { [control.id]: { ...minted }, "L9-FAKE-01": minted }).promotions).toBeUndefined();
+    expect(compile(CATALOG_AS_OF, { [control.id]: { ...minted }, "L9-FAKE-01": minted }).promotions).toBeUndefined();
   });
 
   it("without promotions every row is experimental; a current verified quorum keeps reviewed", () => {
     expect(row()).toMatchObject({ support: "experimental" });
     expect(row().reasons.some((r) => r.startsWith("GOV_REVIEW_UNVERIFIED"))).toBe(true);
     expect(row(pair("2026-10-15"))).toMatchObject({ support: "reviewed" });
-    expect(compilePlan({ profile, catalog, asOf: "2026-10-18T12:00:00Z" }).requirements.every((r) => r.support === "experimental")).toBe(true);
+    expect(compilePlan({ profile, catalog, asOf: CATALOG_AS_OF }).requirements.every((r) => r.support === "experimental")).toBe(true);
   });
 });
 
@@ -200,7 +212,7 @@ describe("int's catalog behaviour is unchanged by the governance files and hooks
   cpSync(defaultCatalogRoot(), intRoot, { recursive: true, filter: (src) => !/[/\\](CHANGELOG\.md|governance)$/.test(src) });
   const intTree = loadCatalog({ root: intRoot });
   rmSync(dir, { recursive: true, force: true });
-  const asOf = new Date("2026-12-01T00:00:00Z");
+  const asOf = new Date(CATALOG_AS_OF);
   const strip = (issues: Array<{ code: string; file: string; controlId: string | null; path: string; message: string }>) =>
     issues.map((i) => [i.code, i.file, i.controlId, i.path, i.message].join(" | "));
 

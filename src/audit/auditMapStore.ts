@@ -44,9 +44,11 @@ export function initAuditMaps(workspace: string): {
   activeSigPath: string;
   map: AuditMapFile;
 } {
-  const map = defaultAuditMapBuiltin();
+  const map = defaultAuditMapBuiltin(), activePath = auditMapActivePath(workspace);
   const builtin = saveAuditMapBuiltin(workspace, map);
-  const active = saveAuditMapActive(workspace, map);
+  // Asked for when either file is missing: an active map of the owner stays when only the built-in one was gone.
+  const own = pathExists(activePath) && readUtf8(activePath) !== YAML.stringify(map);
+  const active = own ? { path: activePath, sigPath: `${activePath}.sig` } : saveAuditMapActive(workspace, map);
   return {
     builtinPath: builtin.path,
     builtinSigPath: builtin.sigPath,

@@ -25,7 +25,7 @@
  * `providerId: "stub"` and this adapter's id, so nothing here can later be read
  * as a real provider's accounting.
  *
- * WHAT IT SAYS BACK. Strictly a function of the request bytes:
+ * WHAT IT SAYS BACK. Deterministic for the request and the selected local sample mode.
  *
  *   - tools are offered and no tool result is in the history yet  → one
  *     `tool_use` call of the first offered tool, with the last user text as its
@@ -35,6 +35,8 @@
  *     call instead: a scripted call, still governed like any other (the SDK
  *     quickstart's fs.write, P1-40).
  *   - a user text that is exactly `{"stubReply": "..."}` → that text, verbatim (a scripted reply).
+ *   - no tools → a prepared answer with the words of the question under it, except for reviewed Studio samples. Example
+ *     suites and the Action gate compare the answer with the question, so the words stand there unchanged.
  *   - otherwise → one text block quoting what it was asked.
  *
  * FAULT INJECTION IS OPT-IN AND NAMED. `failFirst` makes the first N dispatches
@@ -49,6 +51,7 @@ import type { LlmRouteConfig } from "../llm/adapter/adapterRegistry.js";
 import { bodyFromChunks, readBodyText } from "../llm/adapter/transport.js";
 import type { HttpResponse, HttpTransport } from "../llm/adapter/transport.js";
 import { toolCallId } from "../llm/streamChunk.js";
+import { argumentSchemaError } from "../tools/toolArguments.js";
 import { isContextSnapshot } from "../prompt/assembly/interpolate.js";
 import type { StreamChunk } from "../llm/streamChunk.js";
 
@@ -78,6 +81,10 @@ export interface StubProviderOptions {
    * still running when they press it.
    */
   readonly thinkMs?: number;
+  /** A reviewed, tool-free Studio example. Keep the brief out of the sample response. */
+  readonly studioSample?: boolean;
+  /** Where a person reads the answers of a chat: they say that no AI ran and what to do for a real one. Without it a program reads them. */
+  readonly reader?: "terminal" | "page" | undefined;
 }
 
 /** Wait, resolving early on abort so the dispatch can settle as aborted. */
@@ -96,6 +103,12 @@ function think(ms: number, signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
+// Identity is local to this module. A provider name, URL or request property cannot claim this transport.
+const offlineTransports = new WeakSet<HttpTransport>();
+export function isBuiltInRehearsal(transport?: HttpTransport): boolean {
+  return transport !== undefined && offlineTransports.has(transport);
+}
+
 /**
  * The transport that answers the stub route in-process.
  *
@@ -108,7 +121,7 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
   let dispatches = 0;
   const failFirst = options.failFirst ?? 0;
   const retryAfterSeconds = options.retryAfterSeconds ?? 1;
-  return async (request): Promise<HttpResponse> => {
+  const transport: HttpTransport = async (request): Promise<HttpResponse> => {
     dispatches += 1;
     await think(options.thinkMs ?? 0, request.signal);
     if (request.signal?.aborted === true) {
@@ -127,10 +140,12 @@ export function stubProviderTransport(options: StubProviderOptions = {}): HttpTr
     }
     return {
       status: 200,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(options.studioSample ? { "x-amc-studio-sample": "1" } : {}), ...(options.reader === undefined ? {} : { "x-amc-reader": options.reader }) },
       body: bodyFromChunks([request.body.toString("utf8")])
     };
   };
+  offlineTransports.add(transport);
+  return transport;
 }
 
 /** The shape the anthropic encoder produces, read back defensively. */
@@ -216,13 +231,11 @@ function pendingDirective(request: EchoedRequest): boolean {
 /** Zero, and true: no model ran, so nothing was consumed. See the module header. */
 const STUB_USAGE = Object.freeze({ inputTokens: 0, outputTokens: 0 });
 
-/**
- * True when `{text}` can satisfy the tool's published schema: no schema was sent, or every required argument is `text`.
- * fs.read needs a path; calling it with the sentence as `text` fails its schema, which reads as a product failure (UX-28).
- */
-function takesText(tool: EchoedRequest["tools"][number]): boolean {
-  const required = (tool.input_schema as { required?: unknown } | undefined)?.required;
-  return !Array.isArray(required) || required.every((name) => name === "text");
+/** A plain sentence can call a tool only when its published schema accepts these exact arguments. */
+function takesText({ input_schema: schema }: EchoedRequest["tools"][number], text: string): boolean {
+  if (schema === undefined) return true;
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return false;
+  return argumentSchemaError(schema as Record<string, unknown>, { text }) === null;
 }
 
 /** Said when tools are offered but none takes a sentence: the stand-in cannot choose arguments, so it says how to ask. */
@@ -246,10 +259,25 @@ function scriptedReply(asked: string): string | null {
   return keys.length === 1 && typeof reply === "string" ? reply : null;
 }
 
-function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
+const SAMPLE_NOTICE = "Sample only. No AI model ran.";
+
+/** A plain sample with no assessment. A malformed input never falls back to echoing the internal brief. */
+function sampleEcho(asked: string): string {
+  const marker = "\nFictional input: ";
+  const split = asked.lastIndexOf(marker);
+  if (split >= 0) {
+    try {
+      const example: unknown = JSON.parse(asked.slice(split + marker.length));
+      if (typeof example === "string") return SAMPLE_NOTICE + "\n\nHere is the input to review.\n" + example;
+    } catch { /* Keep the label. Never guess a reply. */ }
+  }
+  return SAMPLE_NOTICE;
+}
+
+function* stubChunks(request: EchoedRequest, studioSample: boolean, reader: string | undefined): Generator<StreamChunk> {
   const asked = lastUserText(request);
   const directed = directedCall(request);
-  const tool = request.tools.find(takesText);
+  const tool = directed === null && !hasToolResult(request) ? request.tools.find(candidate => takesText(candidate, asked)) : undefined;
   if ((directed !== null || tool !== undefined) && (!hasToolResult(request) || pendingDirective(request))) {
     const id = toolCallId(`stub-call-${request.messages.length}`);
     const { name, args } = directed ?? { name: tool!.name, args: JSON.stringify({ text: asked }) };
@@ -261,8 +289,11 @@ function* stubChunks(request: EchoedRequest): Generator<StreamChunk> {
     return;
   }
   const unasked = request.tools.length > 0 && tool === undefined && !hasToolResult(request);
-  const scripted = scriptedReply(asked);
-  const text = scripted ?? `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`;
+  const reply = scriptedReply(asked);
+  const scripted = studioSample && !request.tools.length ? sampleEcho(asked)
+    : reader !== undefined && reply !== null ? `${SAMPLE_NOTICE}\n\n${reply}` : reply;
+  const prepared = `These words are prepared. No AI read yours.\n\n${reader === "terminal" ? "Type /model to choose an AI" : "Connect an AI"}, and its own answer stands here. AMC records it, and says which AI wrote it.\n\nYou wrote: ${asked}`;
+  const text = scripted ?? (!request.tools.length || reader !== undefined ? prepared : `stub provider: ${request.messages.length} message(s) in view; you last said ${JSON.stringify(asked)}.${unasked ? toolRequestHint(request) : ""}`);
   yield { type: "block-start", index: 0, blockKind: "text" };
   yield { type: "text-delta", index: 0, text };
   yield { type: "block-end", index: 0, block: { kind: "text", text } };
@@ -286,7 +317,7 @@ export const stubProviderAdapter: LlmAdapter = {
   }),
   decode: async function* decode(response: HttpResponse): AsyncIterable<StreamChunk> {
     const bodyText = await readBodyText(response.body);
-    for (const chunk of stubChunks(readEchoedRequest(bodyText))) yield chunk;
+    for (const chunk of stubChunks(readEchoedRequest(bodyText), response.headers["x-amc-studio-sample"] === "1", response.headers["x-amc-reader"])) yield chunk;
   }
 };
 

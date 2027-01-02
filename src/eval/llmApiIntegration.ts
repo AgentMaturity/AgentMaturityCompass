@@ -282,7 +282,7 @@ export class LLMApiClient {
     const init: RequestInit = { method: "POST", headers, body, signal: AbortSignal.timeout(this.config.timeout) };
     assertManagedDirectModel(loadManagedState(), { providerId: errorLabel.toLowerCase(), model: request.model, url }); // HP-22
     checkScopedEgress(this.config.workspace, "provider", url, { ...(this.config.agentId === undefined ? {} : { agentId: this.config.agentId }),
-      dataClasses: null, purpose: "llm-api" });
+      dataClasses: null, purpose: "llm-api", ...(this.config.baseUrl ? {} : { company: this.config.provider }) });
     // A 3xx is returned, never followed: the check covered only this URL.
     let response: Response;
     try {

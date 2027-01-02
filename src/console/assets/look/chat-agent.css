@@ -1,0 +1,158 @@
+/* An agent of the person in Chat: the box that makes one, its plan beside the chat, and the line that says whose rules count. */
+.c-agent {
+  display: grid;
+  gap: 8px;
+}
+
+.c-agent label {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.c-agent :is(input, textarea) {
+  width: 100%;
+  resize: vertical;
+}
+
+.c-agent .c-wrong:empty {
+  display: none;
+}
+
+.c-forge {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 8px 16px;
+  overflow: auto;
+}
+
+.c-forge-way {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 10px;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+  list-style: none;
+}
+
+.c-forge-way li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.c-forge-way [aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.c-forge-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.c-forge-row h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.c-forge-row p {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.c-forge-row.is-open p {
+  color: var(--ink-2);
+}
+
+.c-forge-next {
+  margin: 8px 8px 0;
+}
+
+/* over the list of chats, while an agent is chosen */
+.c-whose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  justify-content: space-between;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+
+.c-whose a {
+  color: var(--ink-2);
+}
+
+/* one short question about the agent, under its plan */
+.c-forge-ask {
+  display: grid;
+  gap: 8px;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.c-forge-ask h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.c-forge-ask > p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.c-forge-ask .pill {
+  position: relative;
+  cursor: pointer;
+}
+
+.c-forge-ask .pill input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.c-forge-ask .pill:has(:checked) {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.c-forge-ask .pill:has(:focus-visible) {
+  outline: 3px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.c-forge-ask input[type="text"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--btn-edge);
+  border-radius: var(--r-ctl);
+  background: var(--btn);
+  color: var(--ink);
+  font: inherit;
+}
+
+.c-forge-ask .c-wrong:empty {
+  display: none;
+}
+
+.c-forge-ask .actions {
+  align-items: center;
+}
+
+.c-forge-ask .actions .tiny {
+  margin: 0;
+}

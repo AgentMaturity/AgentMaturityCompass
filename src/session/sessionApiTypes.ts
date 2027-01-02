@@ -18,6 +18,7 @@ import type { ModelMetadataSnapshot } from "../llm/modelCatalog.js";
 import type { PhysicalRouteIdentity, VirtualRoutingDecision } from "../llm/request/routeIdentity.js";
 import type { RuntimeName } from "../types.js";
 import type { RecordedGeminiPart } from "./geminiPartMeta.js";
+import type { RecordedOpenAIItem } from "./openaiItemMeta.js";
 import type { RecordedAnthropicThinking } from "./anthropicThinkingMeta.js";
 import type { WriterTakeover } from "./sessionOwnership.js";
 import type {
@@ -78,6 +79,7 @@ export interface SessionOpenParams {
   readonly parent?: SessionLineage;
   /** Owner-consumed wire work: committed in the first native row, not inferred from a filename. */
   readonly acceptedWork?: { readonly eventId: string; readonly receipt: string; readonly claimId: string; readonly leaseId: string };
+  readonly runIdentity?: import("../leases/leaseRunIdentity.js").LeaseRunIdentity;
 }
 
 /** A verified pointer at another session's last enveloped row. */
@@ -172,6 +174,8 @@ export interface RequestHeaderParams {
   readonly projectionCutoffEventId: string;
   readonly projectionDigest: string;
   readonly sourceEventIds: readonly string[];
+  /** Included in sourceEventIds even when omitted from the wire request. */
+  readonly leftOutMessages?: number;
   /** The session's history rule (./historyRule.ts); 1 or absent writes no field. */
   readonly historyRule?: 1 | 2;
   /**
@@ -191,6 +195,7 @@ export interface AssistantBlockInput {
   readonly gemini?: RecordedGeminiPart;
   /** HP-53: an Anthropic thinking block's signature or redacted data, exactly as received. */
   readonly anthropic?: RecordedAnthropicThinking;
+  readonly openai?: RecordedOpenAIItem;
 }
 
 export interface ToolCallInput {
@@ -255,6 +260,8 @@ export type ApprovalRecord =
       readonly actionClass?: string | null;
       /** HP-14: how the call's arguments were coerced before the question (field and types, never values). */
       readonly argumentCoercions?: readonly { readonly field: string; readonly from: string; readonly to: string }[];
+      /** Neither this chat's way of asking nor a rule wants a person for each such step, so a yes may cover it for the chat. */
+      readonly mayStand?: true;
     }
   | {
       readonly phase: "answer";

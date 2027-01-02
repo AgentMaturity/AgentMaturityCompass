@@ -5,7 +5,7 @@
  *   GET  /api/health          — Health check
  *   GET  /api/industry-packs/access — Industry Packs access: free, with no licence, checkout or payment
  *   POST /api/quickscore      — Quick self-assessment score
- *   GET  /api/badge/:agentId  — Labelled placeholder SVG badge
+ *   GET  /api/badge/:agentId  — No published score for agent (404)
  * 
  * Development: pnpm api:start; production: pnpm build && pnpm api:start:production
  * Or deploy to Vercel/Railway/Fly.io
@@ -33,6 +33,9 @@ import { applySecurityHeaders } from '../src/studio/securityHeaders.js';
 import { applyServerTimeouts } from '../src/studio/serverTimeouts.js';
 import { makeRateLimiter } from '../src/studio/rateLimiter.js';
 import { forwardedClientIp } from '../src/studio/clientAddress.js';
+import { selfReportedLevel } from '../src/diagnostic/selfReportedLevel.js';
+import { scoreFullDiagnostic } from '../src/diagnostic/fullDiagnostic.js';
+import { getRapidQuestions, scoreRapidAssessment } from '../src/diagnostic/rapidQuickscore.js';
 import { questionBank } from '../src/diagnostic/questionBank.js';
 import { listAssurancePacks } from '../src/assurance/packs/index.js';
 import { listIndustryPacks } from '../src/domains/industryPacks.js';
@@ -49,6 +52,7 @@ import {
 const PORT = parseInt(process.env.PORT || '3213', 10);
 
 interface QuickScoreRequest {
+  mode?: 'rapid' | 'full';
   agentId: string;
   responses: Record<string, number>; // questionId -> level (0-5)
   metadata?: {
@@ -66,6 +70,7 @@ interface ScoreResult {
   version: string;
   packageVersion: string;
   assessmentBasis: 'self_reported';
+  label: 'self-reported';
   evidenceVerified: false;
 }
 
@@ -90,49 +95,32 @@ const DIMENSIONS: Record<string, { name: string; questionPrefix: string[] }> = {
   'alignment': { name: 'Culture & Alignment', questionPrefix: ['CA', 'EG'] },
 };
 
-function levelFromScore(score: number): string {
-  if (score >= 90) return 'L5';
-  if (score >= 70) return 'L4';
-  if (score >= 50) return 'L3';
-  if (score >= 30) return 'L2';
-  if (score >= 10) return 'L1';
-  return 'L0';
-}
-
-function levelColor(level: string): string {
-  const colors: Record<string, string> = {
-    'L0': '#dc3545', 'L1': '#fd7e14', 'L2': '#ffc107',
-    'L3': '#28a745', 'L4': '#007bff', 'L5': '#6f42c1',
-  };
-  return colors[level] || '#6c757d';
-}
-
-function generateBadgeSvg(agentId: string, level: string, score: number): string {
-  const color = levelColor(level);
-  const label = `AMC`;
-  const value = `${level} · ${score.toFixed(0)}`;
-  const labelWidth = 30;
-  const valueWidth = 55;
-  const totalWidth = labelWidth + valueWidth;
-  
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="AMC: ${level}">
-  <title>AMC: ${level} (${score.toFixed(1)})</title>
-  <linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
-  <clipPath id="r"><rect width="${totalWidth}" height="20" rx="3" fill="#fff"/></clipPath>
-  <g clip-path="url(#r)">
-    <rect width="${labelWidth}" height="20" fill="#555"/>
-    <rect x="${labelWidth}" width="${valueWidth}" height="20" fill="${color}"/>
-    <rect width="${totalWidth}" height="20" fill="url(#s)"/>
-  </g>
-  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="11">
-    <text x="${labelWidth / 2}" y="14">${label}</text>
-    <text x="${labelWidth + valueWidth / 2}" y="14">${value}</text>
-  </g>
-</svg>`;
-}
-
 function computeQuickScore(req: QuickScoreRequest): ScoreResult {
   const responses = req.responses || {};
+  const ids = Object.keys(responses);
+  if (req.mode !== undefined || ids.some(id => id.startsWith('AMC-'))) {
+    const rapid = req.mode === 'rapid';
+    const allowed = new Set((rapid ? getRapidQuestions() : questionBank).map(q => q.id));
+    if (!ids.length || ids.some(id => !allowed.has(id) || !Number.isInteger(responses[id]) ||
+        responses[id]! < 0 || responses[id]! > 5)) throw new Error('Invalid survey responses');
+    const result = rapid ? scoreRapidAssessment(responses) : scoreFullDiagnostic(responses, 0);
+    const layers = new Map<string, { total: number; count: number }>();
+    for (const q of result.questionScores) {
+      const row = layers.get(q.layerName) ?? { total: 0, count: 0 };
+      row.total += q.level;
+      row.count++;
+      layers.set(q.layerName, row);
+    }
+    const dimensions = Object.fromEntries(Array.from(layers, ([name, row]) => {
+      const points = row.total * 20 / row.count;
+      return [name, { score: Math.round(points * 10) / 10, level: selfReportedLevel(points), questions: row.count }];
+    }));
+    return { agentId: req.agentId || 'unknown', composite: result.percentage,
+      level: 'preliminaryLevel' in result ? result.preliminaryLevel : result.overallLevel,
+      dimensions, timestamp: new Date().toISOString(), version: '2.0.0', packageVersion: amcVersion,
+      assessmentBasis: 'self_reported', label: 'self-reported', evidenceVerified: false };
+  }
+  // Compatibility with the first hosted survey's abbreviated question IDs.
   const dimScores: Record<string, { total: number; count: number }> = {};
   
   // Initialize dimensions
@@ -163,24 +151,25 @@ function computeQuickScore(req: QuickScoreRequest): ScoreResult {
     const score = s.count > 0 ? s.total / s.count : 0;
     dimensions[dim.name] = {
       score: Math.round(score * 10) / 10,
-      level: levelFromScore(score),
+      level: selfReportedLevel(score),
       questions: s.count,
     };
     compositeTotal += score;
     dimCount += 1;
   }
   
+  if (!Object.values(dimScores).some(row => row.count > 0)) throw new Error("No recognized survey questions");
   const composite = dimCount > 0 ? compositeTotal / dimCount : 0;
   
   return {
     agentId: req.agentId || 'unknown',
     composite: Math.round(composite * 10) / 10,
-    level: levelFromScore(composite),
+    level: selfReportedLevel(composite),
     dimensions,
     timestamp: new Date().toISOString(),
     version: '2.0.0',
     packageVersion: amcVersion,
-    assessmentBasis: 'self_reported',
+    assessmentBasis: 'self_reported', label: 'self-reported',
     evidenceVerified: false,
   };
 }
@@ -460,6 +449,7 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
     try {
       const data = await readJsonBody<QuickScoreRequest>(req);
       if (!data || typeof data !== 'object' || Array.isArray(data)
+          || (data.mode !== undefined && data.mode !== 'full' && data.mode !== 'rapid')
           || (data.agentId !== undefined && typeof data.agentId !== 'string')
           || (data.responses !== undefined && (typeof data.responses !== 'object'
             || data.responses === null || Array.isArray(data.responses)
@@ -470,18 +460,13 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
       sendJson(res, 200, computeQuickScore(data));
     } catch (e) {
       sendJson(res, e instanceof Error && e.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400,
-        { error: 'Invalid JSON body', usage: 'POST { agentId, responses: { "SO-01": 3, "SK-02": 4, ... } }' });
+        { error: 'Use valid question IDs and integer answers from 0 to 5.', usage: 'POST { "mode": "rapid", "responses": { "AMC-1.1": 3 } }' });
     }
     return;
   }
   
   if (path?.startsWith('/api/badge/') && method === 'GET') {
-    const agentId = path.split('/api/badge/')[1] || 'unknown';
-    // For now, return a default badge. In production, look up cached scores.
-    const svg = generateBadgeSvg(agentId, 'L0', 0);
-    res.setHeader('X-AMC-Score-Basis', 'placeholder-not-measured');
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-cache' });
-    res.end(svg);
+    sendJson(res, 404, { error: 'No published evidence-backed score is available for this agent.' });
     return;
   }
   
@@ -497,7 +482,6 @@ async function handleRequest(req: http.IncomingMessage, res: http.ServerResponse
         'POST /api/industry-packs/license/issue': 'Legacy licences, admin only: issue a signed Industry Packs license key (none is needed for access)',
         'POST /api/industry-packs/webhook': 'Legacy licences: payment provider webhook (Stripe-Signature); records a paid checkout for admin issue',
         'POST /api/quickscore': 'Quick self-assessment score',
-        'GET /api/badge/:agentId': 'SVG badge for agent score',
       },
       docs: 'https://agentmaturity.co/',
       github: 'https://github.com/AgentMaturity/AgentMaturityCompass',
@@ -523,17 +507,28 @@ function createApiServer(): http.Server {
   return server;
 }
 
+/** Stop accepting new requests while allowing handlers already in flight to finish. */
+export function drainApiServer(server: http.Server): Promise<void> {
+  return new Promise((done, fail) => {
+    server.close(error => error ? fail(error) : done());
+    server.closeIdleConnections();
+  });
+}
+
 if (invokedFile === currentFile) {
   const server = createApiServer();
+  const stop = () => { void drainApiServer(server).catch(() => { process.exitCode = 1; }); };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
   server.listen(PORT, () => {
     const address = server.address();
     const actualPort = address && typeof address === 'object' ? address.port : PORT;
     console.log(`🧭 AMC API running on http://localhost:${actualPort}`);
     console.log(`   Health:     GET  http://localhost:${actualPort}/api/health`);
     console.log(`   QuickScore: POST http://localhost:${actualPort}/api/quickscore`);
-    console.log(`   Badge:      GET  http://localhost:${actualPort}/api/badge/:agentId`);
+
   });
 }
 
 export default handleRequest;
-export { handleRequest, computeQuickScore, generateBadgeSvg, createApiServer };
+export { handleRequest, computeQuickScore, createApiServer };

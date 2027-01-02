@@ -35,7 +35,8 @@ export function knipFindings(report) {
   for (const row of report.issues) {
     if (typeof row.file !== "string") throw new Error("Knip issue is missing file identity");
     for (const [kind, values] of Object.entries(row)) {
-      if (kind === "file") continue;
+      // Knip's JSON reporter adds CODEOWNERS attribution to the issue row.
+      if (kind === "file" || kind === "owners") continue;
       if (!Array.isArray(values)) throw new Error(`Invalid Knip issue category: ${kind}`);
       for (const value of values) entries.push(JSON.stringify([row.file, kind, normalizedFinding(value)]));
     }

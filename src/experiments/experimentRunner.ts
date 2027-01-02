@@ -130,7 +130,7 @@ function updateExperiment(workspace: string, agentId: string, experimentId: stri
 const fixed = (value: number | null | undefined, digits: number): string =>
   typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "unavailable";
 
-function toMarkdown(report: ExperimentReport): string {
+export function renderExperimentReportMarkdown(report: ExperimentReport): string {
   const rows = report.cases
     .map(
       (row) =>
@@ -550,7 +550,7 @@ export function runExperiment(params: ExperimentRunParams): { report: Experiment
     reportSealSig: signHexDigest(reportJsonSha256, getSigningKey(params.workspace, "artifact-seal")) };
   ensureDir(runsDir);
   writeFileAtomic(jsonPath, JSON.stringify(report, null, 2), 0o644);
-  writeFileAtomic(mdPath, toMarkdown(report), 0o644);
+  writeFileAtomic(mdPath, renderExperimentReportMarkdown(report), 0o644);
   recordExperimentReport(params.workspace, agentId, report);
   return { report, jsonPath, mdPath };
 }
@@ -604,7 +604,7 @@ export async function runExperimentAsync(params: Parameters<typeof runExperiment
     };
     assertFileVaultCurrent(); phase = "members";
     const report: ExperimentReport = { ...prepared.base, reportJsonSha256, reportSealSig: signed.signature.toString("base64") };
-    const json = JSON.stringify(report, null, 2), markdown = toMarkdown(report);
+    const json = JSON.stringify(report, null, 2), markdown = renderExperimentReportMarkdown(report);
     const assertOriginalAuthority = () => {
       assertFileVaultCurrent(); assertOriginalPreparingAuthority(); assertPurposePublicationCurrent(input.workspace, captured, signed);
     };
@@ -668,11 +668,11 @@ export function analyzeExperiment(params: {
       "| Run | Candidate | Seal | Cases | Paired | Missing / excluded | Value unit | Warnings |",
       "| --- | --- | --- | ---: | ---: | ---: | --- | ---: |",
       ...reports.map(row => `| ${row.runId} | ${row.candidateConfigId} | verified | ${row.counts?.cases ?? row.cases.length} | ${row.counts?.pairedCases ?? "unavailable"} | ${row.counts?.excludedCases ?? "unavailable"} | ${row.valueUnit ?? "legacy implicit points"} | ${row.warnings?.length ?? "not recorded"} |`),
-      "", ...reports.map(toMarkdown)
+      "", ...reports.map(renderExperimentReportMarkdown)
     ].join("\n");
     const output = params.outFile.endsWith(".json")
       ? JSON.stringify(params.all ? { experimentId: params.experimentId, reports } : report, null, 2)
-      : params.all ? history : toMarkdown(report);
+      : params.all ? history : renderExperimentReportMarkdown(report);
     writeFileAtomic(params.outFile, output, 0o644);
   }
   return { report, reports, outFile: params.outFile ?? null };

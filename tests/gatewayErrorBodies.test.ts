@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { trustWorkspace } from "../src/security/workspaceTrust.js";
 
 // One upstream call can be made to fail with an error that names a URL with a key in its query (some providers take
 // the key as a query parameter); everything else passes through.
@@ -30,6 +31,7 @@ const { initWorkspace } = await import("../src/workspace.js");
 const roots: string[] = [];
 const servers: Server[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (servers.length > 0) await new Promise<void>((done) => servers.pop()!.close(() => done()));
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
@@ -62,6 +64,7 @@ async function setup() {
     ]
   }));
   const lines: string[] = [];
+  trustWorkspace(workspace, "command");
   const gateway = await startGateway({ workspace, logger: { log: () => undefined, error: (line: string) => { lines.push(String(line)); } } });
   const lease = issueLeaseForCli({ workspace, agentId: "default", ttl: "60m", scopes: "gateway:llm", routes: "/keyed,/unresolved,/plain,/broken",
     models: "*", rpm: 1000, tpm: 1_000_000, maxCostUsdPerDay: null }).token;

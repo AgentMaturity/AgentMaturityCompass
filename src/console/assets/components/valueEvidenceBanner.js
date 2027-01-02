@@ -17,8 +17,8 @@ export function renderValueEvidenceBanner(snapshot, missingCode = null) {
       for this scope. Make one on the <a href="./value">Value page</a> with "Make a value report".</div>`;
   }
   if (!snapshot) {
-    return `<div class="card"><strong>No value data yet.</strong> AMC has no value snapshot for this scope, so there is nothing to
-      judge. A workspace owner starts value tracking with <code>amc value init</code> in the workspace folder.</div>`;
+    return `<div class="card"><strong>No value data yet.</strong> With this command an owner lets AMC count what the work is worth.
+      Afterwards this page shows the numbers, once you have made a report. Run it in the workspace folder: <code>amc value init</code></div>`;
   }
   if (snapshot.status !== "INSUFFICIENT_EVIDENCE") {
     return "<div class='card status-ok'><strong>Value checks passed:</strong> the records behind these value figures meet the workspace's value policy.</div>";

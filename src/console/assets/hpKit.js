@@ -1,3 +1,4 @@
+import { stamp } from "./home/facts.js";
 // The shared pieces of the HP-47 pages (evolve, harness, rewind, signatures, validation, monitoring, held memory). Every
 // value that came from a record becomes a text node (textContent), never markup, so stored content cannot inject HTML.
 // Pictures are inline SVG built with createElementNS and coloured by the console's tokens, so light and dark follow.
@@ -5,8 +6,11 @@
 import { apiGet, applyRoleGates, showSignIn, whoami } from "./api.js";
 import { plainErrorText } from "./plainError.js";
 
+/** "1 turn", "3 turns". */
+export { count } from "./evidence/words.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
-export const TONE = { ok: "var(--accent)", wait: "var(--wait)", stop: "var(--stop)", none: "var(--line-strong)", ink: "var(--ink)", muted: "var(--muted)" };
+export const TONE = { ok: "var(--mark-2)", wait: "var(--wait)", stop: "var(--stop)", none: "var(--line-strong)", ink: "var(--ink)", muted: "var(--muted)" };
 
 /** An element: `props` sets class, id, text, and any other attribute; children are nodes or strings (as text). */
 export function el(tag, props = {}, ...children) {
@@ -48,22 +52,22 @@ export const visible = (text) => String(text ?? "").replace(HIDDEN, (ch) => `[U+
 /** At most `max` characters, with an ellipsis when cut. */
 export const clip = (text, max) => { const value = String(text); return value.length > max ? `${value.slice(0, max - 1)}…` : value; };
 
-export const card = (title, ...children) => el("section", { class: "card" }, el("h3", { text: title }), ...children);
+export const card = (title, ...children) => el("section", { class: "card" }, el(document.body?.dataset?.look === "new" ? "h2" : "h3", { text: title }), ...children);
 export const note = (text, cls = "muted") => el("p", { class: cls, text });
-export const code = (text) => el("code", { text });
+const code = (text) => el("code", { text });
 /** A sentence with one command in it: "lead", the command, "tail". */
 export const commandLine = (lead, command, tail = "") => el("p", { class: "muted" }, lead, code(command), tail);
 export const when = (ts) => {
   const date = new Date(typeof ts === "string" ? Date.parse(ts) : Number(ts));
-  return Number.isFinite(date.getTime()) && date.getTime() > 0 ? date.toLocaleString() : "unknown";
+  return Number.isFinite(date.getTime()) && date.getTime() > 0 ? stamp(date.getTime()) : "unknown";
 };
-export const short = (digest) => (typeof digest === "string" && digest.length > 16 ? `${digest.replace(/^sha256:/, "").slice(0, 12)}…` : String(digest ?? "none"));
+export const short = (digest) => (typeof digest === "string" && digest.length > 16 ? `${digest.replace(/^sha256:/, "").slice(0, 12)}…` : String(digest ?? "None recorded"));
 /** A camelCase or snake_case key in words: "verifyOnStop" reads "Verify on stop". */
 export const words = (key) => {
   const text = String(key ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
   return text ? text[0].toUpperCase() + text.slice(1) : "";
 };
-export const pct = (value) => (typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 100)}%` : "none");
+export const pct = (value) => (typeof value === "number" && Number.isFinite(value) ? `${Math.round(value * 100)}%` : "Not measured yet");
 
 /** A status word in a small coloured pill (the console's .pill classes). */
 export function pill(text, tone = "none") {
@@ -74,7 +78,7 @@ export function pill(text, tone = "none") {
 export function table(rows, { head = null, caption = "" } = {}) {
   const body = el("tbody", {}, rows.map((row) => el("tr", {}, row.map((cell, at) => {
     const tag = at === 0 && !head ? "th" : "td";
-    return el(tag, tag === "th" ? { scope: "row" } : {}, typeof cell === "object" && cell !== null ? cell : String(cell ?? "none"));
+    return el(tag, tag === "th" ? { scope: "row" } : {}, typeof cell === "object" && cell !== null ? cell : String(cell ?? "None recorded"));
   }))));
   return el("div", { class: "scroll" }, el("table", { class: "record-rows" }, caption ? el("caption", { class: "visually-hidden", text: caption }) : null,
     head ? el("thead", {}, el("tr", {}, head.map((label) => el("th", { scope: "col", text: label })))) : null, body));
@@ -157,8 +161,8 @@ export function timeline(allPoints, { label }) {
     svg("title", {}, label),
     svg("line", { x1: 16, y1: 24, x2: width - 16, y2: 24, style: { stroke: TONE.none, strokeWidth: "2" } }),
     points.map((point) => svg("circle", { cx: x(point.ts), cy: 24, r: 7, style: { fill: TONE[point.tone] ?? TONE.ink } }, svg("title", {}, point.label))),
-    times.length ? [svg("text", { x: 16, y: 54, style: { fill: TONE.muted, fontSize: "12px" } }, new Date(lo).toLocaleDateString()),
-      svg("text", { x: width - 16, y: 54, "text-anchor": "end", style: { fill: TONE.muted, fontSize: "12px" } }, new Date(hi).toLocaleDateString())] : []),
+    times.length ? [svg("text", { x: 16, y: 54, style: { fill: TONE.muted, fontSize: "12px" } }, stamp(lo)),
+      svg("text", { x: width - 16, y: 54, "text-anchor": "end", style: { fill: TONE.muted, fontSize: "12px" } }, stamp(hi))] : []),
     // The dots' names as text, not only as hover titles.
     el("figcaption", { class: "muted", text: points.map((point) => `${point.label}: ${when(point.ts)}`).join(" · ") }));
 }
@@ -179,7 +183,7 @@ export function problem(error, retry) {
   if (error?.status === 403) {
     const said = plainErrorText(error);
     // The plain words of a role refusal already name the Users page; say it once.
-    return el("div", { class: "card", role: "alert" }, el("h3", { text: "You cannot see this" }), note(said, ""),
+    return el("div", { class: "card", role: "alert" }, el("h2", { text: "You cannot see this" }), note(said, ""),
       /Users page/.test(said) ? null : note("A workspace owner can give your account the role it needs on the Users page."));
   }
   return el("div", { class: "card status-bad", role: "alert" }, el("p", { text: plainErrorText(error) }),
@@ -190,10 +194,14 @@ export function problem(error, retry) {
  * Runs a page: signed out shows the sign-in link and nothing else; otherwise `render(app, me)` fills #app while it shows
  * "Loading…", and a failure becomes the no-permission or error state with a way to try again.
  */
-export async function bootPage(render) {
+export async function bootPage(render, signedIn) {
+  if (!signedIn && document.body.dataset.look === "new") {
+    const { startTool } = await import("./look/tool.js");
+    return startTool(me => bootPage(render, me));
+  }
   const app = document.getElementById("app");
   const status = document.getElementById("status");
-  const me = await whoami().catch(() => null);
+  const me = signedIn ?? await whoami().catch(() => null);
   if (!me) {
     showSignIn(status);
     app.replaceChildren(el("div", { class: "card" }, note("Sign in to see this page.", "")));
