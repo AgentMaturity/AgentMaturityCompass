@@ -263,9 +263,9 @@ components:
         label:
           type: string
         server:
-          allOf:
+          oneOf:
             - $ref: '#/components/schemas/ToolContextServer'
-          nullable: true
+            - { type: object, nullable: true, enum: [null] }
         tools:
           type: array
           items:
@@ -1143,6 +1143,15 @@ components:
         when:
           type: array
           items: { type: string }
+        approval:
+          type: object
+          additionalProperties: false
+          required: [required, rolesAllowed, distinctUsers, ttlMinutes]
+          properties:
+            required: { type: integer }
+            rolesAllowed: { type: array, items: { type: string } }
+            distinctUsers: { type: boolean }
+            ttlMinutes: { type: integer }
         requestedAction:
           type: string
           enum: [observe, warn, block, execute, simulate, deny, require_approval, allow, inactive, unavailable]
@@ -1656,14 +1665,17 @@ components:
         agentId: { type: string }
         state: { type: string, enum: [NOT_INITIALIZED, ACTIVE, DRIFTED, BLOCKED] }
         active:
-          nullable: true
-          allOf: [{ $ref: '#/components/schemas/EnforceResourceVersionRef' }]
+          oneOf:
+            - { $ref: '#/components/schemas/EnforceResourceVersionRef' }
+            - { type: object, nullable: true, enum: [null] }
         previous:
-          nullable: true
-          allOf: [{ $ref: '#/components/schemas/EnforceResourceVersionRef' }]
+          oneOf:
+            - { $ref: '#/components/schemas/EnforceResourceVersionRef' }
+            - { type: object, nullable: true, enum: [null] }
         rollbackTarget:
-          nullable: true
-          allOf: [{ $ref: '#/components/schemas/EnforceResourceVersionRef' }]
+          oneOf:
+            - { $ref: '#/components/schemas/EnforceResourceVersionRef' }
+            - { type: object, nullable: true, enum: [null] }
         pendingDiff: { $ref: '#/components/schemas/EnforceResourceDiff' }
         integrity: { $ref: '#/components/schemas/EnforceResourceIntegrity' }
         nextAction:
@@ -2001,7 +2013,7 @@ components:
         schemaVersion: { type: string, enum: ['2026-07-13'] }
         provider: { type: string, enum: [claude-code, gemini-cli, pi, codex] }
         agentId: { type: string, nullable: true }
-        mode: { type: string, nullable: true, enum: [observe, control] }
+        mode: { type: string, nullable: true, enum: [observe, control, null] }
         status: { type: string, enum: [not_installed, awaiting_first_event, observed, fail_closed] }
         failClosed: { type: boolean }
         reasonCodes:
@@ -2063,7 +2075,7 @@ components:
         provider:
           type: string
           nullable: true
-          enum: [claude-code, gemini-cli]
+          enum: [claude-code, gemini-cli, null]
         status:
           type: string
           enum: [requested, awaiting_terminal, completed, failed, denied, steered, fail_closed]
@@ -2131,7 +2143,7 @@ components:
                 status:
                   type: string
                   nullable: true
-                  enum: [success, failure, timeout, cancelled]
+                  enum: [success, failure, timeout, cancelled, null]
         evidenceEventIds:
           type: array
           items: { type: string }
@@ -2148,7 +2160,7 @@ components:
         observationNotRecorded:
           type: string
           nullable: true
-          enum: [rate-limited]
+          enum: [rate-limited, null]
           description: Claude Code control only. An observation of this call was refused by the intake cap and listed in a signed summary row; the call is not fully evidenced.
         rawProviderPayloadStored:
           type: boolean
@@ -2229,10 +2241,10 @@ components:
       required: [query, status, actionClass, riskTier, effectiveMode, createdAfterTs, createdBeforeTs, order, limit]
       properties:
         query: { type: string, nullable: true, maxLength: 128 }
-        status: { type: string, nullable: true, enum: [PENDING, QUORUM_MET, DENIED, EXPIRED, CANCELLED, CONSUMED] }
-        actionClass: { type: string, nullable: true, enum: [READ_ONLY, WRITE_LOW, WRITE_HIGH, DEPLOY, SECURITY, FINANCIAL, NETWORK_EXTERNAL, DATA_EXPORT, IDENTITY] }
-        riskTier: { type: string, nullable: true, enum: [low, medium, high, critical] }
-        effectiveMode: { type: string, nullable: true, enum: [SIMULATE, EXECUTE] }
+        status: { type: string, nullable: true, enum: [PENDING, QUORUM_MET, DENIED, EXPIRED, CANCELLED, CONSUMED, null] }
+        actionClass: { type: string, nullable: true, enum: [READ_ONLY, WRITE_LOW, WRITE_HIGH, DEPLOY, SECURITY, FINANCIAL, NETWORK_EXTERNAL, DATA_EXPORT, IDENTITY, null] }
+        riskTier: { type: string, nullable: true, enum: [low, medium, high, critical, null] }
+        effectiveMode: { type: string, nullable: true, enum: [SIMULATE, EXECUTE, null] }
         createdAfterTs: { type: integer, nullable: true }
         createdBeforeTs: { type: integer, nullable: true }
         order: { type: string, enum: [newest, oldest] }
@@ -2367,9 +2379,9 @@ components:
         status: { type: string, enum: [WAITING, READY, COMPLETE, BLOCKED] }
         summary: { type: string }
         evidence:
-          allOf:
+          oneOf:
             - { $ref: '#/components/schemas/OnboardingActivationEvidenceRef' }
-          nullable: true
+            - { type: object, nullable: true, enum: [null] }
 
     OnboardingActivation:
       type: object
@@ -6201,6 +6213,18 @@ components:
     # END GENERATED NATIVE TASK SCHEMAS
 
     # BEGIN GENERATED A4 SCHEMAS
+    A4ClinicForbidden:
+      oneOf:
+        - $ref: "#/components/schemas/A4Error"
+        - type: object
+          additionalProperties: false
+          required:
+            - error
+          properties:
+            error:
+              type: string
+              enum:
+                - "requires role: OWNER"
     A4Error:
       type: object
       required:
@@ -13000,6 +13024,8 @@ paths:
       responses:
         '200':
           description: Fleet lifecycle artifact
+        '404':
+          description: No matching record was found.
 
   /v1/fleet/init:
     post:
@@ -14080,6 +14106,8 @@ paths:
       responses:
         '200':
           description: Strategy comparison run
+        '404':
+          description: No matching record was found.
 
   /v1/strategy/runs/{selector}/rollback:
     post:
@@ -14175,6 +14203,8 @@ paths:
       responses:
         '200':
           description: Trace failure index
+        '404':
+          description: No matching record was found.
 
   /v1/evidence/failure-clusters:
     get:
@@ -15104,6 +15134,8 @@ paths:
       responses:
         '200':
           description: Log entries
+        '403':
+          description: An owner, operator or auditor can read these logs.
 
   /v1/config/doctor:
     get:
@@ -15646,6 +15678,8 @@ paths:
       responses:
         '200':
           description: Fixer RCA report
+        '404':
+          description: No matching record was found.
 
   # ── Identity ───────────────────────────────────────────────────
   /v1/identity/init:
@@ -15833,6 +15867,8 @@ paths:
       responses:
         '200':
           description: Detected adapters
+        '403':
+          description: An owner or operator can check the tools on this computer.
 
   /v1/adapters/capability-receipts:
     post:
@@ -16586,6 +16622,8 @@ paths:
       responses:
         '200':
           description: Reasoning memory item
+        '404':
+          description: No matching record was found.
 
   /v1/memory/extract:
     post:
@@ -18155,6 +18193,8 @@ paths:
       responses:
         '200':
           description: Job details
+        '404':
+          description: No matching record was found.
 
   # ── Passport ───────────────────────────────────────────────────
   /v1/passports:
@@ -24262,11 +24302,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24334,11 +24374,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24431,11 +24471,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24529,11 +24569,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24606,11 +24646,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24709,11 +24749,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:
@@ -24782,11 +24822,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/A4Error"
         "403":
-          description: EXAMPLE_PRIVATE
+          description: Only the owner who started this example can open it.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A4Error"
+                $ref: "#/components/schemas/A4ClinicForbidden"
         "404":
           description: EXAMPLE_MISSING or A4_PREVIEW_DISABLED
           content:

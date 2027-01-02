@@ -76,7 +76,7 @@ function clinicEndpoints(): Record<string, Record<string, OpenApiOperation>> {
     op.security = [{ sessionCookie: [] }];
     op.description = "Direct local owner only. Made-up data. No AI ran.";
     op.responses = { ...op.responses,
-      "403": json("EXAMPLE_PRIVATE", ref("A4Error")), "404": json("EXAMPLE_MISSING or A4_PREVIEW_DISABLED", ref("A4Error")),
+      "403": json("Only the owner who started this example can open it.", ref("A4ClinicForbidden")), "404": json("EXAMPLE_MISSING or A4_PREVIEW_DISABLED", ref("A4Error")),
       "409": json("EXAMPLE_CHANGED or NOT_SEALED", ref("A4Error")), "503": json("EXAMPLE_UNAVAILABLE", ref("A4Error")) };
     if (body === "A4ClinicStart") op.responses["201"] = json("Stopped before writing.", ref(response));
     return op;
@@ -349,6 +349,7 @@ export function a4Schemas(): Record<string, unknown> {
   const trialRequired = ["clientRequestId", "expectedHeadSeq", "connection", "provider"];
   const data = { type: "object", description: "The A4 record; result routes carry `claim` (one claim per result) and the wrapper repeats its claim fields." };
   return {
+    A4ClinicForbidden: { oneOf: [ref("A4Error"), object({ error: { type: "string", enum: ["requires role: OWNER"] } })] },
     A4Error: { type: "object", required: ["ok", "error", "code"], properties: { ok: { type: "boolean", enum: [false] }, error: string,
       code: { ...string, description: "For UPDATE_REQUIRED (409), make a copy before updating the folder. Then try the project again." },
       detail: {}, head: { type: "object" }, diff: string } },
